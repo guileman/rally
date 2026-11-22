@@ -71865,6 +71865,9 @@ float pFade = 1.0 - smoothstep(5.0, 16.0, length(vViewPosition));`).replace("#in
     return u;
   }
 
+  // src/geo/nodedefaults.js
+  var NODE_DEFAULTS = Object.freeze({ k: 1.3, dl: 0.05, dr: 0.05, wl: 3, wr: 3, cr: 0.055, pk: -5e-3 });
+
   // src/geo/pathlogic.js
   var SPLINE_SEGMENTS = (largo) => Math.min(300, Math.max(8, Math.ceil(largo / 4)));
   var MIN_DRIVABLE_RADIUS_M = 8;
@@ -71947,10 +71950,10 @@ float pFade = 1.0 - smoothstep(5.0, 16.0, length(vViewPosition));`).replace("#in
       const segs = Math.max(1, Math.round(SPLINE_SEGMENTS(Math.hypot(b[0] - a[0], b[1] - a[1]))));
       idx += segs;
     }
-    if (points.some((p) => p.a && p.a.k != null && p.a.k !== 1)) {
+    if (points.some((p) => (p.a && p.a.k != null ? p.a.k : NODE_DEFAULTS.k) !== 1)) {
       const kOf = (c) => {
         const a = points[keep[c % n]].a;
-        return a && a.k != null ? a.k : 1;
+        return a && a.k != null ? a.k : NODE_DEFAULTS.k;
       };
       for (let c = 0; c < spans; c++) {
         const s0 = spanStart[c];
@@ -74420,7 +74423,7 @@ float pFade = 1.0 - smoothstep(5.0, 16.0, length(vViewPosition));`).replace("#in
         showChk("Área a descargar", "showAOI")
       )
     );
-    const NODE_DEF = { k: 1, dl: 0.3, dr: 0.3, wl: 1.4, wr: 1.4, cr: 0.035, pk: 0 };
+    const NODE_DEF = { ...NODE_DEFAULTS };
     const NODE_RNG = {
       k: [0, 1.6, 0.05, "Curv. planta", ""],
       cr: [0, 10, 0.5, "Bombeo", " %", 100],
@@ -81147,17 +81150,21 @@ float pFade = 1.0 - smoothstep(5.0, 16.0, length(vViewPosition));`).replace("#in
     let m = h3 + 1, g = i2.path.ctrl.map((F) => [
       clamp4(F[0], u.xMin + m, u.xMax - m),
       clamp4(F[1], u.zMin + m, u.zMax - m)
-    ]), M = splineCenterline(g, p, 0.5, i2.path.attrs ? i2.path.attrs.map((q2) => q2 && q2.k != null ? q2.k : 1) : null), v = resampleByArcLength(M.x, M.z, 0.5), y = v.n, b = v.ds, S = v.length;
+    ]), M = splineCenterline(g, p, 0.5, a.pipeline === "v2" ? g.map((_c, q2) => {
+      const w2 = i2.path.attrs && i2.path.attrs[q2];
+      return w2 && w2.k != null ? w2.k : NODE_DEFAULTS.k;
+    }) : i2.path.attrs ? i2.path.attrs.map((q2) => q2 && q2.k != null ? q2.k : 1) : null), v = resampleByArcLength(M.x, M.z, 0.5), y = v.n, b = v.ds, S = v.length;
     let dA = false, dL = null, dR = null, wL = null, wR = null, cR = null, pK = null;
     {
-      const at0 = i2.path.attrs;
-      if (at0 && at0.some((q2) => q2 && (q2.dl != null || q2.dr != null || q2.wl != null || q2.wr != null || q2.cr != null || q2.pk != null))) {
+      const at0 = i2.path.attrs || [];
+      if (a.pipeline === "v2" || at0.some((q2) => q2 && (q2.dl != null || q2.dr != null || q2.wl != null || q2.wr != null || q2.cr != null || q2.pk != null))) {
         const ni = M.nodeIdx, nn = ni.length, cum = new Float64Array(M.x.length);
         for (let q2 = 1; q2 < cum.length; q2++) cum[q2] = cum[q2 - 1] + Math.hypot(M.x[q2] - M.x[q2 - 1], M.z[q2] - M.z[q2 - 1]);
         const jn = ni.map((q2) => clamp4(Math.round(cum[Math.min(q2, cum.length - 1)] / b), 0, y - 1));
-        const defD = a.ditchDepth;
+        const v2d = a.pipeline === "v2";
+        const defD = v2d ? NODE_DEFAULTS.dl : a.ditchDepth;
         const nodeVals = (key, def) => M.keepOrig.map((o2) => at0[o2] && at0[o2][key] != null ? at0[o2][key] : def);
-        const vDl = nodeVals("dl", defD), vDr = nodeVals("dr", defD), vWl = nodeVals("wl", 1.4).map((q2) => q2 / 2), vWr = nodeVals("wr", 1.4).map((q2) => q2 / 2), vCr = nodeVals("cr", a.roadCrown), vPk = nodeVals("pk", 0);
+        const vDl = nodeVals("dl", defD), vDr = nodeVals("dr", v2d ? NODE_DEFAULTS.dr : defD), vWl = nodeVals("wl", v2d ? NODE_DEFAULTS.wl : 1.4).map((q2) => q2 / 2), vWr = nodeVals("wr", v2d ? NODE_DEFAULTS.wr : 1.4).map((q2) => q2 / 2), vCr = nodeVals("cr", v2d ? NODE_DEFAULTS.cr : a.roadCrown), vPk = nodeVals("pk", v2d ? NODE_DEFAULTS.pk : 0);
         const fill3 = (vals) => {
           const out = new Float32Array(y);
           for (let j2 = 0; j2 < y; j2++) {
