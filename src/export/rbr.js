@@ -4,6 +4,7 @@
   // Coordenadas de salida (Blender): X = este, Y = norte (= -z del simulador), Z = arriba (= y del simulador).
   var EXP_PY = __EXP_PY__;
   var EXP_README = __EXP_README__;
+  var EXP_HELP = __EXP_HELP__;
   var EXP_SURF = [
     ["GRAVEL", "grava", [176, 160, 128]],
     ["DIRT", "tierra", [140, 104, 70]],
@@ -341,10 +342,57 @@
       stats: { step: +Math.max(dx, dz).toFixed(2), vertices: nx * nz, blocks: Math.ceil((nx - 1) / blockCells) * Math.ceil((nz - 1) / blockCells), sunkVertices: sunk, texture: texInfo && texInfo.width + "x" + texInfo.height, driveline: pts.length, houses: nB, trees: nT, length: L, sizeMB: +(blob.size / 1048576).toFixed(1), warnings }
     };
   }
+  // Genera y descarga el .zip sin arrancar la simulación (lo llama generate() con el botón "Generar circuito y exportar").
+  async function expOnlyFlow(o, e) {
+    setLoadProgress(0.9, "Exportando el circuito…");
+    await nextTick();
+    try {
+      e && e.dispose && e.dispose();
+    } catch {
+    }
+    const res = await exportWorldRBR(o, { name: "circuito_" + (/* @__PURE__ */ new Date()).toISOString().slice(0, 10), step: 0, texSize: 4096, maxTrees: 1500, roadMesh: true, buildings: true }, (f, m) => setLoadProgress(0.9 + 0.1 * f, "Exportando: " + m));
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(res.blob);
+    a.download = res.filename;
+    document.body.appendChild(a);
+    a.click();
+    setTimeout(() => {
+      URL.revokeObjectURL(a.href);
+      a.remove();
+    }, 4e3);
+    const st = res.stats;
+    setLoadProgress(1, "Listo: " + res.filename + " (" + st.sizeMB + " MB) \xB7 malla " + st.step + " m, " + st.vertices.toLocaleString() + " v\xE9rtices \xB7 textura " + st.texture + " \xB7 " + st.houses + " casas \xB7 " + st.trees + " \xE1rboles" + (st.warnings.length ? " \xB7 \u26A0 " + st.warnings.join(" ") : ""));
+    qsel("#btnLoadBack").style.display = "";
+    window.__lastExport = res;
+  }
   // ---- interfaz
   function initExportUi() {
     const $ = (s) => document.querySelector(s), dlg = $("#expDlg");
     if (!dlg) return;
+    const gen = $("#btnGenerate"), ge = $("#btnGenerateExp");
+    if (gen && ge) {
+      const sync = () => {
+        ge.disabled = gen.disabled;
+      };
+      sync();
+      new MutationObserver(sync).observe(gen, { attributes: true, attributeFilter: ["disabled"] });
+      ge.addEventListener("click", () => {
+        window.__expOnly = true;
+        gen.click();
+        window.__expOnly = false;
+      });
+    }
+    const hb = $("#btnHelp"), hf = $("#helpFrame");
+    if (hb && hf) {
+      hb.addEventListener("click", () => {
+        if (!hf.srcdoc) hf.srcdoc = EXP_HELP;
+        showScreen("screenHelp");
+      });
+      const ho = $("#helpOpen");
+      ho && ho.addEventListener("click", () => {
+        window.open(URL.createObjectURL(new Blob([EXP_HELP], { type: "text/html" })), "_blank");
+      });
+    }
     let busy = false, wasPaused = false;
     const open = () => {
       const g = window.__rally && window.__rally.game;

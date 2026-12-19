@@ -12,9 +12,14 @@ s = re.sub(r"  /\*EXP-BEGIN\*/.*?/\*EXP-END\*/\n", "", s, flags=re.S)
 s = re.sub(r"<!--EXP-HTML-BEGIN-->.*?<!--EXP-HTML-END-->\n  ", "", s, flags=re.S)
 s = re.sub(r"/\*EXP-CSS-BEGIN\*/.*?/\*EXP-CSS-END\*/\n", "", s, flags=re.S)
 s = s.replace('<button class="btn" id="btnExport2">📦 Exportar</button>', "")
+s = s.replace('\n  <button class="btn primary" id="btnGenerateExp" disabled>Generar circuito y exportar</button>', "")
+s = s.replace('\n    <button class="mbtn" id="btnHelp">❓ Ayuda</button>', "")
+s = re.sub(r"<!--EXP-HELP-BEGIN-->.*?<!--EXP-HELP-END-->\n", "", s, flags=re.S)
+s = s.replace("const __eo = window.__expOnly === true; window.__expOnly = false;\n    ", "")
+s = re.sub(r"if \(__eo\) \{ await expOnlyFlow\(o, e\); \} else \{ (.*?) \}(?=\n    \} catch)", r"\1", s, flags=re.S)
 
 # 2) módulo JS antes de src/main.js
-js = rd("rbr.js").replace("__EXP_PY__", json.dumps(rd("importar_en_blender.py"))).replace("__EXP_README__", json.dumps(rd("LEEME.md")))
+js = rd("rbr.js").replace("__EXP_PY__", json.dumps(rd("importar_en_blender.py"))).replace("__EXP_README__", json.dumps(rd("LEEME.md"))).replace("__EXP_HELP__", json.dumps(open(os.path.join(ROOT, "src", "help", "ayuda.html"), encoding="utf-8").read()).replace("</", "<\\/"))
 assert s.count("  // src/main.js") == 1
 s = s.replace("  // src/main.js", "  /*EXP-BEGIN*/\n" + js + "\n  /*EXP-END*/\n  // src/main.js")
 
@@ -42,6 +47,35 @@ anchor = '<div class="hud panel" id="carBtn"'
 assert s.count(anchor) == 1
 s = s.replace(anchor, html + "\n  " + anchor)
 s = s.replace('<button class="btn" id="btnKeys2">', '<button class="btn" id="btnExport2">📦 Exportar</button><button class="btn" id="btnKeys2">', 1)
+
+# 5) botón "Generar circuito y exportar" en el editor + rama en generate()
+btn_old = '<button class="btn primary" id="btnGenerate" disabled>Generar circuito y conducir</button>'
+assert s.count(btn_old) == 1
+s = s.replace(btn_old, btn_old + '\n  <button class="btn primary" id="btnGenerateExp" disabled>Generar circuito y exportar</button>')
+head_old = 'async function generate(ov) {\n    lastMode = ov ? "saved" : "map";'
+assert s.count(head_old) == 1
+s = s.replace(head_old, 'async function generate(ov) {\n    const __eo = window.__expOnly === true; window.__expOnly = false;\n    lastMode = ov ? "saved" : "map";')
+go_old = 'setLoadProgress(0.92, "Construyendo la escena 3D…"), await nextTick(), await startGame(o, t, e);'
+assert s.count(go_old) == 1
+s = s.replace(go_old, 'if (__eo) { await expOnlyFlow(o, e); } else { ' + go_old + ' }')
+
+# 6) menú principal: botón Ayuda + pantalla de ayuda (página web con índice)
+q_old = '<button class="mbtn" id="btnGoQuality">⚙ Calidad gráfica</button>'
+assert s.count(q_old) == 1
+s = s.replace(q_old, q_old + '\n    <button class="mbtn" id="btnHelp">❓ Ayuda</button>')
+help_html = """<!--EXP-HELP-BEGIN-->
+<div id="screenHelp" class="screen" style="flex-direction:column;background:#0d1117">
+  <div style="display:flex;gap:10px;align-items:center;padding:8px 12px;border-bottom:1px solid var(--line)">
+    <button class="btn small" data-back>← Volver al menú principal</button><b>Ayuda</b><span style="flex:1"></span>
+    <button class="btn small" id="helpOpen" title="Abre la ayuda como página web en otra pestaña">Abrir en pestaña nueva ↗</button>
+  </div>
+  <iframe id="helpFrame" title="Ayuda" style="flex:1;border:0;width:100%;background:#0d1117"></iframe>
+</div>
+<!--EXP-HELP-END-->
+"""
+anchor2 = '<!-- ============ CALIDAD GRÁFICA ============ -->'
+assert s.count(anchor2) == 1
+s = s.replace(anchor2, help_html + anchor2)
 
 open(path, "w", encoding="utf-8").write(s)
 print("OK", len(s))
