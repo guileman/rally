@@ -240,6 +240,7 @@ li{margin:3px 0}
 <tr><td><code>textura_suelo.png</code></td><td>Foto satelital mejorada, tamaño potencia de 2, cubre exactamente el área.</td></tr>
 <tr><td><code>superficies_color.png</code></td><td>Mapa de superficies por color (grava, tierra, pasto, bosque, asfalto, barro, agua, arena, roca). Guía para asignar superficies.</td></tr>
 <tr><td><code>camino.json</code></td><td>Cinta del camino en alta resolución.</td></tr>
+<tr><td><code>piedras.csv</code></td><td>Las piedras más grandes (hasta 800). El script las modela como geometría real con el material del suelo, así que se exportan a RBR con colisión.</td></tr>
 <tr><td><code>casas.json</code>, <code>arboles.csv</code></td><td>Casas y árboles, solo como referencia de ubicación.</td></tr>
 <tr><td><code>importar_en_blender.py</code></td><td>Script que arma todo en Blender.</td></tr>
 <tr><td><code>LEEME.md</code></td><td>Resumen de los pasos.</td></tr>
@@ -267,6 +268,7 @@ li{margin:3px 0}
 <tr><td><code>Driveline</code></td><td>Curva Bezier del eje, con 50 m antes de la largada y 150 m después de la llegada.</td></tr>
 <tr><td><code>CarLocation</code></td><td>Dónde arranca el auto, 8 m antes de la línea. Su eje Y mira hacia donde se avanza.</td></tr>
 <tr><td><code>Evento_*</code></td><td>Marcadores de inicio, dos parciales, llegada y fin del tramo.</td></tr>
+<tr><td><code>piedras</code></td><td>Geometría real: se exporta con el terreno.</td></tr>
 <tr><td><code>casas</code>, <code>arboles_marcador</code></td><td>Referencias de ubicación.</td></tr>
 </table>
 <p>Si el addon está instalado, el script además asigna la <i>Driveline</i> y el <i>Car location</i> en <b>RBR Scene Settings</b> y crea el material RBR. Si no lo detecta, deja un material común y lo avisa en la consola.</p>

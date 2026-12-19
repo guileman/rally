@@ -265,7 +265,48 @@ def construir_arboles(d, J, col):
     return ob
 
 
-def configurar_rbr(J, bloques, camino, img):
+def construir_piedras(d, J, col, mat):
+    """Piedras como geometría real (icosaedros irregulares, aplastados y semienterrados). Comparten el
+    material del suelo, así que el addon RBR las exporta con colisión junto con el terreno."""
+    nombre = J.get("rocksFile")
+    if not nombre or not os.path.exists(os.path.join(d, nombre)):
+        return None
+    t = (1.0 + math.sqrt(5.0)) / 2.0
+    base = [(-1, t, 0), (1, t, 0), (-1, -t, 0), (1, -t, 0), (0, -1, t), (0, 1, t), (0, -1, -t), (0, 1, -t),
+            (t, 0, -1), (t, 0, 1), (-t, 0, -1), (-t, 0, 1)]
+    nrm = math.sqrt(1 + t * t)
+    base = [(a / nrm, b / nrm, c / nrm) for a, b, c in base]
+    tri = [(0, 11, 5), (0, 5, 1), (0, 1, 7), (0, 7, 10), (0, 10, 11), (1, 5, 9), (5, 11, 4), (11, 10, 2), (10, 7, 6),
+           (7, 1, 8), (3, 9, 4), (3, 4, 2), (3, 2, 6), (3, 6, 8), (3, 8, 9), (4, 9, 5), (2, 4, 11), (6, 2, 10),
+           (8, 6, 7), (9, 8, 1)]
+    verts, faces = [], []
+    with open(os.path.join(d, nombre), "r", encoding="utf-8") as f:
+        next(f, None)
+        for linea in f:
+            p = linea.strip().split(",")
+            if len(p) < 8:
+                continue
+            x, y, z, s, giro, apl, hund, var = float(p[0]), float(p[1]), float(p[2]), float(p[3]), float(p[4]), float(p[5]), float(p[6]), int(float(p[7]))
+            k = len(verts)
+            cg, sg = math.cos(giro), math.sin(giro)
+            for i, (a, b, c) in enumerate(base):
+                r = s * (0.78 + 0.34 * (((i * 7 + var * 13 + 5) * 2654435761) % 1000) / 1000.0)
+                lx, ly, lz = a * r, b * r * 0.85, c * r * apl
+                verts.append((x + lx * cg - ly * sg, y + lx * sg + ly * cg, z + lz + s * apl * (0.5 - hund) * 0.6))
+            for a, b, c in tri:
+                faces.append((k + a, k + b, k + c))
+    if not verts:
+        return None
+    me = bpy.data.meshes.new("piedras")
+    me.from_pydata(verts, [], faces)
+    ob = crear_objeto("piedras", me, col, mat, suave=False)
+    asignar_uv(me, J)
+    ob["rbr_tipo"] = "piedras"
+    print("Piedras:", len(faces) // 20)
+    return ob
+
+
+def configurar_rbr(J, bloques, camino, img, extras=()):
     """Si está instalado el addon RBR Track Exporter: arma el material RBR (Geom Block cercano con colisión,
     textura RBR con la foto satelital), asigna Driveline y CarLocation y el nombre del tramo."""
     import sys
@@ -301,7 +342,7 @@ def configurar_rbr(J, bloques, camino, img):
         out = nt.nodes.new("ShaderNodeOutputMaterial")
         out.location = (350, 0)
         nt.links.new(sh.outputs["Surface"], out.inputs["Surface"])
-        for o in list(bloques) + ([camino] if camino else []):
+        for o in list(bloques) + ([camino] if camino else []) + [e for e in extras if e]:
             o.data.materials.clear()
             o.data.materials.append(m)
         st = bpy.context.scene.rbr_scene_settings
@@ -330,7 +371,8 @@ def main():
     construir_marcadores(J, col)
     construir_casas(d, J, col)
     construir_arboles(d, J, col)
-    configurar_rbr(J, bloques, camino, mat.node_tree.nodes["Image Texture"].image if mat.node_tree.nodes.get("Image Texture") else None)
+    piedras = construir_piedras(d, J, col, mat)
+    configurar_rbr(J, bloques, camino, mat.node_tree.nodes["Image Texture"].image if mat.node_tree.nodes.get("Image Texture") else None, (piedras,))
     sol = bpy.data.objects.new("Sol", bpy.data.lights.new("Sol", "SUN"))
     sol.rotation_euler = (math.radians(50), 0.0, math.radians(120))
     col.objects.link(sol)

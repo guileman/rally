@@ -310,6 +310,30 @@
       tFile = "arboles.csv";
       files.push({ name: tFile, data: new TextEncoder().encode(rows.join("\n")) });
     }
+    // ---- piedras (las más grandes primero; se modelan como geometría en Blender)
+    let rFile = null, nR = 0;
+    const maxR = o.maxRocks == null ? 800 : o.maxRocks;
+    if (maxR > 0) {
+      let rk = null;
+      try {
+        rk = world.v2 && world.v2.rocks || ensureV2(world).rocks;
+      } catch (err) {
+        warnings.push("No se pudieron obtener las piedras: " + err.message);
+      }
+      if (rk && rk.count) {
+        const idx = [];
+        for (let i = 0; i < rk.count; i++) if (rk.size[i] >= 0.3) idx.push(i);
+        idx.sort((a, b) => rk.size[b] - rk.size[a]);
+        const rows = ["x,y,z,tamano,giro,aplastada,hundida,variante"];
+        for (const i of idx.slice(0, maxR)) {
+          rows.push([expR3(rk.x[i]), expR3(-rk.z[i]), expR3(rk.y[i]), expR3(rk.size[i]), expR3(rk.rot[i]), expR3(rk.squash[i]), expR3(rk.sink[i]), rk.variant[i]].join(","));
+          nR++;
+        }
+        rFile = "piedras.csv";
+        files.push({ name: rFile, data: new TextEncoder().encode(rows.join("\n")) });
+        if (idx.length > nR) warnings.push("Se exportaron las " + nR + " piedras más grandes de " + idx.length + ".");
+      }
+    }
     if (world.bridges && world.bridges.length) warnings.push("Hay " + world.bridges.length + " puente(s): el terreno exportado no incluye el tablero; modelalos aparte.");
     // ---- stage.json
     const blockCells = Math.max(8, Math.round(200 / Math.max(dx, dz)));
@@ -328,6 +352,7 @@
       carLocation: car,
       buildingsFile: bFile,
       treesFile: tFile,
+      rocksFile: rFile,
       warnings
     };
     files.push({ name: "stage.json", data: new TextEncoder().encode(JSON.stringify(J)) });
@@ -339,7 +364,7 @@
     return {
       blob,
       filename: name + "_blender_rbr.zip",
-      stats: { step: +Math.max(dx, dz).toFixed(2), vertices: nx * nz, blocks: Math.ceil((nx - 1) / blockCells) * Math.ceil((nz - 1) / blockCells), sunkVertices: sunk, texture: texInfo && texInfo.width + "x" + texInfo.height, driveline: pts.length, houses: nB, trees: nT, length: L, sizeMB: +(blob.size / 1048576).toFixed(1), warnings }
+      stats: { step: +Math.max(dx, dz).toFixed(2), vertices: nx * nz, blocks: Math.ceil((nx - 1) / blockCells) * Math.ceil((nz - 1) / blockCells), sunkVertices: sunk, texture: texInfo && texInfo.width + "x" + texInfo.height, driveline: pts.length, houses: nB, trees: nT, rocks: nR, length: L, sizeMB: +(blob.size / 1048576).toFixed(1), warnings }
     };
   }
   // Genera y descarga el .zip sin arrancar la simulación (lo llama generate() con el botón "Generar circuito y exportar").
@@ -350,7 +375,7 @@
       e && e.dispose && e.dispose();
     } catch {
     }
-    const res = await exportWorldRBR(o, { name: "circuito_" + (/* @__PURE__ */ new Date()).toISOString().slice(0, 10), step: 0, texSize: 4096, maxTrees: 1500, roadMesh: true, buildings: true }, (f, m) => setLoadProgress(0.9 + 0.1 * f, "Exportando: " + m));
+    const res = await exportWorldRBR(o, { name: "circuito_" + (/* @__PURE__ */ new Date()).toISOString().slice(0, 10), step: 0, texSize: 4096, maxTrees: 1500, maxRocks: 800, roadMesh: true, buildings: true }, (f, m) => setLoadProgress(0.9 + 0.1 * f, "Exportando: " + m));
     const a = document.createElement("a");
     a.href = URL.createObjectURL(res.blob);
     a.download = res.filename;
@@ -361,7 +386,7 @@
       a.remove();
     }, 4e3);
     const st = res.stats;
-    setLoadProgress(1, "Listo: " + res.filename + " (" + st.sizeMB + " MB) \xB7 malla " + st.step + " m, " + st.vertices.toLocaleString() + " v\xE9rtices \xB7 textura " + st.texture + " \xB7 " + st.houses + " casas \xB7 " + st.trees + " \xE1rboles" + (st.warnings.length ? " \xB7 \u26A0 " + st.warnings.join(" ") : ""));
+    setLoadProgress(1, "Listo: " + res.filename + " (" + st.sizeMB + " MB) \xB7 malla " + st.step + " m, " + st.vertices.toLocaleString() + " v\xE9rtices \xB7 textura " + st.texture + " \xB7 " + st.houses + " casas \xB7 " + st.trees + " \xE1rboles \xB7 " + st.rocks + " piedras" + (st.warnings.length ? " \xB7 \u26A0 " + st.warnings.join(" ") : ""));
     qsel("#btnLoadBack").style.display = "";
     window.__lastExport = res;
   }
@@ -429,6 +454,7 @@
           step: +$("#expStep").value || 0,
           texSize: +$("#expTex").value || 4096,
           maxTrees: +$("#expTrees").value,
+          maxRocks: +$("#expRocks").value,
           roadMesh: $("#expRoad").checked,
           buildings: $("#expHouses").checked
         }, (f, m) => {
@@ -444,7 +470,7 @@
           a.remove();
         }, 4e3);
         const s = res.stats;
-        info.textContent = "Listo: " + res.filename + " (" + s.sizeMB + " MB) · malla " + s.step + " m, " + s.vertices.toLocaleString() + " vértices en " + s.blocks + " bloques · textura " + s.texture + " · driveline " + s.driveline + " puntos · " + s.houses + " casas · " + s.trees + " árboles" + (s.warnings.length ? " · ⚠ " + s.warnings.join(" ") : "");
+        info.textContent = "Listo: " + res.filename + " (" + s.sizeMB + " MB) · malla " + s.step + " m, " + s.vertices.toLocaleString() + " vértices en " + s.blocks + " bloques · textura " + s.texture + " · driveline " + s.driveline + " puntos · " + s.houses + " casas · " + s.trees + " árboles · " + s.rocks + " piedras" + (s.warnings.length ? " · ⚠ " + s.warnings.join(" ") : "");
         window.__lastExport = res;
       } catch (e) {
         console.error(e);

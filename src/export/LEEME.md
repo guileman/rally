@@ -12,6 +12,7 @@ continuar en Blender y después exportar con el addon **RBR Track Exporter**.
 | `textura_suelo.png` | Foto satelital mejorada, tamaño potencia de 2, cubre exactamente el área. |
 | `superficies_color.png` | Mapa de superficies por color (grava, tierra, pasto, bosque, asfalto, barro, agua, arena, roca). Guía para el Material Map Editor. |
 | `camino.json` | Cinta del camino de alta resolución (más fina que el terreno). |
+| `piedras.csv` | Piedras más grandes (hasta 800), que el script modela como geometría real con colisión (objeto `piedras`). |
 | `casas.json`, `arboles.csv` | Casas (huellas con altura) y árboles reducidos, solo como referencia de ubicación. |
 | `importar_en_blender.py` | Arma todo en Blender. |
 
@@ -29,6 +30,7 @@ Coordenadas: **X este, Y norte, Z arriba, metros.** El origen es el centro del �
    - `Driveline`: curva Bezier del eje (extendida 50 m antes del inicio y 150 m después de la llegada).
    - `CarLocation`: el eje Y mira hacia donde arranca el auto, unos 8 m antes de la línea de largada.
    - `Evento_*`: marcadores de inicio, dos parciales, llegada y fin del tramo.
+   - `piedras`: geometría real (se exporta con el terreno).
    - `casas` y `arboles_marcador`: referencias.
 5. En el addon: marcá los bloques como **Geom Block** con colisiones, pasá la textura a **DDS (DXT1/3/5)**
    en potencia de 2, asigná los materiales RBR (RBR Shader / RBR Texture) y las superficies en el
