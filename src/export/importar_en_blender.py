@@ -1,0 +1,284 @@
+# -*- coding: utf-8 -*-
+"""
+Importa en Blender el tramo exportado por el simulador de rally.
+
+Uso: abrí Blender (3.1 / 3.2 recomendado para el addon "RBR Track Exporter"),
+pestaña Scripting > Abrir este archivo > Run Script.
+También: blender --python importar_en_blender.py
+
+Crea: bloques de terreno (Geom Blocks candidatos), camino de alta resolución,
+material con la foto satelital, curva Bezier "Driveline", empty "CarLocation",
+marcadores de eventos, casas (cajas) y árboles (marcadores).
+Sistema de coordenadas: X este, Y norte, Z arriba, en metros.
+"""
+import bpy
+import json
+import math
+import os
+import array
+
+try:
+    import numpy as np
+except Exception:  # pragma: no cover
+    np = None
+
+# Si el script no encuentra la carpeta sola, escribí acá la ruta de la carpeta descomprimida.
+CARPETA = ""
+
+
+def carpeta():
+    if CARPETA:
+        return CARPETA
+    try:
+        return os.path.dirname(os.path.abspath(__file__))
+    except NameError:
+        pass
+    try:
+        t = bpy.context.space_data.text
+        if t and t.filepath:
+            return os.path.dirname(bpy.path.abspath(t.filepath))
+    except Exception:
+        pass
+    raise RuntimeError("Editá CARPETA al comienzo del script con la ruta de la carpeta descomprimida.")
+
+
+def cargar_json(d, nombre):
+    with open(os.path.join(d, nombre), "r", encoding="utf-8") as f:
+        return json.load(f)
+
+
+def asignar_uv(me, J):
+    """UV planar: la textura cubre exactamente el área exportada (arriba de la imagen = norte)."""
+    b = J["bounds"]
+    sx = b["xMax"] - b["xMin"]
+    sy = b["yMax"] - b["yMin"]
+    uvl = me.uv_layers.new(name="UVMap")
+    n = len(me.loops)
+    if np is not None:
+        vi = np.empty(n, dtype=np.int32)
+        me.loops.foreach_get("vertex_index", vi)
+        co = np.empty(len(me.vertices) * 3, dtype=np.float32)
+        me.vertices.foreach_get("co", co)
+        co = co.reshape(-1, 3)
+        uv = np.empty((n, 2), dtype=np.float32)
+        uv[:, 0] = (co[vi, 0] - b["xMin"]) / sx
+        uv[:, 1] = (co[vi, 1] - b["yMin"]) / sy
+        uvl.data.foreach_set("uv", uv.reshape(-1))
+    else:
+        for li, lp in enumerate(me.loops):
+            c = me.vertices[lp.vertex_index].co
+            uvl.data[li].uv = ((c.x - b["xMin"]) / sx, (c.y - b["yMin"]) / sy)
+
+
+def crear_objeto(nombre, me, col, mat=None, suave=True):
+    me.update()
+    if mat is not None:
+        me.materials.append(mat)
+    if suave:
+        try:
+            me.polygons.foreach_set("use_smooth", [True] * len(me.polygons))
+        except Exception:
+            pass
+    ob = bpy.data.objects.new(nombre, me)
+    col.objects.link(ob)
+    return ob
+
+
+def material_suelo(d, J):
+    m = bpy.data.materials.new("suelo_satelital")
+    m.use_nodes = True
+    nt = m.node_tree
+    bsdf = nt.nodes.get("Principled BSDF")
+    tex = nt.nodes.new("ShaderNodeTexImage")
+    tex.image = bpy.data.images.load(os.path.join(d, J["texture"]["file"]), check_existing=True)
+    tex.location = (-380, 300)
+    if bsdf is not None:
+        nt.links.new(tex.outputs["Color"], bsdf.inputs["Base Color"])
+        bsdf.inputs["Roughness"].default_value = 1.0
+    return m
+
+
+def construir_terreno(d, J, col, mat):
+    T = J["terrain"]
+    nx, nz = T["nx"], T["nz"]
+    dx, dy = T["dx"], T["dy"]
+    x0, ytop = T["xMin"], T["yMax"]
+    h = array.array("f")
+    with open(os.path.join(d, T["file"]), "rb") as f:
+        h.frombytes(f.read())
+    if len(h) != nx * nz:
+        raise RuntimeError("terreno_alturas.f32 no coincide con stage.json (%d != %d)" % (len(h), nx * nz))
+    bc = max(2, int(T["blockCells"]))
+    objs = []
+    for bj in range(0, nz - 1, bc):
+        for bi in range(0, nx - 1, bc):
+            i1 = min(bi + bc, nx - 1)
+            j1 = min(bj + bc, nz - 1)
+            w = i1 - bi + 1
+            hh = j1 - bj + 1
+            verts = []
+            for j in range(bj, j1 + 1):
+                y = ytop - j * dy
+                base = j * nx
+                for i in range(bi, i1 + 1):
+                    verts.append((x0 + i * dx, y, h[base + i]))
+            faces = []
+            for j in range(hh - 1):
+                for i in range(w - 1):
+                    a = j * w + i
+                    faces.append((a, a + w, a + w + 1, a + 1))
+            me = bpy.data.meshes.new("GeomBlock_%d_%d" % (bj // bc, bi // bc))
+            me.from_pydata(verts, [], faces)
+            asignar_uv(me, J)
+            ob = crear_objeto(me.name, me, col, mat)
+            ob["rbr_tipo"] = "geom_block"
+            objs.append(ob)
+    return objs
+
+
+def construir_camino(d, J, col, mat):
+    r = J.get("roadMesh")
+    if not r:
+        return None
+    R = cargar_json(d, r["file"])
+    v = R["v"]
+    verts = [(v[k], v[k + 1], v[k + 2]) for k in range(0, len(v), 3)]
+    f = R["f"]
+    faces = [tuple(f[k:k + 4]) for k in range(0, len(f), 4)]
+    me = bpy.data.meshes.new("camino")
+    me.from_pydata(verts, [], faces)
+    asignar_uv(me, J)
+    ob = crear_objeto("camino", me, col, mat)
+    ob["rbr_tipo"] = "camino"
+    return ob
+
+
+def construir_driveline(J, col):
+    D = J["driveline"]
+    pts = D["points"]
+    cu = bpy.data.curves.new("Driveline", "CURVE")
+    cu.dimensions = "3D"
+    sp = cu.splines.new("BEZIER")
+    sp.bezier_points.add(len(pts) - 1)
+    for bp, (x, y, z) in zip(sp.bezier_points, pts):
+        bp.co = (x, y, z)
+        bp.handle_left_type = "AUTO"
+        bp.handle_right_type = "AUTO"
+    ob = bpy.data.objects.new("Driveline", cu)
+    col.objects.link(ob)
+    return ob
+
+
+def construir_marcadores(J, col):
+    C = J["carLocation"]
+    e = bpy.data.objects.new("CarLocation", None)
+    e.empty_display_type = "ARROWS"
+    e.empty_display_size = 2.0
+    e.location = tuple(C["pos"])
+    # el eje Y local del empty mira hacia donde arranca el auto
+    e.rotation_euler = (0.0, 0.0, math.atan2(-C["dir"][0], C["dir"][1]))
+    col.objects.link(e)
+    D = J["driveline"]
+    for ev in D["events"]:
+        p = D["points"][ev["index"]]
+        m = bpy.data.objects.new("Evento_" + ev["name"], None)
+        m.empty_display_type = "PLAIN_AXES"
+        m.empty_display_size = 4.0
+        m.location = tuple(p)
+        col.objects.link(m)
+
+
+def construir_casas(d, J, col):
+    nombre = J.get("buildingsFile")
+    if not nombre:
+        return None
+    B = cargar_json(d, nombre)
+    verts, faces = [], []
+    for b in B:
+        fp = b["fp"]
+        z0, z1 = b["z0"], b["z1"]
+        n = len(fp)
+        k = len(verts)
+        for (x, y) in fp:
+            verts.append((x, y, z0))
+        for (x, y) in fp:
+            verts.append((x, y, z1))
+        for i in range(n):
+            j = (i + 1) % n
+            faces.append((k + i, k + j, k + n + j, k + n + i))
+        faces.append(tuple(range(k + n, k + 2 * n)))
+    if not verts:
+        return None
+    me = bpy.data.meshes.new("casas")
+    me.from_pydata(verts, [], faces)
+    me.update()
+    me.validate()
+    ob = bpy.data.objects.new("casas", me)
+    col.objects.link(ob)
+    ob["rbr_tipo"] = "casas_referencia"
+    return ob
+
+
+def construir_arboles(d, J, col):
+    nombre = J.get("treesFile")
+    if not nombre:
+        return None
+    verts, faces = [], []
+    alturas = {0: 12.0, 1: 9.0, 2: 10.0, 3: 2.0}
+    with open(os.path.join(d, nombre), "r", encoding="utf-8") as f:
+        next(f, None)
+        for linea in f:
+            p = linea.strip().split(",")
+            if len(p) < 5:
+                continue
+            x, y, z, s, kind = float(p[0]), float(p[1]), float(p[2]), float(p[3]), int(float(p[4]))
+            hh = alturas.get(kind, 8.0) * s
+            r = hh * 0.22
+            k = len(verts)
+            for a in range(6):
+                t = a * math.pi / 3.0
+                verts.append((x + r * math.cos(t), y + r * math.sin(t), z))
+            verts.append((x, y, z + hh))
+            for a in range(6):
+                faces.append((k + a, k + (a + 1) % 6, k + 6))
+    if not verts:
+        return None
+    me = bpy.data.meshes.new("arboles_marcador")
+    me.from_pydata(verts, [], faces)
+    me.update()
+    ob = bpy.data.objects.new("arboles_marcador", me)
+    col.objects.link(ob)
+    ob["rbr_tipo"] = "arboles_referencia"
+    return ob
+
+
+def main():
+    d = carpeta()
+    J = cargar_json(d, "stage.json")
+    bpy.context.scene.unit_settings.system = "METRIC"
+    bpy.context.scene.unit_settings.scale_length = 1.0
+    col = bpy.data.collections.new("Tramo_" + J["name"])
+    bpy.context.scene.collection.children.link(col)
+    mat = material_suelo(d, J)
+    bloques = construir_terreno(d, J, col, mat)
+    construir_camino(d, J, col, mat)
+    construir_driveline(J, col)
+    construir_marcadores(J, col)
+    construir_casas(d, J, col)
+    construir_arboles(d, J, col)
+    sol = bpy.data.objects.new("Sol", bpy.data.lights.new("Sol", "SUN"))
+    sol.rotation_euler = (math.radians(50), 0.0, math.radians(120))
+    col.objects.link(sol)
+    for win in bpy.context.window_manager.windows:
+        for area in win.screen.areas:
+            if area.type == "VIEW_3D":
+                for sp in area.spaces:
+                    if sp.type == "VIEW_3D":
+                        sp.clip_end = max(sp.clip_end, 6000.0)
+    print("== Tramo importado: %d bloques de terreno; largo %.0f m; driveline %d puntos ==" % (
+        len(bloques), J["road"]["length"], len(J["driveline"]["points"])))
+    for adv in J.get("warnings", []):
+        print("AVISO:", adv)
+
+
+main()

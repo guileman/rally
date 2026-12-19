@@ -5,3 +5,9 @@ Simulador de rally 3D en un solo archivo HTML (`index.html`). Se juega en el nav
 - Autos: Focus, Polo, Subaru y buggy diésel.
 - Caja automática o manual, teclas reasignables.
 - VR: botón "Entrar en VR" (requiere abrirlo por https).
+
+## Exportar a Blender / Richard Burns Rally
+
+Con un tramo cargado: botón **📦 Exportar** (o en el menú de pausa). Genera un `.zip` con terreno, textura satelital,
+mapa de superficies, camino, driveline, posición del auto y `importar_en_blender.py`. El código está en `src/export/`;
+`python3 tools/patch_export.py` lo inserta en `index.html`. Ver `src/export/LEEME.md`.

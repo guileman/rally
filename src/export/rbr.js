@@ -1,0 +1,410 @@
+// src/export/rbr.js
+  // Exporta el mundo generado (terreno, textura, camino, casas, árboles) a una carpeta .zip
+  // lista para Blender (y de ahí al addon "RBR Track Exporter" de Richard Burns Rally).
+  // Coordenadas de salida (Blender): X = este, Y = norte (= -z del simulador), Z = arriba (= y del simulador).
+  var EXP_PY = __EXP_PY__;
+  var EXP_README = __EXP_README__;
+  var EXP_SURF = [
+    ["GRAVEL", "grava", [176, 160, 128]],
+    ["DIRT", "tierra", [140, 104, 70]],
+    ["GRASS", "pasto", [110, 160, 70]],
+    ["FOREST", "bosque", [34, 90, 44]],
+    ["ASPHALT", "asfalto", [64, 64, 72]],
+    ["MUD", "barro", [92, 70, 50]],
+    ["WATER", "agua", [40, 100, 190]],
+    ["SAND", "arena", [226, 206, 140]],
+    ["ROCK", "roca", [140, 140, 140]]
+  ];
+  var expCrcT = null;
+  function expCrc32(u8) {
+    if (!expCrcT) {
+      expCrcT = new Uint32Array(256);
+      for (let n = 0; n < 256; n++) {
+        let c = n;
+        for (let k = 0; k < 8; k++) c = c & 1 ? 3988292384 ^ c >>> 1 : c >>> 1;
+        expCrcT[n] = c >>> 0;
+      }
+    }
+    let c = 4294967295;
+    for (let i = 0; i < u8.length; i++) c = expCrcT[(c ^ u8[i]) & 255] ^ c >>> 8;
+    return (c ^ 4294967295) >>> 0;
+  }
+  function expZip(files) {
+    const enc = new TextEncoder(), parts = [], cen = [];
+    let off = 0;
+    const d = new Date();
+    const dt = (d.getHours() << 11 | d.getMinutes() << 5 | d.getSeconds() >> 1) & 65535;
+    const dd = (d.getFullYear() - 1980 << 9 | d.getMonth() + 1 << 5 | d.getDate()) & 65535;
+    for (const f of files) {
+      const nb = enc.encode(f.name), data = f.data, crc = expCrc32(data);
+      const h = new DataView(new ArrayBuffer(30));
+      h.setUint32(0, 67324752, true);
+      h.setUint16(4, 20, true);
+      h.setUint16(6, 2048, true);
+      h.setUint16(10, dt, true);
+      h.setUint16(12, dd, true);
+      h.setUint32(14, crc, true);
+      h.setUint32(18, data.length, true);
+      h.setUint32(22, data.length, true);
+      h.setUint16(26, nb.length, true);
+      parts.push(new Uint8Array(h.buffer), nb, data);
+      const c = new DataView(new ArrayBuffer(46));
+      c.setUint32(0, 33639248, true);
+      c.setUint16(4, 20, true);
+      c.setUint16(6, 20, true);
+      c.setUint16(8, 2048, true);
+      c.setUint16(12, dt, true);
+      c.setUint16(14, dd, true);
+      c.setUint32(16, crc, true);
+      c.setUint32(20, data.length, true);
+      c.setUint32(24, data.length, true);
+      c.setUint16(28, nb.length, true);
+      c.setUint32(42, off, true);
+      cen.push(new Uint8Array(c.buffer), nb);
+      off += 30 + nb.length + data.length;
+    }
+    let cs = 0;
+    for (const p of cen) cs += p.length;
+    const e = new DataView(new ArrayBuffer(22));
+    e.setUint32(0, 101010256, true);
+    e.setUint16(8, files.length, true);
+    e.setUint16(10, files.length, true);
+    e.setUint32(12, cs, true);
+    e.setUint32(16, off, true);
+    return new Blob([...parts, ...cen, new Uint8Array(e.buffer)], { type: "application/zip" });
+  }
+  function expPow2(n, cap) {
+    let p = Math.pow(2, Math.round(Math.log2(Math.max(16, n))));
+    return Math.max(16, Math.min(cap, p));
+  }
+  var expYieldT = 0;
+  async function expYield() {
+    const t = performance.now();
+    if (t - expYieldT > 40) {
+      expYieldT = t;
+      await new Promise((r) => setTimeout(r, 0));
+      expYieldT = performance.now();
+    }
+  }
+  async function expRgbaToPng(rgba, w, h) {
+    const cv = document.createElement("canvas");
+    cv.width = w;
+    cv.height = h;
+    cv.getContext("2d").putImageData(new ImageData(rgba, w, h), 0, 0);
+    const blob = await new Promise((r) => cv.toBlob(r, "image/png"));
+    return new Uint8Array(await blob.arrayBuffer());
+  }
+  async function expTexturePng(ground, W, H) {
+    const src = document.createElement("canvas");
+    src.width = ground.width;
+    src.height = ground.height;
+    src.getContext("2d").putImageData(new ImageData(new Uint8ClampedArray(ground.data.buffer.slice(ground.data.byteOffset, ground.data.byteOffset + ground.data.byteLength)), ground.width, ground.height), 0, 0);
+    const dst = document.createElement("canvas");
+    dst.width = W;
+    dst.height = H;
+    const c = dst.getContext("2d");
+    c.imageSmoothingEnabled = true;
+    c.imageSmoothingQuality = "high";
+    c.drawImage(src, 0, 0, W, H);
+    const blob = await new Promise((r) => dst.toBlob(r, "image/png"));
+    return new Uint8Array(await blob.arrayBuffer());
+  }
+  var expR3 = (v) => Math.round(v * 1e3) / 1e3;
+  // Exporta el mundo. Devuelve { blob, filename, stats }.
+  async function exportWorldRBR(world, o = {}, progress = () => {
+  }) {
+    const name = (o.name || "tramo").replace(/[^A-Za-z0-9_-]+/g, "_") || "tramo";
+    const b = world.bounds, road = world.road;
+    const hf = typeof world.heightNoMicro === "function" ? world.heightNoMicro : world.height;
+    const spanX = b.xMax - b.xMin, spanZ = b.zMax - b.zMin;
+    const warnings = [];
+    let step = o.step;
+    if (!(step > 0)) step = Math.max(2, Math.ceil(Math.sqrt(spanX * spanZ / (o.maxVerts || 3e5)) * 2) / 2);
+    const nx = Math.max(2, Math.round(spanX / step) + 1), nz = Math.max(2, Math.round(spanZ / step) + 1);
+    const dx = spanX / (nx - 1), dz = spanZ / (nz - 1);
+    const files = [];
+    expYieldT = performance.now();
+    // ---- camino: muestras para costado/hundimiento
+    const L = road.length, closed = !!road.closed;
+    const hw = road.halfWidth, shoulder = road.shoulder || 0, E = hw + shoulder;
+    const at = (s) => {
+      const f = Math.min(Math.max(s / road.ds, 0), road.n - 1), i = Math.min(road.n - 2, Math.floor(f)), u = f - i;
+      return { x: road.x[i] + (road.x[i + 1] - road.x[i]) * u, z: road.z[i] + (road.z[i + 1] - road.z[i]) * u, y: road.y[i] + (road.y[i + 1] - road.y[i]) * u };
+    };
+    const tang = (s) => {
+      const a = at(s - 1.5), c = at(s + 1.5);
+      const tx = c.x - a.x, tz = c.z - a.z, l = Math.hypot(tx, tz) || 1;
+      return [tx / l, tz / l];
+    };
+    // ---- terreno
+    progress(0.02, "Muestreando el terreno…");
+    const H = new Float32Array(nx * nz);
+    // índice espacial de la traza para hundir un poco el terreno bajo el camino de alta resolución
+    const cell = Math.max(8, E * 2), bucket = /* @__PURE__ */ new Map();
+    const bk = (i, j) => i * 73856093 ^ j * 19349663;
+    const stride = Math.max(1, Math.round(2 / road.ds));
+    for (let k = 0; k < road.n; k += stride) {
+      const key = bk(Math.floor(road.x[k] / cell), Math.floor(road.z[k] / cell));
+      let a = bucket.get(key);
+      a || bucket.set(key, a = []);
+      a.push(k);
+    }
+    const sink = o.roadMesh === false ? 0 : 0.15, near2 = (E + Math.max(dx, dz) * 0.5) ** 2;
+    let sunk = 0;
+    for (let j = 0; j < nz; j++) {
+      const z = b.zMin + j * dz;
+      for (let i = 0; i < nx; i++) {
+        const x = b.xMin + i * dx;
+        let h = hf(x, z);
+        if (sink) {
+          const ci = Math.floor(x / cell), cj = Math.floor(z / cell);
+          let hit = false;
+          for (let a = -1; a <= 1 && !hit; a++) for (let c = -1; c <= 1 && !hit; c++) {
+            const arr = bucket.get(bk(ci + a, cj + c));
+            if (arr) for (const k of arr) {
+              const ex = road.x[k] - x, ez = road.z[k] - z;
+              if (ex * ex + ez * ez < near2) {
+                hit = true;
+                break;
+              }
+            }
+          }
+          if (hit) {
+            h -= sink;
+            sunk++;
+          }
+        }
+        H[j * nx + i] = h;
+      }
+      await expYield();
+      if ((j & 15) === 0) progress(0.02 + 0.3 * j / nz, "Muestreando el terreno…");
+    }
+    files.push({ name: "terreno_alturas.f32", data: new Uint8Array(H.buffer) });
+    // ---- textura
+    progress(0.34, "Preparando la textura satelital…");
+    let texInfo = null;
+    if (world.ground && world.ground.data) {
+      const g = world.ground, cap = o.texSize || 4096;
+      const tw = expPow2(g.width, cap), th = expPow2(g.height, cap);
+      files.push({ name: "textura_suelo.png", data: await expTexturePng(g, tw, th) });
+      texInfo = { file: "textura_suelo.png", width: tw, height: th, mPerPx: +(Math.max(spanX / tw, spanZ / th)).toFixed(3) };
+    } else warnings.push("El mundo no trae textura de suelo.");
+    // ---- mapa de superficies
+    progress(0.5, "Generando el mapa de superficies…");
+    const sw = expPow2(texInfo ? texInfo.width / 2 : 1024, 2048), sh = expPow2(texInfo ? texInfo.height / 2 : 1024, 2048);
+    const sg = world.surfaceGrid;
+    const surfAt = typeof world.surface === "function" ? (x, z) => world.surface(x, z) : sg && sg.ids ? (x, z) => {
+      const i = Math.min(sg.nx - 1, Math.max(0, Math.round((x - sg.x0) / sg.dx))), j = Math.min(sg.nz - 1, Math.max(0, Math.round((z - sg.z0) / sg.dx)));
+      return sg.ids[j * sg.nx + i];
+    } : null;
+    if (surfAt) {
+      const px = new Uint8ClampedArray(sw * sh * 4), cnt = new Float64Array(EXP_SURF.length);
+      for (let j = 0; j < sh; j++) {
+        const z = b.zMin + (j + 0.5) / sh * spanZ;
+        for (let i = 0; i < sw; i++) {
+          const x = b.xMin + (i + 0.5) / sw * spanX, id = surfAt(x, z) | 0, c = (EXP_SURF[id] || EXP_SURF[0])[2], p = (j * sw + i) * 4;
+          px[p] = c[0];
+          px[p + 1] = c[1];
+          px[p + 2] = c[2];
+          px[p + 3] = 255;
+          cnt[id] = (cnt[id] || 0) + 1;
+        }
+        await expYield();
+      }
+      files.push({ name: "superficies_color.png", data: await expRgbaToPng(px, sw, sh) });
+    }
+    // ---- camino de alta resolución (cinta)
+    progress(0.62, "Construyendo el camino…");
+    let roadMesh = null;
+    if (o.roadMesh !== false) {
+      const M = 9, ns = Math.max(2, Math.ceil(L / 2) + 1), v = [], f = [];
+      for (let k = 0; k < ns; k++) {
+        const s = Math.min(L, k * L / (ns - 1)), p = at(s), t = tang(s), nxv = -t[1], nzv = t[0];
+        for (let m = 0; m < M; m++) {
+          const off = -E + 2 * E * m / (M - 1), x = p.x + nxv * off, z = p.z + nzv * off;
+          v.push(expR3(x), expR3(-z), expR3(hf(x, z) + 0.02));
+        }
+        if (k > 0) for (let m = 0; m < M - 1; m++) {
+          const a = (k - 1) * M + m, c = k * M + m;
+          f.push(a, a + 1, c + 1, c);
+        }
+        if ((k & 255) === 0) await expYield();
+      }
+      roadMesh = { file: "camino.json", vertices: v.length / 3, quads: f.length / 4 };
+      files.push({ name: "camino.json", data: new TextEncoder().encode(JSON.stringify({ v, f })) });
+    }
+    // ---- driveline (extendida antes del inicio y después de la llegada)
+    progress(0.72, "Trazando la driveline…");
+    const PRE = 50, POST = 150, DS = 4;
+    const ptAt = (s) => {
+      if (s >= 0 && s <= L) return at(s);
+      let sw2 = s;
+      if (closed) {
+        sw2 = (s % L + L) % L;
+        return at(sw2);
+      }
+      const e = s < 0 ? at(0) : at(L), t = s < 0 ? tang(0) : tang(L), d = s < 0 ? s : s - L;
+      const x = Math.min(b.xMax - 2, Math.max(b.xMin + 2, e.x + t[0] * d)), z = Math.min(b.zMax - 2, Math.max(b.zMin + 2, e.z + t[1] * d));
+      return { x, z, y: hf(x, z) };
+    };
+    const ss = [];
+    for (let s = -PRE; s < 0; s += DS) ss.push(s);
+    for (let s = 0; s < L; s += DS) ss.push(s);
+    ss.push(L);
+    for (let s = L + DS; s <= L + POST + 1e-6; s += DS) ss.push(s);
+    const pts = ss.map((s) => {
+      const p = ptAt(s);
+      return [expR3(p.x), expR3(-p.z), expR3(p.y + 0.05)];
+    });
+    const nearest = (s) => {
+      let bi = 0, bd = 1 / 0;
+      for (let i = 0; i < ss.length; i++) {
+        const dd = Math.abs(ss[i] - s);
+        if (dd < bd) {
+          bd = dd;
+          bi = i;
+        }
+      }
+      return bi;
+    };
+    const events = [["inicio", 0], ["parcial_1", L / 3], ["parcial_2", 2 * L / 3], ["llegada", L], ["fin_del_tramo", L + POST]].map(([n, s]) => ({ name: n, dist: +s.toFixed(1), index: nearest(s) }));
+    const t0 = tang(0), c0 = ptAt(-8);
+    const car = { pos: [expR3(c0.x), expR3(-c0.z), expR3(hf(c0.x, c0.z) + 0.4)], dir: [expR3(t0[0]), expR3(-t0[1])], yawDeg: +(Math.atan2(-t0[1], t0[0]) * 180 / Math.PI).toFixed(2) };
+    if (closed) warnings.push("El circuito es cerrado: en Richard Burns Rally el tramo va de punta a punta. Se exportó una sola vuelta.");
+    // ---- casas
+    progress(0.8, "Exportando casas y árboles…");
+    let bFile = null, nB = 0;
+    if (o.buildings !== false && world.buildings && world.buildings.length) {
+      const arr = [];
+      for (const bd of world.buildings) {
+        let fp;
+        if (bd.poly && bd.poly.length >= 3) fp = bd.poly.map((p) => [p[0], p[1]]);
+        else {
+          const c = Math.cos(bd.yaw), s = -Math.sin(bd.yaw), hw2 = bd.w / 2, hd = bd.d / 2;
+          fp = [[bd.cx + c * hw2 - s * hd, bd.cz + s * hw2 + c * hd], [bd.cx - c * hw2 - s * hd, bd.cz - s * hw2 + c * hd], [bd.cx - c * hw2 + s * hd, bd.cz - s * hw2 - c * hd], [bd.cx + c * hw2 + s * hd, bd.cz + s * hw2 - c * hd]];
+        }
+        let q = fp.map((p) => [expR3(p[0]), expR3(-p[1])]), area = 0;
+        for (let i = 0; i < q.length; i++) {
+          const p = q[i], r = q[(i + 1) % q.length];
+          area += p[0] * r[1] - r[0] * p[1];
+        }
+        if (area < 0) q.reverse();
+        const z0 = (bd.y != null ? bd.y : hf(bd.cx, bd.cz)) - 0.3, hgt = (bd.wallH || 5) + (bd.roofH || 0) * 0.5;
+        arr.push({ fp: q, z0: expR3(z0), z1: expR3(z0 + 0.3 + hgt) });
+      }
+      nB = arr.length;
+      bFile = "casas.json";
+      files.push({ name: bFile, data: new TextEncoder().encode(JSON.stringify(arr)) });
+    }
+    // ---- árboles (reducidos: RBR no soporta decenas de miles de objetos sueltos)
+    let tFile = null, nT = 0;
+    const tr = world.vegetation && world.vegetation.trees, maxT = o.maxTrees == null ? 1500 : o.maxTrees;
+    if (tr && tr.count && maxT > 0) {
+      const k = Math.max(1, Math.ceil(tr.count / maxT));
+      const rows = ["x,y,z,escala,tipo"];
+      for (let i = 0; i < tr.count; i += k) {
+        rows.push([expR3(tr.x[i]), expR3(-tr.z[i]), expR3(tr.y[i]), expR3(tr.scale[i]), tr.kind[i]].join(","));
+        nT++;
+      }
+      tFile = "arboles.csv";
+      files.push({ name: tFile, data: new TextEncoder().encode(rows.join("\n")) });
+    }
+    if (world.bridges && world.bridges.length) warnings.push("Hay " + world.bridges.length + " puente(s): el terreno exportado no incluye el tablero; modelalos aparte.");
+    // ---- stage.json
+    const blockCells = Math.max(8, Math.round(200 / Math.max(dx, dz)));
+    const J = {
+      format: "simulador-rally/rbr-export/1",
+      name,
+      generado: (/* @__PURE__ */ new Date()).toISOString(),
+      coordinates: "Blender: X este, Y norte (= -z del simulador), Z arriba; metros",
+      bounds: { xMin: expR3(b.xMin), xMax: expR3(b.xMax), yMin: expR3(-b.zMax), yMax: expR3(-b.zMin) },
+      terrain: { file: "terreno_alturas.f32", dtype: "float32 little-endian", nx, nz, dx: expR3(dx), dy: expR3(dz), xMin: expR3(b.xMin), yMax: expR3(-b.zMin), rowOrder: "fila 0 = norte", blockCells, minZ: expR3(H.reduce((a, c) => Math.min(a, c), 1 / 0)), maxZ: expR3(H.reduce((a, c) => Math.max(a, c), -1 / 0)) },
+      texture: texInfo,
+      surfaceMap: { file: "superficies_color.png", width: sw, height: sh, legend: EXP_SURF.map((s, i) => ({ id: i, name: s[0], nombre: s[1], rgb: s[2] })) },
+      road: { length: expR3(L), halfWidth: hw, shoulder, closed },
+      roadMesh,
+      driveline: { points: pts, spacing: DS, extensionBefore: PRE, extensionAfter: POST, events },
+      carLocation: car,
+      buildingsFile: bFile,
+      treesFile: tFile,
+      warnings
+    };
+    files.push({ name: "stage.json", data: new TextEncoder().encode(JSON.stringify(J)) });
+    files.push({ name: "importar_en_blender.py", data: new TextEncoder().encode(EXP_PY) });
+    files.push({ name: "LEEME.md", data: new TextEncoder().encode(EXP_README) });
+    progress(0.92, "Empaquetando…");
+    const blob = expZip(files.map((f) => ({ name: name + "/" + f.name, data: f.data })));
+    progress(1, "Listo");
+    return {
+      blob,
+      filename: name + "_blender_rbr.zip",
+      stats: { step: +Math.max(dx, dz).toFixed(2), vertices: nx * nz, blocks: Math.ceil((nx - 1) / blockCells) * Math.ceil((nz - 1) / blockCells), sunkVertices: sunk, texture: texInfo && texInfo.width + "x" + texInfo.height, driveline: pts.length, houses: nB, trees: nT, length: L, sizeMB: +(blob.size / 1048576).toFixed(1), warnings }
+    };
+  }
+  // ---- interfaz
+  function initExportUi() {
+    const $ = (s) => document.querySelector(s), dlg = $("#expDlg");
+    if (!dlg) return;
+    let busy = false, wasPaused = false;
+    const open = () => {
+      const g = window.__rally && window.__rally.game;
+      if (!g || !g.world) return;
+      wasPaused = g.paused;
+      g.paused = true;
+      $("#expInfo").textContent = "";
+      dlg.classList.add("on");
+    };
+    const close = () => {
+      if (busy) return;
+      dlg.classList.remove("on");
+      const g = window.__rally && window.__rally.game;
+      if (g && !wasPaused && !$("#pause").classList.contains("on")) g.paused = false;
+    };
+    for (const id of ["#btnExport", "#btnExport2"]) {
+      const b = $(id);
+      b && b.addEventListener("click", () => {
+        open();
+        b.blur();
+      });
+    }
+    $("#expClose").addEventListener("click", close);
+    $("#expGo").addEventListener("click", async () => {
+      if (busy) return;
+      const g = window.__rally && window.__rally.game;
+      if (!g) return;
+      busy = true;
+      $("#expGo").disabled = true;
+      const info = $("#expInfo");
+      try {
+        const res = await exportWorldRBR(g.world, {
+          name: ($("#expName").value || "tramo").trim(),
+          step: +$("#expStep").value || 0,
+          texSize: +$("#expTex").value || 4096,
+          maxTrees: +$("#expTrees").value,
+          roadMesh: $("#expRoad").checked,
+          buildings: $("#expHouses").checked
+        }, (f, m) => {
+          info.textContent = Math.round(f * 100) + " % · " + m;
+        });
+        const a = document.createElement("a");
+        a.href = URL.createObjectURL(res.blob);
+        a.download = res.filename;
+        document.body.appendChild(a);
+        a.click();
+        setTimeout(() => {
+          URL.revokeObjectURL(a.href);
+          a.remove();
+        }, 4e3);
+        const s = res.stats;
+        info.textContent = "Listo: " + res.filename + " (" + s.sizeMB + " MB) · malla " + s.step + " m, " + s.vertices.toLocaleString() + " vértices en " + s.blocks + " bloques · textura " + s.texture + " · driveline " + s.driveline + " puntos · " + s.houses + " casas · " + s.trees + " árboles" + (s.warnings.length ? " · ⚠ " + s.warnings.join(" ") : "");
+        window.__lastExport = res;
+      } catch (e) {
+        console.error(e);
+        info.textContent = "Error: " + (e && e.message ? e.message : e);
+      }
+      busy = false;
+      $("#expGo").disabled = false;
+    });
+  }
+  document.readyState === "loading" ? window.addEventListener("DOMContentLoaded", initExportUi) : initExportUi();
+
