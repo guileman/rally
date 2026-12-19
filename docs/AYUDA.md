@@ -43,6 +43,12 @@ Contenido del zip (carpeta `tramo/`):
 
 Coordenadas: X este, Y norte, Z arriba, en metros. El origen es el centro del área.
 
+<!--ZUI-MD-BEGIN-->
+### Zonas y entorno
+
+En el editor, el panel **Zonas y entorno** permite: Construcciones *Automático* / *Sin construcciones*; Vegetación *Automática* / *Manual (zonas)*; y dibujar polígonos (**+ Zona de vegetación**, **+ Zona de terreno**, modo **Zonas** del mapa) con especie, tamaño, variación y densidad, o tipo de suelo, rugosidad y *zona rocosa* (textura de piedra y mucha rugosidad). Doble clic o clic en el primer vértice cierra la zona; Supr/Retroceso borra el último vértice; Esc cancela. Se guarda con la pista y se aplica al conducir y al exportar. Detalle en [ayuda web](ayuda.html#ed-zonas).
+<!--ZUI-MD-END-->
+
 ## 3. Preparar Blender (una sola vez)
 
 1. Instalá Blender. El script se probó en **Blender 5.2**; el addon de RBR figura para 3.1/3.2, pero en 5.2 también

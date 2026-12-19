@@ -50,6 +50,7 @@ li{margin:3px 0}
   <a class="sub" href="#ed-trazado">Dibujar el trazado</a>
   <a class="sub" href="#ed-nodo">Forma del nodo</a>
   <a class="sub" href="#ed-pista">Guardar e importar</a>
+  <!--ZUI-NAV-BEGIN--><a class="sub" href="#ed-zonas">Zonas y entorno</a><!--ZUI-NAV-END-->
   <a class="sub" href="#ed-gen">Generación</a>
   <a href="#simulador">Simulador</a>
   <a class="sub" href="#sim-controles">Controles</a>
@@ -144,6 +145,43 @@ li{margin:3px 0}
   <li><b>📷 Guardar imagen</b>: descarga una foto del circuito (mapa y trazado, sin puntos de edición).</li>
   <li><b>Importar…</b> acepta GPX, KML, GeoJSON o JSON. <b>Exportar la pista actual</b>: GPX, KML, GeoJSON o JSON.</li>
 </ul>
+
+<!--ZUI-HELP-BEGIN-->
+<h3 id="ed-zonas">Zonas y entorno</h3>
+<p>El panel <b>Zonas y entorno</b> (a la derecha, debajo de «Forma del nodo») decide qué se genera alrededor del camino y permite dibujar zonas propias sobre el mapa. Todo se guarda con la pista y se aplica tanto al <b>conducir</b> como al <b>exportar</b>.</p>
+<table>
+<tr><th>Opción</th><th>Qué hace</th></tr>
+<tr><td><b>Construcciones</b></td><td><b>Automático</b>: casas y edificios como hasta ahora. <b>Sin construcciones</b>: no se genera ninguna (ni colisión ni casas en el zip de exportación).</td></tr>
+<tr><td><b>Vegetación</b></td><td><b>Automática</b>: árboles y pasto según el mapa, como hasta ahora. <b>Manual (zonas)</b>: no hay vegetación automática; solo crece dentro de las zonas de vegetación que dibujes.</td></tr>
+</table>
+<h4>Dibujar una zona</h4>
+<ol>
+  <li>Tocá <b>+ Zona de vegetación</b> o <b>+ Zona de terreno</b> (o el botón <b>Zonas</b> de la barra del mapa). El mapa pasa al modo <b>Zonas</b>: los clics ya no agregan puntos al trazado.</li>
+  <li>Marcá los vértices del polígono con clics (o toques) sobre el mapa. Arrastrar el mapa lo sigue desplazando.</li>
+  <li>Para cerrar: <b>doble clic</b>, clic en el <b>primer vértice</b>, <kbd>Enter</kbd> o <b>✓ Cerrar zona</b>. Hacen falta al menos 3 vértices.</li>
+  <li><kbd>Retroceso</kbd> / <kbd>Supr</kbd> (o clic derecho, o <b>⌫</b>) borra el último vértice; <kbd>Esc</kbd> o <b>✕</b> cancela la zona.</li>
+  <li>Elegí los parámetros en el formulario de la zona seleccionada (abajo de la lista de zonas).</li>
+</ol>
+<h4>Editar zonas</h4>
+<ul>
+  <li>En modo <b>Zonas</b>: clic dentro de una zona la selecciona (también tocándola en la lista). Arrastrá un <b>vértice</b> para moverlo; arrastrá el <b>punto medio</b> de un lado para agregar un vértice; <kbd>Supr</kbd> o <b>Borrar vértice</b> quita el vértice seleccionado.</li>
+  <li><b>Borrar zona</b> la elimina. <b>Encuadrar</b> centra el mapa en ella.</li>
+  <li>En los modos Dibujar, Mover todo y Calcar camino las zonas se ven pero no se editan. <kbd>Esc</kbd> (sin zona seleccionada) vuelve a Dibujar.</li>
+  <li>Colores: <b style="color:#5ad17a">verde</b> vegetación, <b style="color:#d0904f">marrón</b> terreno, <b style="color:#c3c9d1">gris con puntos</b> zona rocosa. Una zona de vegetación con borde punteado está inactiva porque Vegetación está en Automática.</li>
+</ul>
+<h4>Parámetros</h4>
+<table>
+<tr><th>Zona</th><th>Campo</th><th>Qué es</th></tr>
+<tr><td rowspan="4">Vegetación</td><td>Especie</td><td>Latifoliado (hoja ancha), pino, eucalipto, arbustos o pastizal alto.</td></tr>
+<tr><td>Tamaño</td><td>Escala de altura, de 0,5 a 2 (1 = normal).</td></tr>
+<tr><td>Variación</td><td>Diferencia de tamaño entre ejemplares, de 0 a 50 %.</td></tr>
+<tr><td>Densidad</td><td>0 = nada, 1 = bosque normal, 2 = muy denso.</td></tr>
+<tr><td rowspan="3">Terreno</td><td>Tipo de suelo</td><td>Grava, tierra, pasto, barro, arena, roca o asfalto: cambia el color base y el agarre.</td></tr>
+<tr><td>Rugosidad</td><td>Relieve adicional del suelo, de 0 (liso) a 3 (muy rugoso). Es geometría real: también sale en la exportación a Blender / RBR.</td></tr>
+<tr><td>Zona rocosa</td><td>Pinta el suelo con textura de piedra (en el simulador y en <code>textura_suelo.png</code>), agrega más piedras sueltas y usa como mínimo rugosidad 2.</td></tr>
+</table>
+<div class="note">Las zonas se guardan con la pista (Guardar, tramos guardados, exportar/importar JSON) y se recuperan al abrirla. Los formatos GPX, KML y GeoJSON solo llevan el trazado, sin zonas. Las pistas viejas, sin zonas, se abren con Construcciones y Vegetación en Automático.</div>
+<!--ZUI-HELP-END-->
 
 <h3 id="ed-gen">Generación</h3>
 <table>

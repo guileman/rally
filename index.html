@@ -612,7 +612,9 @@ if(8>b.byteLength)return a.INVALID_GEOMETRY_TYPE;switch(b[7]){case 0:return a.PO
     return out;
   }
   function clonar(p) {
-    return { ...p, points: p.points.map((q) => q.a ? { lat: q.lat, lon: q.lon, a: { ...q.a } } : { lat: q.lat, lon: q.lon }) };
+    const r0 = { ...p, points: p.points.map((q) => q.a ? { lat: q.lat, lon: q.lon, a: { ...q.a } } : { lat: q.lat, lon: q.lon }) };
+    /*ZUI*/if (p.zonas) r0.zonas = zonasClone(p.zonas);
+    return r0;
   }
   function normalizarPista(obj) {
     if (!obj || typeof obj !== "object") throw new Error("La pista debe ser un objeto");
@@ -646,6 +648,7 @@ if(8>b.byteLength)return a.INVALID_GEOMETRY_TYPE;switch(b[7]){case 0:return a.PO
       if (typeof obj.notes !== "string") throw new Error("notes debe ser texto");
       pista.notes = obj.notes;
     }
+    /*ZUI*/if (obj.zonas !== void 0 && obj.zonas !== null) { const zz = zonasLimpiar(obj.zonas); if (zz) pista.zonas = zz; }
     pista.created = esFechaValida(obj.created) ? obj.created : ahora();
     pista.modified = esFechaValida(obj.modified) ? obj.modified : pista.created;
     return pista;
@@ -1177,6 +1180,7 @@ if(8>b.byteLength)return a.INVALID_GEOMETRY_TYPE;switch(b[7]){case 0:return a.PO
       roadWidth: o.roadWidth,
       surface: o.surface,
       notes: o.notes,
+      zonas: o.zonas /*ZUI*/,
       created: t,
       modified: t
     });
@@ -72966,6 +72970,10 @@ float pFade = 1.0 - smoothstep(5.0, 16.0, length(vViewPosition));`).replace("#in
       on("contextmenu", cv, (e) => {
         e.preventDefault();
         const [x2, y] = this._rel(e);
+        /*ZUI*/if (this.toolHandler && this.toolHandler.blockPath) {
+          if (this.toolHandler.context) this.toolHandler.context({ x: x2, y });
+          return;
+        }
         const i2 = this._hit(x2, y);
         if (i2 >= 0) this.deletePoint(i2);
       });
@@ -72985,6 +72993,7 @@ float pFade = 1.0 - smoothstep(5.0, 16.0, length(vViewPosition));`).replace("#in
         const t = e.target;
         if (t && /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName)) return;
         if (t && t.isContentEditable) return;
+        /*ZUI*/if (this.toolHandler && this.toolHandler.key && this.toolHandler.key(e)) return;
         const k2 = e.key.toLowerCase();
         const mod = e.ctrlKey || e.metaKey;
         if (mod && k2 === "z" && !e.shiftKey) {
@@ -73099,6 +73108,14 @@ float pFade = 1.0 - smoothstep(5.0, 16.0, length(vViewPosition));`).replace("#in
         return;
       }
       if (e.button === 2) return;
+      /*ZUI*/if (this.toolHandler && this.toolHandler.down) {
+        const llz = this.screenToLonLat(x2, y);
+        const rz = this.toolHandler.down({ lon: llz[0], lat: llz[1], x: x2, y, touch: e.pointerType === "touch", shift: e.shiftKey });
+        if (rz) {
+          this._drag = { mode: rz === "grab" ? "tool" : "toolpan", idx: -1, moved: false, sx: x2, sy: y, mx: this.view.mx, my: this.view.my, snap: null, shift: e.shiftKey, touch: e.pointerType === "touch" };
+          return;
+        }
+      }
       const hit = this._hit(x2, y, e.pointerType === "touch" ? 18 : HIT_PX);
       let mode = hit >= 0 ? "point" : "pan";
       if (this.tool === "moveAll" && this.path.length) mode = "moveAll";
@@ -73146,7 +73163,13 @@ float pFade = 1.0 - smoothstep(5.0, 16.0, length(vViewPosition));`).replace("#in
         const dy = y - d.sy;
         if (!d.moved && Math.hypot(dx, dy) > 4) d.moved = true;
         if (!d.moved) return;
-        if (d.mode === "pan") {
+        /*ZUI*/if (d.mode === "tool") {
+          const llz = this.screenToLonLat(x2, y);
+          if (this.toolHandler && this.toolHandler.drag) this.toolHandler.drag({ lon: llz[0], lat: llz[1], x: x2, y });
+          this._dirty = true;
+          return;
+        }
+        if (d.mode === "pan" || d.mode === "toolpan") {
           const s = this._scale();
           this.view.mx = d.mx - dx / s;
           this.view.my = d.my - dy / s;
@@ -73172,7 +73195,7 @@ float pFade = 1.0 - smoothstep(5.0, 16.0, length(vViewPosition));`).replace("#in
           this._pathChanged("path", true);
         }
       } else {
-        const i2 = this._hit(x2, y);
+        const i2 = this.toolHandler && this.toolHandler.blockPath ? -1 : this._hit(x2, y) /*ZUI*/;
         let span = null;
         if (i2 < 0 && this.path.length >= 2 && !this.toolHandler && this.tool === "draw") {
           const n = this._nearSpan(x2, y);
@@ -73182,7 +73205,7 @@ float pFade = 1.0 - smoothstep(5.0, 16.0, length(vViewPosition));`).replace("#in
         if (i2 !== this.hover) this.hover = i2;
         if (this.toolHandler && this.toolHandler.move) {
           const ll = this.screenToLonLat(x2, y);
-          this.toolHandler.move({
+          this._thCursor = this.toolHandler.move({ /*ZUI*/
             lon: ll[0],
             lat: ll[1],
             x: x2,
@@ -73190,7 +73213,7 @@ float pFade = 1.0 - smoothstep(5.0, 16.0, length(vViewPosition));`).replace("#in
             shift: e.shiftKey
           });
         }
-        this.canvas.style.cursor = i2 >= 0 ? "pointer" : span ? "cell" : this._baseCursor || "crosshair";
+        this.canvas.style.cursor = i2 >= 0 ? "pointer" : span ? "cell" : this.toolHandler && this._thCursor || this._baseCursor || "crosshair" /*ZUI*/;
         this._dirty = true;
       }
     }
@@ -73205,6 +73228,17 @@ float pFade = 1.0 - smoothstep(5.0, 16.0, length(vViewPosition));`).replace("#in
       const d = this._drag;
       this._drag = null;
       this.canvas.style.cursor = this.hover >= 0 ? "pointer" : this._baseCursor || "crosshair";
+      /*ZUI*/if (d && (d.mode === "tool" || d.mode === "toolpan")) {
+        const th = this.toolHandler;
+        if (d.mode === "tool") {
+          if (th && th.up) th.up({ moved: d.moved, cancelled: !!cancelled });
+          return;
+        }
+        if (!p || cancelled || e.button === 2 || d.moved || !th || !th.click) return;
+        const llz = this.screenToLonLat(d.sx, d.sy);
+        th.click({ lon: llz[0], lat: llz[1], x: d.sx, y: d.sy, shift: !!d.shift, touch: !!d.touch });
+        return;
+      }
       if (!d || !p || cancelled || e.button === 2 || d.moved) return;
       const now2 = performance.now();
       if (d.mode === "point" || d.mode === "moveAll") {
@@ -73755,6 +73789,7 @@ float pFade = 1.0 - smoothstep(5.0, 16.0, length(vViewPosition));`).replace("#in
           view: v,
           dirty: d.dirty !== false,
           synthetic: d.synthetic === true,
+          zonas: d.zonas && typeof d.zonas === "object" ? d.zonas : null /*ZUI*/,
           t: finite(d.t) ? d.t : 0
         };
       } catch {
@@ -74025,6 +74060,119 @@ float pFade = 1.0 - smoothstep(5.0, 16.0, length(vViewPosition));`).replace("#in
 .te-busy.on{display:block}
 `;
 
+  /*ZUI-BEGIN*/
+  // Zonas manuales (UI): catálogo de respaldo, normalización y estilos. Contrato: settings.zonas
+  var ZUI_FALLBACK = {
+    especies: [
+      { key: "latifoliado", label: "Latifoliado (hoja ancha)" },
+      { key: "pino", label: "Pino" },
+      { key: "eucalipto", label: "Eucalipto" },
+      { key: "arbusto", label: "Arbustos" },
+      { key: "pastizal_alto", label: "Pastizal alto" }
+    ],
+    suelos: [
+      { key: "grava", label: "Grava / ripio" },
+      { key: "tierra", label: "Tierra" },
+      { key: "pasto", label: "Pasto" },
+      { key: "barro", label: "Barro" },
+      { key: "arena", label: "Arena" },
+      { key: "roca", label: "Roca" },
+      { key: "asfalto", label: "Asfalto" }
+    ]
+  };
+  function zonasCatalogo() {
+    const c = typeof window !== "undefined" && window.__ZONAS_CATALOGO;
+    const ok = (a) => Array.isArray(a) && a.length && a.every((x2) => x2 && typeof x2.key === "string");
+    return {
+      especies: c && ok(c.especies) ? c.especies : ZUI_FALLBACK.especies,
+      suelos: c && ok(c.suelos) ? c.suelos : ZUI_FALLBACK.suelos
+    };
+  }
+  function zonasDefault() {
+    return { modoConstrucciones: "auto", modoVegetacion: "auto", lista: [] };
+  }
+  function zonasClone(z) {
+    return z ? JSON.parse(JSON.stringify(z)) : z;
+  }
+  var ZUI_VEG_DEF = { especie: "latifoliado", tamano: 1, variacion: 0.2, densidad: 1 };
+  var ZUI_TER_DEF = { suelo: "tierra", rugosidad: 1, piedra: false };
+  /** Normaliza settings.zonas (datos viejos, importados o corruptos). null si no es un objeto. */
+  function zonasLimpiar(z) {
+    if (!z || typeof z !== "object" || Array.isArray(z)) return null;
+    const num = (v, lo, hi, def) => typeof v === "number" && Number.isFinite(v) ? Math.min(hi, Math.max(lo, +v.toFixed(3))) : def;
+    const key = (v, def) => typeof v === "string" && /^[a-z0-9_]{1,32}$/.test(v) ? v : def;
+    const fin = (v) => typeof v === "number" && Number.isFinite(v);
+    const out = {
+      modoConstrucciones: z.modoConstrucciones === "ninguna" ? "ninguna" : "auto",
+      modoVegetacion: z.modoVegetacion === "manual" ? "manual" : "auto",
+      lista: []
+    };
+    const ids = /* @__PURE__ */ new Set();
+    const src = Array.isArray(z.lista) ? z.lista.slice(0, 500) : [];
+    for (const q of src) {
+      if (!q || typeof q !== "object") continue;
+      const poly = (Array.isArray(q.poly) ? q.poly : []).filter((p) => p && fin(p.lon) && fin(p.lat) && Math.abs(p.lat) <= 90 && Math.abs(p.lon) <= 180).map((p) => ({ lon: p.lon, lat: p.lat }));
+      if (poly.length > 3 && poly[0].lon === poly[poly.length - 1].lon && poly[0].lat === poly[poly.length - 1].lat) poly.pop();
+      if (poly.length < 3) continue;
+      const tipo = q.tipo === "terreno" ? "terreno" : "vegetacion";
+      let id = typeof q.id === "string" && q.id && q.id.length <= 40 && !ids.has(q.id) ? q.id : null;
+      if (!id) {
+        let k2 = out.lista.length + 1;
+        while (ids.has("z" + k2) || src.some((o) => o && o.id === "z" + k2)) k2++;
+        id = "z" + k2;
+      }
+      ids.add(id);
+      const zona = {
+        id,
+        tipo,
+        nombre: typeof q.nombre === "string" && q.nombre.trim() ? q.nombre.slice(0, 60) : "Zona " + (out.lista.length + 1),
+        poly
+      };
+      if (tipo === "vegetacion") {
+        zona.especie = key(q.especie, ZUI_VEG_DEF.especie);
+        zona.tamano = num(q.tamano, 0.5, 2, ZUI_VEG_DEF.tamano);
+        zona.variacion = num(q.variacion, 0, 0.5, ZUI_VEG_DEF.variacion);
+        zona.densidad = num(q.densidad, 0, 2, ZUI_VEG_DEF.densidad);
+      } else {
+        zona.suelo = key(q.suelo, ZUI_TER_DEF.suelo);
+        zona.rugosidad = num(q.rugosidad, 0, 3, ZUI_TER_DEF.rugosidad);
+        zona.piedra = q.piedra === true;
+      }
+      out.lista.push(zona);
+    }
+    return out;
+  }
+  var ZUI_CSS = `
+.zui-sw{display:inline-block;width:11px;height:11px;border-radius:50%;border:2px solid #0d1117;box-shadow:0 0 0 1px #fff3;flex:none}
+.te-item.zui-it{cursor:pointer}
+.te-item.zui-it .hd{display:flex;gap:7px;align-items:center;min-width:0}
+.te-item.zui-it .hd .nm{flex:1;min-width:0}
+.te-item.zui-it.off{opacity:.6}
+.zui-note{font-size:11.5px;padding:6px 8px;border-radius:7px;border:1px solid #7a5a2a;background:#241b0e;color:#ffd08a;display:none}
+.zui-note.on{display:block}
+.zui-note.info{border-color:var(--te-line);background:#0f151d;color:var(--te-dim)}
+.zui-field{display:flex;gap:6px;align-items:center;min-width:0}
+.zui-field>span:first-child{min-width:96px;color:var(--te-dim);font-size:12px}
+.zui-field select,.zui-field input[type=text]{flex:1;min-width:0}
+.zui-field input[type=range]{flex:1;min-width:80px;accent-color:var(--te-accent)}
+.zui-field output{min-width:38px;text-align:right;font-variant-numeric:tabular-nums;color:var(--te-txt);font-size:12px}
+.zui-form{display:flex;flex-direction:column;gap:7px;background:#0f151d;border:1px solid var(--te-accent);border-radius:8px;padding:8px}
+.zui-form .zui-title{display:flex;gap:7px;align-items:center;font-weight:600}
+.zui-draw{display:none;flex-direction:column;gap:6px;border:1px dashed var(--te-accent);border-radius:8px;padding:7px 8px}
+.zui-draw.on{display:flex}
+.te-mapgroup.zui-drawbar{display:none}
+.te-mapgroup.zui-drawbar.on{display:flex}
+.te-mapbtn.zui-ok{color:#8dff9a}
+@media (pointer:coarse){.zui-field input[type=range]{height:30px}.te-item.zui-it{padding:8px}}
+`;
+  function zuiInjectStyle() {
+    if (document.getElementById("zui-style")) return;
+    const st = document.createElement("style");
+    st.id = "zui-style";
+    st.textContent = ZUI_CSS;
+    document.head.appendChild(st);
+  }
+  /*ZUI-END*/
   // src/ui/trackeditor.js
   var IMPORT_MAX_POINTS = 300;
   var IMPORT_MAX_BYTES = 40 * 1024 * 1024;
@@ -74076,7 +74224,8 @@ float pFade = 1.0 - smoothstep(5.0, 16.0, length(vViewPosition));`).replace("#in
     onSettingsChange,
     storage,
     store,
-    draft
+    draft,
+    zonas: zonasOpt /*ZUI*/
   } = {}) {
     if (!mapView2 || !host) throw new Error("initTrackEditor: faltan mapView y host");
     injectStyle();
@@ -74111,7 +74260,7 @@ float pFade = 1.0 - smoothstep(5.0, 16.0, length(vViewPosition));`).replace("#in
       traceAppend: false,
       restored: false
     };
-    const sig = () => JSON.stringify([st.name.trim(), mv.closed, mv.path.map((p) => [+p.lon.toFixed(7), +p.lat.toFixed(7), p.a || 0])]);
+    const sig = () => JSON.stringify([st.name.trim(), mv.closed, mv.path.map((p) => [+p.lon.toFixed(7), +p.lat.toFixed(7), p.a || 0]), zuiSig() /*ZUI*/]);
     const isDirty = () => mv.path.length ? st.savedSig !== sig() : false;
     const readSettings = () => {
       let s = null;
@@ -74733,15 +74882,763 @@ float pFade = 1.0 - smoothstep(5.0, 16.0, length(vViewPosition));`).replace("#in
     ui.busy = h2("div", { class: "te-busy", role: "status" });
     mapEl.append(ui.chip, ui.mapTools, ui.hint, ui.drop, ui.busy);
     mv.setHud(false);
+    /*ZUI-ED-BEGIN*/
+    // ---- Zonas y entorno (construcciones, vegetación manual, zonas de terreno / rocosas)
+    var zuiLocal;
+    function zuiGet() {
+      let z = null;
+      try {
+        z = zonasOpt && zonasOpt.get ? zonasOpt.get() : zuiLocal;
+      } catch {
+        z = null;
+      }
+      if (!z || typeof z !== "object" || !Array.isArray(z.lista)) {
+        z = zonasDefault();
+        zuiPut(z);
+      }
+      return z;
+    }
+    function zuiPut(z) {
+      if (zonasOpt && zonasOpt.set) {
+        try {
+          zonasOpt.set(z);
+        } catch {
+        }
+      } else zuiLocal = z;
+    }
+    function zuiSig() {
+      const z = zuiGet();
+      return z.lista.length || z.modoConstrucciones !== "auto" || z.modoVegetacion !== "auto" ? JSON.stringify(z) : 0;
+    }
+    const zui = (() => {
+      zuiInjectStyle();
+      const Z = { sel: null, selV: -1, drawing: null, drag: null, lastClick: null, hoverV: -1 };
+      const data = () => zuiGet();
+      const find = (id) => data().lista.find((z) => z.id === id) || null;
+      const cat = () => zonasCatalogo();
+      const labelOf = (list, k2) => {
+        const it = list.find((x2) => x2.key === k2);
+        return it ? it.label : k2;
+      };
+      const r7 = (v) => +v.toFixed(7);
+      const isRock = (z) => z.tipo === "terreno" && z.piedra;
+      const colors = (z) => z.tipo === "vegetacion" ? { s: "#5ad17a", f: "rgba(70,190,95,0.26)", t: "#c9f5d3" } : isRock(z) ? { s: "#c3c9d1", f: "rgba(140,146,156,0.42)", t: "#eef1f5" } : { s: "#d0904f", f: "rgba(175,112,52,0.32)", t: "#f6dcc0" };
+      const vegOff = (z) => z.tipo === "vegetacion" && data().modoVegetacion !== "manual";
+      const scr = (z) => z.poly.map((p) => mv.lonLatToScreen(p.lon, p.lat));
+      const hitVertex = (z, x2, y, r) => {
+        const pts = scr(z);
+        let best = -1, bd = r * r;
+        pts.forEach(([px2, py2], i2) => {
+          const d2 = (px2 - x2) ** 2 + (py2 - y) ** 2;
+          if (d2 <= bd) {
+            bd = d2;
+            best = i2;
+          }
+        });
+        return best;
+      };
+      const hitMid = (z, x2, y, r) => {
+        const pts = scr(z);
+        for (let i2 = 0; i2 < pts.length; i2++) {
+          const a = pts[i2], b = pts[(i2 + 1) % pts.length];
+          if (Math.hypot(a[0] - b[0], a[1] - b[1]) < 3 * r) continue;
+          if (Math.hypot((a[0] + b[0]) / 2 - x2, (a[1] + b[1]) / 2 - y) <= r) return i2;
+        }
+        return -1;
+      };
+      const inside = (z, x2, y) => {
+        const pts = scr(z);
+        let c = false;
+        for (let i2 = 0, j = pts.length - 1; i2 < pts.length; j = i2++) {
+          const [xi, yi] = pts[i2], [xj, yj] = pts[j];
+          if (yi > y !== yj > y && x2 < (xj - xi) * (y - yi) / (yj - yi || 1e-9) + xi) c = !c;
+        }
+        return c;
+      };
+      const areaM2 = (z) => {
+        const lat0 = z.poly.reduce((a, p) => a + p.lat, 0) / z.poly.length;
+        const ky = 111320, kx = ky * Math.cos(lat0 * Math.PI / 180);
+        let a = 0;
+        z.poly.forEach((p, i2) => {
+          const q = z.poly[(i2 + 1) % z.poly.length];
+          a += p.lon * kx * (q.lat * ky) - q.lon * kx * (p.lat * ky);
+        });
+        return Math.abs(a / 2);
+      };
+      const fmtArea = (m2) => m2 >= 1e4 ? (m2 / 1e4).toFixed(m2 >= 1e5 ? 1 : 2) + " ha" : Math.round(m2) + " m²";
+      const nextId = () => {
+        let n = 0;
+        for (const z of data().lista) {
+          const m = /^z(\d+)$/.exec(z.id);
+          if (m) n = Math.max(n, +m[1]);
+        }
+        return "z" + (n + 1);
+      };
+      const describe = (z) => z.tipo === "vegetacion" ? `Vegetación · ${labelOf(cat().especies, z.especie)} · densidad ${z.densidad.toFixed(2)}` : `Terreno · ${labelOf(cat().suelos, z.suelo)}${z.piedra ? " · rocosa" : ""} · rugosidad ${z.rugosidad.toFixed(1)}`;
+      // ---------- persistencia / refresco
+      const commit = ({ list = true, form = true } = {}) => {
+        zuiPut(data());
+        if (list) renderList2();
+        if (form) renderForm();
+        syncTop();
+        mv.requestRedraw();
+        updateStatusPill();
+        scheduleDraft();
+      };
+      // ---------- panel
+      const opt = (v, t) => h2("option", { value: v, text: t });
+      ui.zBuild = h2("select", { "aria-label": "Construcciones", onchange: (e) => {
+        data().modoConstrucciones = e.target.value === "ninguna" ? "ninguna" : "auto";
+        commit({ list: false, form: false });
+      } }, opt("auto", "Automático"), opt("ninguna", "Sin construcciones"));
+      ui.zVeg = h2("select", { "aria-label": "Vegetación", onchange: (e) => {
+        data().modoVegetacion = e.target.value === "manual" ? "manual" : "auto";
+        commit({ form: false });
+      } }, opt("auto", "Automática"), opt("manual", "Manual (zonas)"));
+      ui.zNote = h2("div", { class: "zui-note", role: "status" });
+      ui.zNote2 = h2("div", { class: "zui-note info" });
+      const addBtn = (tipo, label) => h2("button", { class: "te-btn small", text: label, title: tipo === "vegetacion" ? "Dibujá un polígono y asignale especie, tamaño y densidad" : "Dibujá un polígono y asignale tipo de suelo, rugosidad o zona rocosa", onclick: () => startDraw(tipo) });
+      ui.zAddV = addBtn("vegetacion", "+ Zona de vegetación");
+      ui.zAddT = addBtn("terreno", "+ Zona de terreno");
+      ui.zDrawMsg = h2("div", { class: "te-hint" });
+      ui.zDrawOk = h2("button", { class: "te-btn small primary", text: "✓ Cerrar zona", onclick: () => finish() });
+      ui.zDrawUndo = h2("button", { class: "te-btn small", text: "⌫ Último punto", onclick: () => undoVertex() });
+      ui.zDrawCancel = h2("button", { class: "te-btn small danger", text: "✕ Cancelar", onclick: () => cancelDraw() });
+      ui.zDraw = h2("div", { class: "zui-draw" }, ui.zDrawMsg, h2("div", { class: "te-row" }, ui.zDrawOk, ui.zDrawUndo, ui.zDrawCancel));
+      ui.zList = h2("ul", { class: "te-list" });
+      ui.zForm = h2("div", { class: "zui-form", style: "display:none" });
+      const field = (label, ctl) => h2("label", { class: "zui-field" }, h2("span", { text: label }), ctl);
+      const cardZ = card2(
+        "Zonas y entorno",
+        true,
+        field("Construcciones", ui.zBuild),
+        field("Vegetación", ui.zVeg),
+        ui.zNote,
+        h2("div", { class: "te-sub", text: "Dibujar zonas en el mapa" }),
+        h2("div", { class: "te-row" }, ui.zAddV, ui.zAddT),
+        ui.zDraw,
+        h2("div", { class: "te-sub", text: "Zonas" }),
+        ui.zList,
+        ui.zForm,
+        ui.zNote2
+      );
+      cardZ.d.classList.add("zui-card");
+      root.insertBefore(cardZ.d, cardPista.d);
+      // ---------- botones sobre el mapa
+      ui.mTools.zonas = mapTool("zonas", "Zonas", "Dibujar y editar zonas de vegetación y de terreno");
+      ui.mapTools.firstChild.appendChild(ui.mTools.zonas);
+      const mb = (txt, title, fn, cls = "") => h2("button", { class: "te-mapbtn " + cls, text: txt, title, onclick: fn });
+      ui.zBar = h2(
+        "div",
+        { class: "te-mapgroup zui-drawbar" },
+        mb("✓ Cerrar zona", "Cierra el polígono (también doble clic o clic en el primer vértice)", () => finish(), "zui-ok"),
+        mb("⌫", "Borra el último vértice (Retroceso / Supr)", () => undoVertex()),
+        mb("✕", "Cancela la zona (Esc)", () => cancelDraw())
+      );
+      ui.mapTools.appendChild(ui.zBar);
+      function syncTop() {
+        const z = data();
+        ui.zBuild.value = z.modoConstrucciones;
+        ui.zVeg.value = z.modoVegetacion;
+        const nv = z.lista.filter((q) => q.tipo === "vegetacion").length, nt = z.lista.length - nv;
+        const notes = [];
+        if (z.modoVegetacion !== "manual" && nv) notes.push(`Vegetación está en Automática: ${nv === 1 ? "la zona de vegetación se ignora" : "las " + nv + " zonas de vegetación se ignoran"}. Las zonas de vegetación solo se usan en modo Manual.`);
+        if (z.modoVegetacion === "manual" && !nv) notes.push("Vegetación Manual sin zonas: el tramo queda sin árboles ni arbustos. Dibujá zonas con «+ Zona de vegetación».");
+        ui.zNote.textContent = notes.join(" ");
+        ui.zNote.classList.toggle("on", notes.length > 0);
+        const info = [];
+        if (z.modoVegetacion !== "manual") info.push("Las zonas de vegetación solo se usan con Vegetación: Manual.");
+        if (z.modoConstrucciones === "ninguna") info.push("Sin construcciones: no se generan casas ni edificios (tampoco en la exportación).");
+        ui.zNote2.textContent = info.join(" ");
+        ui.zNote2.classList.toggle("on", info.length > 0);
+        const flags = [z.modoConstrucciones === "ninguna" ? "sin casas" : "", z.modoVegetacion === "manual" ? "veg. manual" : ""].filter(Boolean);
+        cardZ.sumInfo.textContent = [z.lista.length ? `${z.lista.length} ${z.lista.length === 1 ? "zona" : "zonas"}` : "", ...flags].filter(Boolean).join(" · ");
+        ui.zAddV.disabled = ui.zAddT.disabled = false;
+        void nt;
+      }
+      function renderList2() {
+        const z = data();
+        if (!z.lista.length) {
+          ui.zList.replaceChildren(h2("li", { class: "te-empty", text: "Todavía no hay zonas. Usá «+ Zona de vegetación» o «+ Zona de terreno» y marcá el polígono en el mapa." }));
+          return;
+        }
+        ui.zList.replaceChildren(...z.lista.map((q) => {
+          const c = colors(q);
+          const li = h2("li", { class: "te-item zui-it" + (q.id === Z.sel ? " cur" : "") + (vegOff(q) ? " off" : ""), "data-zona": q.id, title: "Seleccionar y editar" });
+          li.addEventListener("click", (e) => {
+            if (e.target.closest("button")) return;
+            select(q.id, true);
+          });
+          const del = h2("button", { class: "te-btn small danger", text: "Borrar", onclick: () => askDelete(q.id) });
+          li.append(
+            h2("div", { class: "hd" }, h2("span", { class: "zui-sw", style: `background:${c.s}` }), h2("div", { class: "nm", text: q.nombre, title: q.nombre }), del),
+            h2("div", { class: "mt", text: `${describe(q)} · ${q.poly.length} vértices · ${fmtArea(areaM2(q))}${vegOff(q) ? " · inactiva (veg. automática)" : ""}` })
+          );
+          return li;
+        }));
+      }
+      function slider(label, lo, hi, step, val, fmt2, fn) {
+        const inp = h2("input", { type: "range", min: String(lo), max: String(hi), step: String(step), value: String(val), "aria-label": label });
+        const out = h2("output", { text: fmt2(val) });
+        inp.addEventListener("input", () => {
+          const v = +inp.value;
+          out.textContent = fmt2(v);
+          fn(v);
+        });
+        return field(label, h2("div", { class: "te-row", style: "flex:1;flex-wrap:nowrap" }, inp, out));
+      }
+      function select2(label, list, val, fn) {
+        const sel = h2("select", { "aria-label": label, onchange: (e) => fn(e.target.value) }, list.map((x2) => h2("option", { value: x2.key, text: x2.label })));
+        if (!list.some((x2) => x2.key === val)) sel.append(h2("option", { value: val, text: val }));
+        sel.value = val;
+        return field(label, sel);
+      }
+      function renderForm() {
+        const z = Z.sel && find(Z.sel);
+        if (!z) {
+          ui.zForm.style.display = "none";
+          ui.zForm.replaceChildren();
+          return;
+        }
+        ui.zForm.style.display = "";
+        const c = colors(z);
+        const light = () => {
+          zuiPut(data());
+          mv.requestRedraw();
+          updateStatusPill();
+          scheduleDraft();
+          const li = ui.zList.querySelector(`[data-zona="${z.id}"]`);
+          if (li) {
+            li.querySelector(".nm").textContent = z.nombre;
+            li.querySelector(".mt").textContent = `${describe(z)} · ${z.poly.length} vértices · ${fmtArea(areaM2(z))}${vegOff(z) ? " · inactiva (veg. automática)" : ""}`;
+          }
+        };
+        const nameIn = h2("input", { type: "text", maxlength: "60", value: z.nombre, "aria-label": "Nombre de la zona" });
+        nameIn.addEventListener("input", () => {
+          z.nombre = nameIn.value.slice(0, 60) || "Zona";
+          light();
+        });
+        nameIn.addEventListener("keydown", (e) => e.stopPropagation());
+        const tipoSel = h2("select", { "aria-label": "Tipo de zona", onchange: (e) => {
+          const t = e.target.value === "terreno" ? "terreno" : "vegetacion";
+          if (t === z.tipo) return;
+          for (const k2 of ["especie", "tamano", "variacion", "densidad", "suelo", "rugosidad", "piedra"]) delete z[k2];
+          z.tipo = t;
+          Object.assign(z, t === "vegetacion" ? ZUI_VEG_DEF : ZUI_TER_DEF);
+          commit();
+        } }, opt("vegetacion", "Vegetación"), opt("terreno", "Terreno"));
+        tipoSel.value = z.tipo;
+        const kids = [
+          h2("div", { class: "zui-title" }, h2("span", { class: "zui-sw", style: `background:${c.s}` }), h2("span", { text: "Zona seleccionada" }), h2("span", { class: "te-hint", style: "margin-left:auto", text: `${z.poly.length} vértices · ${fmtArea(areaM2(z))}` })),
+          field("Nombre", nameIn),
+          field("Tipo", tipoSel)
+        ];
+        const f2 = (v) => v.toFixed(2);
+        if (z.tipo === "vegetacion") {
+          kids.push(
+            select2("Especie", cat().especies, z.especie, (v) => {
+              z.especie = v;
+              light();
+            }),
+            slider("Tamaño", 0.5, 2, 0.05, z.tamano, (v) => "×" + f2(v), (v) => {
+              z.tamano = v;
+              light();
+            }),
+            slider("Variación", 0, 0.5, 0.01, z.variacion, (v) => "±" + Math.round(v * 100) + " %", (v) => {
+              z.variacion = v;
+              light();
+            }),
+            slider("Densidad", 0, 2, 0.05, z.densidad, (v) => "×" + f2(v), (v) => {
+              z.densidad = v;
+              light();
+            }),
+            h2("div", { class: "te-hint", text: "Tamaño: escala de altura (1 = normal). Variación: diferencia de tamaño entre ejemplares. Densidad: 1 = bosque normal, 0 = ninguno, 2 = muy denso." })
+          );
+          if (vegOff(z)) kids.push(h2("div", { class: "zui-note on", text: "Esta zona solo se usa si Vegetación está en «Manual (zonas)»." }));
+        } else {
+          const rocaHint = h2("div", { class: "te-hint" });
+          const syncRoca = () => rocaHint.textContent = z.piedra ? `Zona rocosa: textura de piedra, piedras sueltas y relieve marcado (rugosidad efectiva ${Math.max(2, z.rugosidad).toFixed(1)}).` : "Rugosidad: relieve adicional del suelo (0 = liso, 1 = normal, 3 = muy rugoso). También sale en la exportación.";
+          const chk = h2("input", { type: "checkbox", checked: z.piedra ? "" : null, onchange: (e) => {
+            z.piedra = !!e.target.checked;
+            commit();
+          } });
+          kids.push(
+            select2("Tipo de suelo", cat().suelos, z.suelo, (v) => {
+              z.suelo = v;
+              light();
+            }),
+            slider("Rugosidad", 0, 3, 0.1, z.rugosidad, (v) => v.toFixed(1), (v) => {
+              z.rugosidad = v;
+              syncRoca();
+              light();
+            }),
+            h2("label", { class: "te-chk" }, chk, "Zona rocosa (textura de piedra y mucha rugosidad)"),
+            rocaHint
+          );
+          syncRoca();
+        }
+        const delV = h2("button", { class: "te-btn small", text: "Borrar vértice", title: "Borra el vértice seleccionado (Supr)", disabled: Z.selV < 0 || z.poly.length <= 3 ? "" : null, onclick: () => deleteVertex() });
+        kids.push(h2(
+          "div",
+          { class: "te-row" },
+          h2("button", { class: "te-btn small", text: "Encuadrar", title: "Centra el mapa en la zona", onclick: () => mv.fitBounds(z.poly, 80) }),
+          st.tool === "zonas" ? delV : h2("button", { class: "te-btn small", text: "Editar en el mapa", title: "Activa el modo Zonas", onclick: () => setTool("zonas") }),
+          h2("button", { class: "te-btn small danger", text: "Borrar zona", onclick: () => askDelete(z.id) })
+        ));
+        ui.zForm.replaceChildren(...kids);
+      }
+      // ---------- acciones
+      function select(id, fromList) {
+        Z.sel = id;
+        Z.selV = -1;
+        if (fromList && st.tool !== "zonas") setTool("zonas");
+        renderList2();
+        renderForm();
+        mv.requestRedraw();
+      }
+      function askDelete(id) {
+        const z = find(id);
+        if (!z) return;
+        ask(`¿Borrar la zona "${z.nombre}"?`, [{ label: "Borrar zona", danger: true, fn: () => {
+          const L = data().lista, i2 = L.findIndex((q) => q.id === id);
+          if (i2 >= 0) L.splice(i2, 1);
+          if (Z.sel === id) {
+            Z.sel = null;
+            Z.selV = -1;
+          }
+          commit();
+        } }]);
+      }
+      function startDraw(tipo) {
+        cardZ.d.open = true;
+        if (st.tool !== "zonas") setTool("zonas");
+        Z.drawing = { tipo, pts: [] };
+        Z.sel = null;
+        Z.selV = -1;
+        Z.lastClick = null;
+        renderList2();
+        renderForm();
+        syncDraw();
+        mv.requestRedraw();
+      }
+      function cancelDraw() {
+        if (!Z.drawing) return;
+        Z.drawing = null;
+        syncDraw();
+        mv.requestRedraw();
+      }
+      function undoVertex() {
+        if (!Z.drawing) return;
+        if (Z.drawing.pts.length) Z.drawing.pts.pop();
+        else return cancelDraw();
+        syncDraw();
+        mv.requestRedraw();
+      }
+      function finish() {
+        const d = Z.drawing;
+        if (!d) return;
+        if (d.pts.length < 3) {
+          say("Una zona necesita al menos 3 vértices: seguí marcando puntos en el mapa.", "warn", 4e3);
+          return;
+        }
+        const L = data().lista;
+        const n = L.filter((q) => q.tipo === d.tipo).length + 1;
+        const z = { id: nextId(), tipo: d.tipo, nombre: (d.tipo === "vegetacion" ? "Vegetación " : "Terreno ") + n, poly: d.pts.map((p) => ({ lon: r7(p.lon), lat: r7(p.lat) })) };
+        Object.assign(z, d.tipo === "vegetacion" ? ZUI_VEG_DEF : ZUI_TER_DEF);
+        L.push(z);
+        Z.drawing = null;
+        Z.sel = z.id;
+        Z.selV = -1;
+        syncDraw();
+        commit();
+        if (d.tipo === "vegetacion" && data().modoVegetacion !== "manual") say("Zona creada. Ojo: las zonas de vegetación solo se usan con Vegetación «Manual (zonas)».", "warn", 7e3);
+        else say(`Zona "${z.nombre}" creada. Elegí sus parámetros en el panel «Zonas y entorno».`, "ok", 4e3);
+      }
+      function deleteVertex() {
+        const z = Z.sel && find(Z.sel);
+        if (!z || Z.selV < 0) return;
+        if (z.poly.length <= 3) return say("Una zona necesita al menos 3 vértices. Para quitarla usá «Borrar zona».", "warn", 4e3);
+        z.poly.splice(Z.selV, 1);
+        Z.selV = -1;
+        commit();
+      }
+      function syncDraw() {
+        const d = Z.drawing;
+        ui.zDraw.classList.toggle("on", !!d);
+        ui.zBar.classList.toggle("on", !!d && st.tool === "zonas");
+        if (d) {
+          ui.zDrawMsg.textContent = `Dibujando zona de ${d.tipo === "vegetacion" ? "vegetación" : "terreno"}: ${d.pts.length} ${d.pts.length === 1 ? "vértice" : "vértices"}. Marcá los vértices en el mapa; doble clic o clic en el primer vértice para cerrar.`;
+          ui.zDrawOk.disabled = d.pts.length < 3;
+          ui.zBar.firstChild.disabled = d.pts.length < 3;
+        }
+        ui.zAddV.classList.toggle("on", !!d && d.tipo === "vegetacion");
+        ui.zAddT.classList.toggle("on", !!d && d.tipo === "terreno");
+        syncHint();
+      }
+      function syncHint() {
+        if (st.tool !== "zonas") return;
+        ui.hint.textContent = Z.drawing ? "Zonas · clic: agregar vértice · doble clic o primer vértice: cerrar · ⌫: borrar el último · Esc: cancelar" : "Zonas · clic en una zona: elegirla · arrastrar vértice: moverlo · punto medio: agregar vértice · Esc: salir";
+      }
+      // ---------- herramienta del mapa
+      const R = (touch) => touch ? 20 : 10;
+      const handler = {
+        name: "zonas",
+        cursor: "crosshair",
+        blockPath: true,
+        down: ({ x: x2, y, touch }) => {
+          if (Z.drag) handler.up({ moved: true });
+          if (Z.drawing) return "click";
+          const cur = Z.sel && find(Z.sel);
+          if (cur) {
+            const vi = hitVertex(cur, x2, y, R(touch));
+            if (vi >= 0) {
+              Z.drag = { id: cur.id, vi, moved: false };
+              Z.selV = vi;
+              mv.requestRedraw();
+              return "grab";
+            }
+            const mi = hitMid(cur, x2, y, R(touch) * 0.8);
+            if (mi >= 0) {
+              const a = cur.poly[mi], b = cur.poly[(mi + 1) % cur.poly.length];
+              cur.poly.splice(mi + 1, 0, { lon: r7((a.lon + b.lon) / 2), lat: r7((a.lat + b.lat) / 2) });
+              Z.drag = { id: cur.id, vi: mi + 1, moved: false, inserted: true };
+              Z.selV = mi + 1;
+              mv.requestRedraw();
+              return "grab";
+            }
+          }
+          const L = data().lista;
+          for (let k2 = L.length - 1; k2 >= 0; k2--) {
+            const vi = hitVertex(L[k2], x2, y, R(touch));
+            if (vi >= 0) {
+              Z.sel = L[k2].id;
+              Z.selV = vi;
+              Z.drag = { id: L[k2].id, vi, moved: false, reselect: true };
+              mv.requestRedraw();
+              return "grab";
+            }
+          }
+          return "click";
+        },
+        drag: ({ lon, lat }) => {
+          const z = Z.drag && find(Z.drag.id);
+          if (!z) return;
+          z.poly[Z.drag.vi] = { lon: r7(lon), lat: r7(lat) };
+          Z.drag.moved = true;
+          mv.requestRedraw();
+        },
+        up: ({ moved }) => {
+          const d = Z.drag;
+          Z.drag = null;
+          if (!d) return;
+          if (d.moved || d.inserted || moved && d.moved) commit();
+          else {
+            if (d.reselect) renderList2();
+            renderForm();
+            mv.requestRedraw();
+          }
+        },
+        click: ({ lon, lat, x: x2, y, touch }) => {
+          const now2 = performance.now();
+          if (Z.drawing) {
+            const pts = Z.drawing.pts, lc = Z.lastClick;
+            Z.lastClick = { x: x2, y, t: now2 };
+            if (lc && now2 - lc.t < 420 && Math.hypot(x2 - lc.x, y - lc.y) < (touch ? 24 : 10)) {
+              Z.lastClick = null;
+              if (pts.length >= 3) finish();
+              return true;
+            }
+            if (pts.length >= 3) {
+              const [fx, fy] = mv.lonLatToScreen(pts[0].lon, pts[0].lat);
+              if (Math.hypot(x2 - fx, y - fy) <= (touch ? 22 : 12)) {
+                finish();
+                return true;
+              }
+            }
+            pts.push({ lon, lat });
+            syncDraw();
+            mv.requestRedraw();
+            return true;
+          }
+          const L = data().lista;
+          let hit = null;
+          for (let k2 = L.length - 1; k2 >= 0; k2--) if (inside(L[k2], x2, y)) {
+            hit = L[k2];
+            break;
+          }
+          if ((hit ? hit.id : null) !== Z.sel || Z.selV >= 0) {
+            Z.sel = hit ? hit.id : null;
+            Z.selV = -1;
+            renderList2();
+            renderForm();
+            mv.requestRedraw();
+          }
+          return true;
+        },
+        move: ({ x: x2, y }) => {
+          if (Z.drawing) {
+            mv.requestRedraw();
+            const p0 = Z.drawing.pts[0];
+            if (p0 && Z.drawing.pts.length >= 3) {
+              const [fx, fy] = mv.lonLatToScreen(p0.lon, p0.lat);
+              if (Math.hypot(x2 - fx, y - fy) <= 12) return "pointer";
+            }
+            return "crosshair";
+          }
+          const cur = Z.sel && find(Z.sel);
+          if (cur && (hitVertex(cur, x2, y, 10) >= 0 || hitMid(cur, x2, y, 8) >= 0)) return "grab";
+          for (const z of data().lista) if (hitVertex(z, x2, y, 10) >= 0) return "grab";
+          for (const z of data().lista) if (inside(z, x2, y)) return "pointer";
+          return "default";
+        },
+        key: (e) => {
+          if (e.ctrlKey || e.metaKey || e.altKey) return false;
+          const k2 = e.key;
+          if (Z.drawing) {
+            if (k2 === "Escape") cancelDraw();
+            else if (k2 === "Backspace" || k2 === "Delete") undoVertex();
+            else if (k2 === "Enter") finish();
+            else return false;
+            e.preventDefault();
+            return true;
+          }
+          if (Z.sel && (k2 === "Delete" || k2 === "Backspace") && Z.selV >= 0) {
+            e.preventDefault();
+            deleteVertex();
+            return true;
+          }
+          if (Z.sel && k2 === "Escape") {
+            Z.sel = null;
+            Z.selV = -1;
+            renderList2();
+            renderForm();
+            mv.requestRedraw();
+            return true;
+          }
+          return false;
+        },
+        context: () => {
+          if (Z.drawing) undoVertex();
+        },
+        onEnd: () => {
+          Z.drawing = null;
+          Z.drag = null;
+          syncDraw();
+        }
+      };
+      // ---------- dibujo sobre el mapa
+      let rockPat = null;
+      const rockPattern = (ctx) => {
+        if (rockPat) return rockPat;
+        const c = document.createElement("canvas");
+        c.width = c.height = 14;
+        const g = c.getContext("2d");
+        g.fillStyle = "rgba(235,238,242,0.55)";
+        for (const [px2, py2, r] of [[3, 3, 1.6], [10, 5, 1.2], [6, 10, 1.9], [12, 12, 1]]) {
+          g.beginPath();
+          g.arc(px2, py2, r, 0, Math.PI * 2);
+          g.fill();
+        }
+        rockPat = ctx.createPattern(c, "repeat");
+        return rockPat;
+      };
+      const label = (ctx, z, pts, active) => {
+        let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity, cx = 0, cy = 0;
+        for (const [px2, py2] of pts) {
+          minX = Math.min(minX, px2);
+          maxX = Math.max(maxX, px2);
+          minY = Math.min(minY, py2);
+          maxY = Math.max(maxY, py2);
+          cx += px2;
+          cy += py2;
+        }
+        if (maxX - minX < 36 && maxY - minY < 24) return;
+        cx /= pts.length;
+        cy /= pts.length;
+        const c = colors(z);
+        const sub = z.tipo === "vegetacion" ? labelOf(cat().especies, z.especie) : labelOf(cat().suelos, z.suelo) + (z.piedra ? " · rocosa" : "");
+        ctx.font = "600 12px system-ui,sans-serif";
+        const w1 = ctx.measureText(z.nombre).width;
+        ctx.font = "11px system-ui,sans-serif";
+        const w2 = ctx.measureText(sub).width;
+        const w = Math.max(w1, w2) + 12, hh = 32;
+        ctx.fillStyle = "rgba(13,17,23,0.78)";
+        ctx.strokeStyle = c.s;
+        ctx.lineWidth = 1;
+        ctx.beginPath();
+        if (ctx.roundRect) ctx.roundRect(cx - w / 2, cy - hh / 2, w, hh, 6);
+        else ctx.rect(cx - w / 2, cy - hh / 2, w, hh);
+        ctx.fill();
+        ctx.stroke();
+        ctx.textAlign = "center";
+        ctx.textBaseline = "middle";
+        ctx.fillStyle = c.t;
+        ctx.font = "600 12px system-ui,sans-serif";
+        ctx.fillText(z.nombre, cx, cy - 7);
+        ctx.fillStyle = "#9fb0c4";
+        ctx.font = "11px system-ui,sans-serif";
+        ctx.fillText(sub + (vegOff(z) ? " (inactiva)" : ""), cx, cy + 8);
+        void active;
+      };
+      const drawZone = (ctx, z, active, sel) => {
+        const pts = scr(z), c = colors(z), off = vegOff(z);
+        ctx.save();
+        ctx.beginPath();
+        pts.forEach(([px2, py2], i2) => i2 ? ctx.lineTo(px2, py2) : ctx.moveTo(px2, py2));
+        ctx.closePath();
+        ctx.globalAlpha = off ? 0.55 : 1;
+        ctx.fillStyle = c.f;
+        ctx.fill();
+        if (isRock(z)) {
+          ctx.fillStyle = rockPattern(ctx);
+          ctx.fill();
+        }
+        ctx.setLineDash(off ? [6, 5] : []);
+        ctx.lineJoin = "round";
+        if (sel) {
+          ctx.lineWidth = 5;
+          ctx.strokeStyle = "rgba(13,17,23,0.85)";
+          ctx.stroke();
+        }
+        ctx.lineWidth = sel ? 2.6 : 1.8;
+        ctx.strokeStyle = c.s;
+        ctx.stroke();
+        ctx.setLineDash([]);
+        ctx.globalAlpha = 1;
+        label(ctx, z, pts, active);
+        if (active) {
+          if (sel) {
+            for (let i2 = 0; i2 < pts.length; i2++) {
+              const a = pts[i2], b = pts[(i2 + 1) % pts.length];
+              if (Math.hypot(a[0] - b[0], a[1] - b[1]) < 30) continue;
+              ctx.beginPath();
+              ctx.arc((a[0] + b[0]) / 2, (a[1] + b[1]) / 2, 3.5, 0, Math.PI * 2);
+              ctx.fillStyle = "rgba(255,255,255,0.55)";
+              ctx.fill();
+            }
+          }
+          pts.forEach(([px2, py2], i2) => {
+            const big = sel && i2 === Z.selV;
+            ctx.beginPath();
+            ctx.arc(px2, py2, sel ? big ? 7 : 5.5 : 3, 0, Math.PI * 2);
+            ctx.fillStyle = sel ? big ? "#4cc2ff" : "#ffffff" : c.s;
+            ctx.fill();
+            ctx.lineWidth = 2;
+            ctx.strokeStyle = sel ? c.s : "rgba(13,17,23,0.8)";
+            ctx.stroke();
+          });
+        }
+        ctx.restore();
+      };
+      const drawDraft = (ctx) => {
+        const d = Z.drawing;
+        const c = colors({ tipo: d.tipo, piedra: false });
+        const pts = d.pts.map((p) => mv.lonLatToScreen(p.lon, p.lat));
+        ctx.save();
+        if (pts.length >= 3) {
+          ctx.beginPath();
+          pts.forEach(([px2, py2], i2) => i2 ? ctx.lineTo(px2, py2) : ctx.moveTo(px2, py2));
+          ctx.closePath();
+          ctx.fillStyle = c.f;
+          ctx.fill();
+        }
+        ctx.beginPath();
+        pts.forEach(([px2, py2], i2) => i2 ? ctx.lineTo(px2, py2) : ctx.moveTo(px2, py2));
+        if (mv.mouse && pts.length && st.tool === "zonas") ctx.lineTo(mv.mouse[0], mv.mouse[1]);
+        ctx.lineWidth = 4.5;
+        ctx.strokeStyle = "rgba(13,17,23,0.8)";
+        ctx.stroke();
+        ctx.lineWidth = 2.2;
+        ctx.strokeStyle = c.s;
+        ctx.setLineDash([7, 5]);
+        ctx.stroke();
+        ctx.setLineDash([]);
+        pts.forEach(([px2, py2], i2) => {
+          ctx.beginPath();
+          ctx.arc(px2, py2, i2 === 0 && pts.length >= 3 ? 8 : 5, 0, Math.PI * 2);
+          ctx.fillStyle = i2 === 0 ? c.s : "#ffffff";
+          ctx.fill();
+          ctx.lineWidth = 2;
+          ctx.strokeStyle = "rgba(13,17,23,0.9)";
+          ctx.stroke();
+        });
+        ctx.restore();
+      };
+      const unOverlay = mv.addOverlay((ctx) => {
+        const z = data(), active = st.tool === "zonas";
+        for (const q of z.lista) if (q.id !== Z.sel) drawZone(ctx, q, active, false);
+        const s0 = Z.sel && find(Z.sel);
+        if (s0) drawZone(ctx, s0, active, true);
+        if (Z.drawing) drawDraft(ctx);
+      });
+      disposers.push(unOverlay);
+      const api = {
+        start() {
+          mv.setToolHandler(handler);
+          cardZ.d.open = true;
+          syncDraw();
+          renderForm();
+          mv.requestRedraw();
+        },
+        stop(silent) {
+          Z.drawing = null;
+          Z.drag = null;
+          if (!silent && mv.toolHandler === handler) mv.setToolHandler(null);
+          syncDraw();
+          renderForm();
+          mv.requestRedraw();
+        },
+        sync() {
+          syncDraw();
+          renderForm();
+          mv.requestRedraw();
+        },
+        /** Reemplaza todo settings.zonas (al cargar / importar / pista nueva). */
+        setAll(z, quiet) {
+          zuiPut(zonasLimpiar(z) || zonasDefault());
+          Z.drawing = null;
+          Z.drag = null;
+          if (Z.sel && !find(Z.sel)) Z.sel = null;
+          Z.selV = -1;
+          syncDraw();
+          if (quiet) {
+            renderList2();
+            renderForm();
+            syncTop();
+            mv.requestRedraw();
+          } else commit();
+        },
+        get: () => zuiGet(),
+        startDraw,
+        finish,
+        cancelDraw,
+        select: (id) => select(id, true),
+        get selected() {
+          return Z.sel;
+        },
+        get drawing() {
+          return Z.drawing ? { tipo: Z.drawing.tipo, n: Z.drawing.pts.length } : null;
+        }
+      };
+      renderList2();
+      renderForm();
+      syncTop();
+      return api;
+    })();
+    /*ZUI-ED-END*/
     function setTool(id) {
       if (st.tool === id) return;
       selfTool = true;
       try {
         if (st.tool === "trace") trace.stop();
+        if (st.tool === "zonas") zui.stop() /*ZUI*/;
         st.tool = id;
         if (id === "trace") {
           trace.start();
           mv.setTool("draw");
+        } else if (id === "zonas") {
+          mv.setTool("draw");
+          zui.start();
         } else {
           mv.setToolHandler(null);
           mv.setTool(id);
@@ -74755,13 +75652,15 @@ float pFade = 1.0 - smoothstep(5.0, 16.0, length(vViewPosition));`).replace("#in
       for (const [id, b] of Object.entries(ui.toolBtns)) b.classList.toggle("on", st.tool === id);
       for (const [id, b] of Object.entries(ui.mTools)) b.classList.toggle("on", st.tool === id);
       ui.traceBox.style.display = st.tool === "trace" ? "flex" : "none";
+      /*ZUI*/zui.sync();
       ui.hint.textContent = st.tool === "moveAll" ? "Arrastrá el mapa para desplazar TODO el trayecto sobre la foto · Ctrl+Z deshace · Esc vuelve a Dibujar" : st.tool === "trace" ? "Hacé clic sobre un camino resaltado para adoptarlo como trayecto · Esc vuelve a Dibujar" : "Clic: agregar · clic sobre la línea: insertar · arrastrar punto: mover · doble clic / clic derecho / Supr: borrar · Ctrl+Z / Ctrl+Y";
     }
     const unsubTool = mv.subscribe((ev) => {
       if (ev.reason !== "tool" || selfTool) return;
-      const now2 = mv.toolHandler ? "trace" : mv.tool;
+      const now2 = mv.toolHandler ? mv.toolHandler.name === "zonas" ? "zonas" : "trace" : mv.tool /*ZUI*/;
       if (now2 !== st.tool) {
         if (st.tool === "trace" && now2 !== "trace") trace.stop(true);
+        if (st.tool === "zonas" && now2 !== "zonas") zui.stop(true);
         st.tool = now2;
         syncTools();
       }
@@ -74942,7 +75841,8 @@ float pFade = 1.0 - smoothstep(5.0, 16.0, length(vViewPosition));`).replace("#in
         name: st.name.trim() || NAME_DEFAULT,
         closed: mv.closed,
         points: mv.getPath().map((p) => p.a ? { lat: p.lat, lon: p.lon, a: p.a } : { lat: p.lat, lon: p.lon }),
-        roadWidth: st.roadWidth
+        roadWidth: st.roadWidth,
+        zonas: zonasClone(zuiGet()) /*ZUI*/
       };
     }
     function updateStatusPill() {
@@ -74973,7 +75873,8 @@ float pFade = 1.0 - smoothstep(5.0, 16.0, length(vViewPosition));`).replace("#in
           saved = trackStore.save(
             newTrack(tr.name, tr.points, {
               closed: tr.closed,
-              roadWidth: tr.roadWidth
+              roadWidth: tr.roadWidth,
+              zonas: tr.zonas /*ZUI*/
             })
           );
         }
@@ -75042,6 +75943,7 @@ float pFade = 1.0 - smoothstep(5.0, 16.0, length(vViewPosition));`).replace("#in
     }
     function clearTrack() {
       mv.setPath([], { closed: false, history: false });
+      /*ZUI*/{ const z0 = zuiGet(); zui.setAll({ modoConstrucciones: z0.modoConstrucciones, modoVegetacion: z0.modoVegetacion, lista: [] }, true); }
       st.id = null;
       st.name = "";
       ui.nameIn.value = "";
@@ -75055,6 +75957,7 @@ float pFade = 1.0 - smoothstep(5.0, 16.0, length(vViewPosition));`).replace("#in
       st.id = tr.id || null;
       st.name = tr.name === NAME_DEFAULT ? "" : tr.name;
       ui.nameIn.value = st.name;
+      /*ZUI*/zui.setAll(tr.zonas ? zonasLimpiar(tr.zonas) || zonasDefault() : zonasDefault(), true);
       st.savedSig = tr.id ? sig() : null;
       if (tr.roadWidth && onSettingsChange && Math.abs(tr.roadWidth - st.roadWidth) > 1e-6) {
         st.roadWidth = tr.roadWidth;
@@ -75089,7 +75992,7 @@ float pFade = 1.0 - smoothstep(5.0, 16.0, length(vViewPosition));`).replace("#in
           const head = h2("div", { class: "nm", title: t.name, text: t.name });
           const meta = h2("div", {
             class: "mt",
-            text: `${km.toFixed(2)} km · ${t.points.length} puntos · ${t.closed ? "circuito" : "punto a punto"} · ${fmtDate(t.modified)}`
+            text: `${km.toFixed(2)} km · ${t.points.length} puntos · ${t.closed ? "circuito" : "punto a punto"}${t.zonas && t.zonas.lista && t.zonas.lista.length ? " · " + t.zonas.lista.length + (t.zonas.lista.length === 1 ? " zona" : " zonas") : ""} · ${fmtDate(t.modified)}` /*ZUI*/
           });
           const acts = h2("div", { class: "te-row" });
           const btn = (label, fn, cls = "") => h2("button", {
@@ -75257,6 +76160,7 @@ float pFade = 1.0 - smoothstep(5.0, 16.0, length(vViewPosition));`).replace("#in
         );
         st.id = null;
         st.savedSig = null;
+        /*ZUI*/if (tr.zonas) zui.setAll(zonasLimpiar(tr.zonas) || zonasDefault(), true);
         const nm = tr.name && tr.name !== NAME_DEFAULT ? tr.name : "";
         st.name = nm;
         ui.nameIn.value = nm;
@@ -75367,6 +76271,7 @@ float pFade = 1.0 - smoothstep(5.0, 16.0, length(vViewPosition));`).replace("#in
         view: { lon: c.lon, lat: c.lat, zoom: c.zoom },
         dirty: isDirty(),
         savedSig: st.savedSig,
+        zonas: zuiGet() /*ZUI*/,
         synthetic: !!(mv.source && mv.source.info && mv.source.info.synthetic)
       });
     }
@@ -75456,6 +76361,7 @@ float pFade = 1.0 - smoothstep(5.0, 16.0, length(vViewPosition));`).replace("#in
       mv.setPath(d.points, { closed: d.closed, history: false });
       st.name = d.name || "";
       ui.nameIn.value = st.name;
+      /*ZUI*/if (d.zonas) { const zd = zonasLimpiar(d.zonas); if (zd) zui.setAll(zd, true); }
       const known = d.trackId && trackStore.get(d.trackId);
       st.id = known ? d.trackId : null;
       st.savedSig = known && d.dirty === false ? sig() : known ? "recuperado-con-cambios" : null;
@@ -75488,6 +76394,7 @@ float pFade = 1.0 - smoothstep(5.0, 16.0, length(vViewPosition));`).replace("#in
       exportAs,
       refresh,
       setTool,
+      zonas: zui /*ZUI*/,
       say,
       store: trackStore,
       draft: draftStore,
@@ -81090,6 +81997,490 @@ float pFade = 1.0 - smoothstep(5.0, 16.0, length(vViewPosition));`).replace("#in
     return R;
   }
 
+  /*ZM-BEGIN*/
+  // zonas manuales (construcciones / vegetación / terreno) — tools/patch_zonas_mundo.py
+  var ZONAS_ESPECIES = [
+    { key: "latifoliado", label: "Latifoliado (hoja ancha)" },
+    { key: "pino", label: "Pino" },
+    { key: "eucalipto", label: "Eucalipto" },
+    { key: "arbusto", label: "Arbustos" },
+    { key: "pastizal_alto", label: "Pastizal alto" }
+  ];
+  var ZONAS_SUELOS = [
+    { key: "grava", label: "Grava / ripio" },
+    { key: "tierra", label: "Tierra" },
+    { key: "pasto", label: "Pasto" },
+    { key: "barro", label: "Barro" },
+    { key: "arena", label: "Arena" },
+    { key: "roca", label: "Roca" },
+    { key: "asfalto", label: "Asfalto" }
+  ];
+  if (typeof window !== "undefined") window.__ZONAS_CATALOGO = { especies: ZONAS_ESPECIES.map((e) => ({ ...e })), suelos: ZONAS_SUELOS.map((e) => ({ ...e })) };
+  var ZONAS_SURF = { grava: SURF.GRAVEL, tierra: SURF.DIRT, pasto: SURF.GRASS, barro: SURF.MUD, arena: SURF.SAND, roca: SURF.ROCK, asfalto: SURF.ASPHALT };
+  // color base (sRGB) del albedo por tipo de suelo
+  var ZONAS_SUELO_RGB = { grava: [150, 141, 126], tierra: [128, 99, 72], pasto: [92, 112, 55], barro: [82, 66, 50], arena: [204, 184, 142], roca: [126, 120, 110], asfalto: [62, 62, 64] };
+  // pesos de splat (pasto, suelo desnudo, roca/grava, bosque) que usa el shader del terreno
+  var ZONAS_SPLAT = { grava: [0, 90, 165, 0], tierra: [0, 255, 0, 0], pasto: [255, 0, 0, 0], barro: [0, 255, 0, 0], arena: [0, 255, 0, 0], roca: [0, 40, 215, 0], asfalto: [0, 0, 0, 0] };
+  // especie -> tipo v2 (0 latifoliado, 1 conífera, 2 arbusto, 3 alto: variante 1 = eucalipto), alto H y radio R nominales (m)
+  var ZONAS_SP = {
+    latifoliado: { kd: 0, H: 10, R: 4.5, rgb: [62, 86, 40], v: 255 },
+    pino: { kd: 1, H: 14, R: 2.8, rgb: [40, 64, 40], v: 255 },
+    eucalipto: { kd: 3, H: 22, R: 4.2, rgb: [96, 108, 80], v: 1 },
+    arbusto: { kd: 2, H: 2, R: 1.4, rgb: [80, 94, 50], v: 255 },
+    pastizal_alto: { kd: 2, H: 0.9, R: 0.8, rgb: [128, 120, 70], v: 255, grass: true }
+  };
+  var ZONAS_B = 3;
+  var ZONAS_OCT = [[28, 1], [14, 0.6], [7, 0.38], [3.5, 0.22]];
+  function zonasSS(a, b, x2) {
+    let t = (x2 - a) / (b - a);
+    t = t < 0 ? 0 : t > 1 ? 1 : t;
+    return t * t * (3 - 2 * t);
+  }
+  function zonasNum(v, lo, hi, def) {
+    v = v === null || v === void 0 || v === "" ? NaN : +v;
+    return isFinite(v) ? Math.min(hi, Math.max(lo, v)) : def;
+  }
+  // Normaliza options.zonas. Devuelve null si no hay nada que hacer (=> buildWorld idéntico al original).
+  function zonasPrep(aoi, zo) {
+    if (!zo || typeof zo !== "object") return null;
+    const noB = zo.modoConstrucciones === "ninguna", manual = zo.modoVegetacion === "manual";
+    const list = Array.isArray(zo.lista) ? zo.lista : [];
+    const fr = aoi && aoi.frame;
+    const okF = !!fr && isFinite(fr.lon0) && isFinite(fr.lat0);
+    const kx = okF ? fr.kx || 6378137 * Math.cos(fr.lat0 * Math.PI / 180) * Math.PI / 180 : 0, kz = okF ? fr.kz || 6378137 * Math.PI / 180 : 0;
+    const veg = [], terr = [];
+    let skipped = 0;
+    list.forEach((z, zi) => {
+      if (!z || z.tipo !== "vegetacion" && z.tipo !== "terreno") {
+        skipped++;
+        return;
+      }
+      const P = [];
+      if (okF && Array.isArray(z.poly))
+        for (const p of z.poly) {
+          const lon = +(p && p.lon), lat = +(p && p.lat);
+          if (isFinite(lon) && isFinite(lat)) P.push([(lon - fr.lon0) * kx, -(lat - fr.lat0) * kz]);
+        }
+      if (P.length > 3) {
+        const f = P[0], g = P[P.length - 1];
+        if (Math.abs(f[0] - g[0]) < 1e-3 && Math.abs(f[1] - g[1]) < 1e-3) P.pop();
+      }
+      let A2 = 0, xa = 1 / 0, xb = -1 / 0, za = 1 / 0, zb = -1 / 0;
+      for (let k2 = 0; k2 < P.length; k2++) {
+        const p = P[k2], q = P[(k2 + 1) % P.length];
+        A2 += p[0] * q[1] - q[0] * p[1];
+        xa = Math.min(xa, p[0]), xb = Math.max(xb, p[0]), za = Math.min(za, p[1]), zb = Math.max(zb, p[1]);
+      }
+      if (P.length < 3 || Math.abs(A2) / 2 < 1) {
+        skipped++;
+        return;
+      }
+      const Z = { i: zi, id: z.id, nombre: z.nombre, poly: P, xa, xb, za, zb, area: Math.abs(A2) / 2, seed: Math.imul(zi + 1, 2654435761) >>> 0 };
+      if (z.tipo === "vegetacion") {
+        const key = ZONAS_SP[z.especie] ? z.especie : "latifoliado";
+        Object.assign(Z, { especie: key, sp: ZONAS_SP[key], tamano: zonasNum(z.tamano, 0.3, 3, 1), variacion: zonasNum(z.variacion, 0, 0.5, 0.2), densidad: zonasNum(z.densidad, 0, 2, 1) });
+        veg.push(Z);
+      } else {
+        const key = ZONAS_SURF[z.suelo] !== void 0 ? z.suelo : null;
+        const piedra = z.piedra === true || z.piedra === 1 || z.piedra === "true";
+        const rug = zonasNum(z.rugosidad, 0, 3, 1);
+        Object.assign(Z, { suelo: piedra ? "roca" : key, surf: piedra ? SURF.ROCK : key ? ZONAS_SURF[key] : -1, piedra, rug, rugEff: piedra ? Math.max(2, rug) : rug });
+        terr.push(Z);
+      }
+    });
+    if (!noB && !manual && !terr.length) return null;
+    const vegU = manual ? veg : [];
+    return {
+      noB,
+      manual,
+      keepGrass: zo.conservarPasto === true,
+      veg: vegU,
+      terr,
+      all: vegU.concat(terr),
+      stats: { modoConstrucciones: noB ? "ninguna" : "auto", modoVegetacion: manual ? "manual" : "auto", zonasVegetacion: vegU.length, zonasTerreno: terr.length, omitidas: skipped + (manual ? 0 : veg.length), sinMarco: !okF && list.length > 0, arboles: 0, piedras: 0, relieveMaxM: 0 }
+    };
+  }
+  // Rasteriza cada polígono (peso 0..1 con borde suave de ZONAS_B m centrado en el borde).
+  async function zonasRasterize(ZN, pacer) {
+    const B = ZONAS_B, hb = B / 2;
+    for (const Z of ZN.all) {
+      const m = B + 1, xa = Z.xa - m, za = Z.za - m, W = Z.xb - Z.xa + 2 * m, H = Z.zb - Z.za + 2 * m;
+      const d = Math.max(0.5, Math.sqrt(W * H / 3e6));
+      const nx = Math.ceil(W / d) + 1, nz = Math.ceil(H / d) + 1, n = nx * nz;
+      const ins = new Uint8Array(n), dist = new Float32Array(n).fill(1e9), P = Z.poly, np = P.length, xs = [];
+      for (let j = 0; j < nz; j++) {
+        const z = za + j * d;
+        xs.length = 0;
+        for (let k2 = 0; k2 < np; k2++) {
+          const p = P[k2], q = P[(k2 + 1) % np];
+          if (p[1] > z !== q[1] > z) xs.push(p[0] + (z - p[1]) / (q[1] - p[1]) * (q[0] - p[0]));
+        }
+        xs.sort((a, b) => a - b);
+        for (let k2 = 0; k2 + 1 < xs.length; k2 += 2) {
+          const i0 = Math.max(0, Math.ceil((xs[k2] - xa) / d)), i1 = Math.min(nx - 1, Math.floor((xs[k2 + 1] - xa) / d));
+          for (let i2 = i0; i2 <= i1; i2++) ins[j * nx + i2] = 1;
+        }
+      }
+      for (let k2 = 0; k2 < np; k2++) {
+        const p = P[k2], q = P[(k2 + 1) % np], ex = q[0] - p[0], ez = q[1] - p[1], L2 = ex * ex + ez * ez || 1e-9;
+        const i0 = Math.max(0, Math.floor((Math.min(p[0], q[0]) - hb - xa) / d)), i1 = Math.min(nx - 1, Math.ceil((Math.max(p[0], q[0]) + hb - xa) / d));
+        const j0 = Math.max(0, Math.floor((Math.min(p[1], q[1]) - hb - za) / d)), j1 = Math.min(nz - 1, Math.ceil((Math.max(p[1], q[1]) + hb - za) / d));
+        for (let j = j0; j <= j1; j++)
+          for (let i2 = i0; i2 <= i1; i2++) {
+            const x2 = xa + i2 * d, z = za + j * d;
+            let t = ((x2 - p[0]) * ex + (z - p[1]) * ez) / L2;
+            t = t < 0 ? 0 : t > 1 ? 1 : t;
+            const dd = Math.hypot(x2 - p[0] - t * ex, z - p[1] - t * ez), qq = j * nx + i2;
+            if (dd < dist[qq]) dist[qq] = dd;
+          }
+      }
+      const w = new Float32Array(n);
+      for (let q = 0; q < n; q++) w[q] = zonasSS(-hb, hb, ins[q] ? dist[q] : -dist[q]);
+      Z.r = { xa, za, d, nx, nz, w, xb: xa + (nx - 1) * d, zb: za + (nz - 1) * d };
+      await pacer.tick();
+    }
+  }
+  function zonasW(Z, x2, z) {
+    const r = Z.r;
+    if (x2 <= r.xa || z <= r.za || x2 >= r.xb || z >= r.zb) return 0;
+    const u = (x2 - r.xa) / r.d, v = (z - r.za) / r.d;
+    let i2 = u | 0, j = v | 0;
+    if (i2 > r.nx - 2) i2 = r.nx - 2;
+    if (j > r.nz - 2) j = r.nz - 2;
+    const fx = u - i2, fy = v - j, q = j * r.nx + i2, w = r.w;
+    return (w[q] * (1 - fx) + w[q + 1] * fx) * (1 - fy) + (w[q + r.nx] * (1 - fx) + w[q + r.nx + 1] * fx) * fy;
+  }
+  // zona de terreno dominante (las posteriores de la lista pisan a las anteriores)
+  function zonasTerrAt(ZN, x2, z, out) {
+    let bi = -1, bw = 0;
+    const T = ZN.terr;
+    for (let k2 = 0; k2 < T.length; k2++) {
+      const w = zonasW(T[k2], x2, z);
+      if (w > 0 && (w >= bw || w > 0.5)) bi = k2, bw = w;
+    }
+    out[0] = bw;
+    return bi;
+  }
+  // recorre las celdas de una grilla {nx,nz,dx,(dz),x0,z0} que caen en zonas de terreno
+  async function zonasEach(ZN, spec, fn, pacer) {
+    if (!ZN.terr.length) return;
+    let xa = 1 / 0, xb = -1 / 0, za = 1 / 0, zb = -1 / 0;
+    for (const Z of ZN.terr) xa = Math.min(xa, Z.r.xa), xb = Math.max(xb, Z.r.xb), za = Math.min(za, Z.r.za), zb = Math.max(zb, Z.r.zb);
+    const { nx, nz, dx, x0, z0 } = spec, dz = spec.dz || dx;
+    const i0 = Math.max(0, Math.floor((xa - x0) / dx)), i1 = Math.min(nx - 1, Math.ceil((xb - x0) / dx));
+    const j0 = Math.max(0, Math.floor((za - z0) / dz)), j1 = Math.min(nz - 1, Math.ceil((zb - z0) / dz));
+    const o = [0];
+    for (let j = j0; j <= j1; j++) {
+      const z = z0 + j * dz;
+      for (let i2 = i0; i2 <= i1; i2++) {
+        const x2 = x0 + i2 * dx, k2 = zonasTerrAt(ZN, x2, z, o);
+        if (k2 >= 0 && o[0] > 0) fn(j * nx + i2, x2, z, ZN.terr[k2], o[0]);
+      }
+      if (pacer && ((j - j0) & 63) === 63) await pacer.tick();
+    }
+  }
+  // tipo de suelo en la grilla de superficies (física + mapa de superficies del export). Respeta el agua.
+  async function zonasApplySurf(ZN, ids, sg, pacer) {
+    await zonasEach(ZN, sg, (q, x2, z, Z, w) => {
+      if (Z.surf < 0 || ids[q] === SURF.WATER) return;
+      if (w >= 0.999 || hash012(q, 17, Z.seed) < w) ids[q] = Z.surf;
+    }, pacer);
+  }
+  function zonasBumpMul(r) {
+    return r < 1 ? 0.2 + 0.8 * r : 1 + 0.5 * (r - 1);
+  }
+  // relieve fino (bump de la física fuera del camino)
+  async function zonasBump(ZN, O, sg, pacer) {
+    await zonasEach(ZN, sg, (q, x2, z, Z, w) => {
+      O[q] *= 1 + (zonasBumpMul(Z.rugEff) - 1) * w;
+    }, pacer);
+  }
+  // relieve geométrico: va a la grilla del terreno (k2) => está en height, groundHeight y heightNoMicro (export)
+  async function zonasRelief(ZN, k2, o, pacer) {
+    if (!ZN.terr.some((Z) => Z.rugEff !== 1)) return;
+    const { nx, nz, dx, h: h3 } = k2, G = o.G2, b = o.bounds, P = new Float64Array(6);
+    const rd = (x2, z) => {
+      x2 = x2 < b.xMin ? b.xMin : x2 > b.xMax ? b.xMax : x2, z = z < b.zMin ? b.zMin : z > b.zMax ? b.zMax : z;
+      const c = G.cellOf(x2, z);
+      if (c < 0 || G.A[c] < 0) return 1 / 0;
+      G.nearest(x2, z, P);
+      return Math.sqrt(P[4]);
+    };
+    const c0 = o.hw + o.sh + 1, c1 = c0 + 8;
+    const smooth = ZN.terr.some((Z) => Z.rugEff < 1) ? gaussBlur(h3, nx, nz, Math.max(1, 6 / dx)) : null;
+    let mx = 0;
+    await zonasEach(ZN, k2, (q, x2, z, Z, w) => {
+      const r = Z.rugEff;
+      if (r === 1) return;
+      const fr = zonasSS(c0, c1, rd(x2, z)), k = w * fr;
+      if (k <= 0) return;
+      if (r < 1) {
+        if (smooth) h3[q] += (smooth[q] - h3[q]) * (1 - r) * 0.85 * k;
+        return;
+      }
+      const A = 1.1 * Math.pow(r - 1, 1.6);
+      let sum = 0, ws = 0, prev = 1;
+      for (let oi = 0; oi < ZONAS_OCT.length; oi++) {
+        const lam = ZONAS_OCT[oi][0], w0 = ZONAS_OCT[oi][1];
+        if (lam < 2.5 * dx) break;
+        const n = perlin2(x2 / lam, z / lam, o.seed + 3301 + oi * 17);
+        if (Z.piedra) {
+          let rr = 1 - Math.abs(n);
+          rr *= rr;
+          sum += (rr - 0.42) * w0 * (0.5 + 0.5 * prev);
+          prev = rr;
+        } else sum += n * w0;
+        ws += w0;
+      }
+      if (!ws) return;
+      const add = A * k * 1.6 * sum / ws;
+      h3[q] += add * o.vEx;
+      if (Math.abs(add) > mx) mx = Math.abs(add);
+    }, pacer);
+    ZN.stats.relieveMaxM = +mx.toFixed(2);
+  }
+  // árboles/arbustos dentro de los polígonos de vegetación (Poisson por grilla con jitter + separación mínima)
+  async function zonasScatter(ZN, o, grassOk, pacer) {
+    const X = [], Zs = [], Rr = [], Hh = [], K = [], V = [], C = [], MD = [], Rot = [];
+    const cell = 4, hm = /* @__PURE__ */ new Map(), key = (i2, j) => Math.imul(i2, 73856093) ^ Math.imul(j, 19349663);
+    const maxT = o.maxTrees || 6e4;
+    const specs = ZN.veg.map((Z) => {
+      if (Z.sp.grass && grassOk || Z.densidad <= 0) return null;
+      const sp = Z.sp;
+      const S = Math.max(0.8, 1.7 * sp.R * Math.pow(Z.tamano, 0.85) / Math.sqrt(Z.densidad));
+      return { sp, S, minD: 0.72 * S };
+    });
+    let reachM = 0;
+    for (const e of specs) if (e) reachM = Math.max(reachM, e.minD);
+    const reach = Math.max(1, Math.ceil(reachM / cell));
+    let cnt = 0;
+    for (let zi = 0; zi < ZN.veg.length && X.length < maxT; zi++) {
+      const Z = ZN.veg[zi], e = specs[zi];
+      if (!e) continue;
+      const { sp, S, minD } = e, rnd = mulberry323((Math.imul(o.seed | 0, 7919) ^ Z.seed) >>> 0);
+      for (let gz = Z.za; gz < Z.zb && X.length < maxT; gz += S) {
+        for (let gx = Z.xa; gx < Z.xb; gx += S) {
+          const x2 = gx + rnd() * S, z = gz + rnd() * S, u = rnd(), t1 = rnd(), t2 = rnd(), t3 = rnd(), t4 = rnd();
+          const w = zonasW(Z, x2, z);
+          if (w <= 0 || u >= w) continue;
+          const ts = Z.tamano * (1 + Z.variacion * (2 * t1 - 1));
+          const hh = sp.H * ts * (0.95 + 0.1 * t3), rr = sp.R * Math.pow(ts, 0.85) * (0.88 + 0.24 * t2);
+          if (o.exclude(x2, z, rr)) continue;
+          const ci = Math.floor(x2 / cell), cj = Math.floor(z / cell);
+          let bad = false;
+          for (let dj = -reach; dj <= reach && !bad; dj++)
+            for (let di = -reach; di <= reach && !bad; di++) {
+              const a = hm.get(key(ci + di, cj + dj));
+              if (!a) continue;
+              for (const j of a) {
+                const ex = X[j] - x2, ez = Zs[j] - z, lim = 0.5 * (minD + MD[j]);
+                if (ex * ex + ez * ez < lim * lim) {
+                  bad = true;
+                  break;
+                }
+              }
+            }
+          if (bad) continue;
+          const j = X.length, kk = key(ci, cj);
+          let a = hm.get(kk);
+          a || hm.set(kk, a = []);
+          a.push(j);
+          X.push(x2), Zs.push(z), Rr.push(rr), Hh.push(hh), K.push(sp.kd), V.push(sp.v), MD.push(minD), Rot.push(6.283185307 * t4);
+          const tone = 0.86 + 0.28 * rnd(), hue = 0.06 * (rnd() - 0.5);
+          C.push([sp.rgb[0] * tone * (1 + hue), sp.rgb[1] * tone, sp.rgb[2] * tone * (1 - hue)]);
+          if (X.length >= maxT) break;
+        }
+        if ((++cnt & 31) === 0) await pacer.tick();
+      }
+    }
+    return { n: X.length, X, Zs, Rr, Hh, K, V, C, Rot };
+  }
+  function zonasBuildTrees(T, heightFn) {
+    const c = T.n, cl = (v) => Math.max(0, Math.min(255, Math.round(v)));
+    const v2 = { count: c, x: new Float32Array(c), z: new Float32Array(c), y: new Float32Array(c), radius: new Float32Array(c), height: new Float32Array(c), rot: new Float32Array(c), kind: new Uint8Array(c), r: new Uint8Array(c), g: new Uint8Array(c), b: new Uint8Array(c), variant: new Uint8Array(c) };
+    const v1 = { count: c, x: v2.x, z: v2.z, y: v2.y, scale: new Float32Array(c), rot: v2.rot, kind: new Uint8Array(c) };
+    const kinds = [0, 0, 0, 0];
+    for (let q = 0; q < c; q++) {
+      const kd = T.K[q];
+      v2.x[q] = T.X[q], v2.z[q] = T.Zs[q], v2.y[q] = heightFn(T.X[q], T.Zs[q]);
+      v2.radius[q] = T.Rr[q], v2.height[q] = T.Hh[q], v2.rot[q] = T.Rot[q], v2.kind[q] = kd, v2.variant[q] = T.V[q];
+      v2.r[q] = cl(T.C[q][0]), v2.g[q] = cl(T.C[q][1]), v2.b[q] = cl(T.C[q][2]);
+      v1.kind[q] = V1_KIND[kd];
+      v1.scale[q] = Math.max(0.1, Math.min(3, T.Hh[q] / V1_BASE_H[kd]));
+      kinds[kd]++;
+    }
+    return { v2, v1, kinds };
+  }
+  // modo manual (pipeline v2): reemplaza los árboles detectados de la imagen por los de las zonas.
+  // Se conservan crownMask (procesado del albedo) y la elevación del sol estimada por las sombras.
+  async function zonasTreesV2(ZN, base, o, pacer) {
+    const T = await zonasScatter(ZN, o, true, pacer), R = zonasBuildTrees(T, o.heightFn);
+    ZN.stats.arboles = T.n;
+    return { v2: R.v2, v1: R.v1, crownMask: base.crownMask, kinds: R.kinds, detected: 0, tanSunElev: base.tanSunElev };
+  }
+  async function zonasTreesV1(ZN, bt, o, pacer) {
+    const T = await zonasScatter(ZN, o, false, pacer), R = zonasBuildTrees(T, o.heightFn);
+    ZN.stats.arboles = T.n;
+    return { trees: R.v1, grass: bt.grass, spacing: 0, expected: T.n };
+  }
+  // grillas v2: pasto, splat, rocosidad, dosel
+  async function zonasGrids(ZN, g, spec, o, pacer) {
+    const gr = g.grass, sp = g.splat.w, rk = g.rockiness, dry = g.dry, hw = o.hw, sh = o.sh;
+    const grassRoad = (x2, z) => {
+      if (o.buildingAt(x2, z)) return 0;
+      const r = o.roadDist(x2, z);
+      return r <= hw + 1.5 ? 0 : r <= hw + sh ? 0.5 : 1;
+    };
+    if (ZN.manual) {
+      if (!ZN.keepGrass) gr.density.fill(0);
+      const cn = g.canopy, cc = cn.c, t = o.trees;
+      cc.fill(0);
+      for (let k2 = 0; k2 < t.count; k2++) {
+        if (t.kind[k2] === 2) continue;
+        const r = t.radius[k2], cx = (t.x[k2] - cn.x0) / cn.dx, cz = (t.z[k2] - cn.z0) / cn.dx, rr = r / cn.dx;
+        for (let j = Math.max(0, Math.floor(cz - rr)); j <= Math.min(cn.nz - 1, Math.ceil(cz + rr)); j++)
+          for (let i2 = Math.max(0, Math.floor(cx - rr)); i2 <= Math.min(cn.nx - 1, Math.ceil(cx + rr)); i2++) {
+            const d = Math.hypot(i2 - cx, j - cz) / Math.max(rr, 0.5);
+            if (d < 1) cc[j * cn.nx + i2] = Math.max(cc[j * cn.nx + i2], Math.round(255 * (1 - d * d * 0.6)));
+          }
+      }
+      for (const Z of ZN.veg) {
+        if (!Z.sp.grass || Z.densidad <= 0) continue;
+        const i0 = Math.max(0, Math.floor((Z.r.xa - gr.x0) / gr.dx)), i1 = Math.min(gr.nx - 1, Math.ceil((Z.r.xb - gr.x0) / gr.dx));
+        const j0 = Math.max(0, Math.floor((Z.r.za - gr.z0) / gr.dx)), j1 = Math.min(gr.nz - 1, Math.ceil((Z.r.zb - gr.z0) / gr.dx));
+        const dd = Math.min(1, 0.25 + 0.75 * Z.densidad);
+        for (let j = j0; j <= j1; j++) {
+          for (let i2 = i0; i2 <= i1; i2++) {
+            const x2 = gr.x0 + i2 * gr.dx, z = gr.z0 + j * gr.dx, w = zonasW(Z, x2, z);
+            if (w <= 0) continue;
+            const q = j * gr.nx + i2, gk = grassRoad(x2, z);
+            gr.density[q] = Math.max(gr.density[q], Math.round(255 * dd * w * gk));
+            if (w > 0.3) gr.height[q] = Math.round(Math.max(25, Math.min(250, 95 * Z.tamano * (1 + Z.variacion * (2 * hash012(i2, j, Z.seed) - 1)))));
+          }
+          if (((j - j0) & 63) === 63) await pacer.tick();
+        }
+      }
+    }
+    await zonasEach(ZN, spec, (q, x2, z, Z, w) => {
+      const rdv = o.roadDist(x2, z), k = w * zonasSS(hw + 0.4 * sh, hw + sh, rdv);
+      if (k <= 0) return;
+      const T = Z.suelo && ZONAS_SPLAT[Z.suelo];
+      if (T) for (let c = 0; c < 4; c++) sp[4 * q + c] = Math.round(sp[4 * q + c] + (T[c] - sp[4 * q + c]) * k);
+      if (Z.piedra) rk[q] = Math.max(rk[q], Math.round(255 * k));
+      else if (Z.suelo === "roca") rk[q] = Math.max(rk[q], Math.round(200 * k));
+      else if (Z.suelo) rk[q] = Math.round(rk[q] * (1 - k));
+      if (Z.suelo === "barro") dry[q] = Math.round(dry[q] * (1 - k));
+      else if (Z.suelo === "arena") dry[q] = Math.max(dry[q], Math.round(200 * k));
+      if (Z.suelo === "pasto") {
+        gr.density[q] = Math.max(gr.density[q], Math.round(170 * k * grassRoad(x2, z)));
+        if (gr.height[q] < 12) gr.height[q] = 18;
+      } else if (Z.suelo === "tierra" || Z.suelo === "barro") gr.density[q] = Math.round(gr.density[q] * (1 - 0.7 * k));
+      else if (Z.suelo) gr.density[q] = Math.round(gr.density[q] * (1 - k));
+    }, pacer);
+  }
+  // textura procedural de roca (sRGB)
+  function zonasRockRGB(x2, z, seed, r0, g0, b0, out) {
+    const n1 = perlin2(x2 / 13, z / 13, seed + 501), n4 = perlin2(x2 / 4, z / 4, seed + 507), n2 = perlin2(x2 / 1.6, z / 1.6, seed + 502);
+    const t = Math.min(1, Math.max(0, 0.5 + 0.6 * n1 + 0.2 * n4));
+    let r = 142 + (100 - 142) * t, g = 136 + (91 - 136) * t, b = 126 + (80 - 126) * t;
+    // bochas / lajas: crestas claras y bajos oscuros
+    const bl = 1 - Math.abs(perlin2(x2 / 3.4, z / 3.4, seed + 510));
+    let br = (0.84 + 0.3 * bl * bl) * (1 + 0.07 * n2) * (0.96 + 0.08 * hash012(Math.floor(x2 * 2), Math.floor(z * 2), seed + 511));
+    // fisuras largas (con deformación de dominio) y fisuras finas en parches
+    const wx = x2 + 2.5 * perlin2(x2 / 7, z / 7, seed + 508), wz = z + 2.5 * perlin2(x2 / 7, z / 7, seed + 509);
+    const c1 = 1 - Math.abs(perlin2(wx / 10, wz / 10, seed + 504)), c2 = 1 - Math.abs(perlin2(wx / 4, wz / 4, seed + 505));
+    br *= 1 - 0.45 * zonasSS(0.93, 0.985, c1) - 0.25 * zonasSS(0.965, 0.995, c2) * zonasSS(-0.1, 0.3, n4);
+    // líquenes / óxido
+    const li = zonasSS(0.35, 0.75, perlin2(x2 / 6.5, z / 6.5, seed + 506)) * 0.28;
+    r += (130 - r) * li, g += (124 - g) * li, b += (88 - b) * li;
+    // conserva el sombreado de gran escala de la foto
+    const Y0 = 0.3 * r0 + 0.59 * g0 + 0.11 * b0, shd = Math.min(1.12, Math.max(0.82, 0.9 + 0.2 * Y0 / 120));
+    out[0] = r * br * shd, out[1] = g * br * shd, out[2] = b * br * shd;
+  }
+  // pinta el albedo (world.ground = v2.albedo; textura del simulador y textura_suelo.png del export)
+  async function zonasPaintAlbedo(ZN, img, b, roadDist, hw, sh, seed, pacer) {
+    if (!img || !img.data) return;
+    const W = img.width, H = img.height, mx = (b.xMax - b.xMin) / W, mz = (b.zMax - b.zMin) / H, D = img.data;
+    const spec = { nx: W, nz: H, dx: mx, dz: mz, x0: b.xMin + 0.5 * mx, z0: b.zMin + 0.5 * mz }, col = [0, 0, 0];
+    const cl = (v) => v < 0 ? 0 : v > 255 ? 255 : Math.round(v);
+    await zonasEach(ZN, spec, (q, x2, z, Z, w) => {
+      const rd = roadDist(x2, z), k = w * (rd === 1 / 0 ? 1 : zonasSS(hw + 0.5 * sh, hw + sh + 1, rd));
+      if (k <= 3e-3) return;
+      const o = q * 4, r0 = D[o], g0 = D[o + 1], b0 = D[o + 2];
+      let a;
+      if (Z.piedra) {
+        zonasRockRGB(x2, z, seed, r0, g0, b0, col);
+        a = 0.93 * k;
+      } else {
+        const T = Z.suelo && ZONAS_SUELO_RGB[Z.suelo];
+        if (!T) return;
+        const v = 1 + 0.12 * perlin2(x2 / 6, z / 6, seed + 71) + 0.07 * perlin2(x2 / 1.7, z / 1.7, seed + 72);
+        col[0] = T[0] * v, col[1] = T[1] * v, col[2] = T[2] * v;
+        a = (Z.suelo === "roca" ? 0.85 : 0.72) * k;
+      }
+      D[o] = cl(r0 + (col[0] - r0) * a), D[o + 1] = cl(g0 + (col[1] - g0) * a), D[o + 2] = cl(b0 + (col[2] - b0) * a);
+    }, pacer);
+  }
+  // piedras sueltas extra (formato de placeRocks) dentro de zonas rocosas
+  function zonasRocks(ZN, R0, o) {
+    const A = { x: [], z: [], y: [], size: [], rot: [], squash: [], sink: [], variant: [], r: [], g: [], b: [] };
+    const img = o.albedo, bb = o.bounds, cl = (v) => Math.max(0, Math.min(255, Math.round(v)));
+    const W = img ? img.width : 0, H = img ? img.height : 0, mx = img ? (bb.xMax - bb.xMin) / W : 1, mz = img ? (bb.zMax - bb.zMin) / H : 1;
+    const colAt = (x2, z, rad, out) => {
+      if (!img) return out[0] = 120, out[1] = 115, out[2] = 105, out;
+      const ci = (x2 - bb.xMin) / mx - 0.5, cj = (z - bb.zMin) / mz - 0.5, rp = Math.max(1, Math.round(rad / mx));
+      let R = 0, G = 0, B = 0, n = 0;
+      for (let dj = -rp; dj <= rp; dj += rp)
+        for (let di = -rp; di <= rp; di += rp) {
+          const u = Math.round(ci + di), v = Math.round(cj + dj);
+          if (u < 0 || v < 0 || u >= W || v >= H) continue;
+          const p = (v * W + u) * 4;
+          R += img.data[p], G += img.data[p + 1], B += img.data[p + 2], n++;
+        }
+      n = n || 1;
+      out[0] = R / n, out[1] = G / n, out[2] = B / n;
+      return out;
+    };
+    const col = [0, 0, 0], maxN = 2e4;
+    for (const Z of ZN.terr) {
+      const dens = Z.piedra ? 1 : Z.suelo === "roca" ? 0.45 : Z.rugEff >= 2.5 ? 0.15 : 0;
+      if (!dens) continue;
+      const step = 2.2, rnd = mulberry323((Math.imul(o.seed | 0, 104729) ^ Z.seed ^ 1540483477) >>> 0);
+      for (let gz = Z.za; gz < Z.zb && A.x.length < maxN; gz += step)
+        for (let gx = Z.xa; gx < Z.xb && A.x.length < maxN; gx += step) {
+          const x2 = gx + rnd() * step, z = gz + rnd() * step, u = rnd(), us = rnd(), r1 = rnd(), r2 = rnd(), r3 = rnd(), r4 = rnd(), r5 = rnd();
+          const w = zonasW(Z, x2, z);
+          if (w <= 0) continue;
+          const cn = 0.5 + 0.5 * perlin2(x2 / 15, z / 15, o.seed + 611);
+          if (u >= 0.5 * dens * w * (0.55 + 0.45 * cn)) continue;
+          let s = 0.12 * Math.pow(1 / Math.max(0.03, us), 0.6) * (0.75 + 0.5 * cn) * (Z.piedra ? 1 : 0.8);
+          s = Math.min(2.4, Math.max(0.12, s));
+          if (o.exclude(x2, z, s)) continue;
+          A.x.push(x2), A.z.push(z), A.y.push(o.heightFn(x2, z)), A.size.push(s), A.rot.push(6.283185307 * r1);
+          A.squash.push(0.4 + 0.6 * r2), A.sink.push(0.15 + 0.45 * r3), A.variant.push(Math.floor(8 * r4));
+          colAt(x2, z, s, col);
+          const yv = 0.3 * col[0] + 0.59 * col[1] + 0.11 * col[2], tone = 0.9 + 0.2 * r5;
+          A.r.push(cl((yv + (col[0] - yv) * 0.45) * tone + 14)), A.g.push(cl((yv + (col[1] - yv) * 0.45) * tone + 14)), A.b.push(cl((yv + (col[2] - yv) * 0.45) * tone + 12));
+        }
+    }
+    const m = A.x.length;
+    ZN.stats.piedras = m;
+    if (!m) return R0;
+    const n0 = R0 ? R0.count : 0, n = n0 + m;
+    const R = { count: n };
+    for (const k2 of ["x", "z", "y", "size", "rot", "squash", "sink"]) {
+      R[k2] = new Float32Array(n);
+      if (n0) R[k2].set(R0[k2].subarray(0, n0));
+      R[k2].set(A[k2], n0);
+    }
+    for (const k2 of ["variant", "r", "g", "b"]) {
+      R[k2] = new Uint8Array(n);
+      if (n0) R[k2].set(R0[k2].subarray(0, n0));
+      R[k2].set(A[k2], n0);
+    }
+    return R;
+  }
+  /*ZM-END*/
   // src/world/world.js
   var DEFAULT_WORLD_OPTIONS = {
     seed: 1,
@@ -81232,11 +82623,12 @@ float pFade = 1.0 - smoothstep(5.0, 16.0, length(vViewPosition));`).replace("#in
       let it = Math.round((F - _.x0) / _.dx), ot = Math.round(($ - _.z0) / _.dx);
       return it = it < 0 ? 0 : it >= _.nx ? _.nx - 1 : it, ot = ot < 0 ? 0 : ot >= _.nz ? _.nz - 1 : ot, ot * _.nx + it;
     };
-    o("clasificacion"), await c.force(0.14, "Generando el relieve…");
+    /*ZM[*/o("clasificacion"); let __zn = zonasPrep(i2, t.zonas); if (__zn) { await zonasRasterize(__zn, c); await zonasApplySurf(__zn, T2, _, c); } await c.force(0.14, "Generando el relieve…");/*|o("clasificacion"), await c.force(0.14, "Generando el relieve…");]ZM*/
     let R = i2.dem, C = makeDemSampler(R)(g[0][0], g[0][1]), D = makeTerrainGridSpec(u, 2, 1536), U = _.nx * _.nz, L = new Float32Array(U), O = new Float32Array(U);
     for (let F = 0; F < U; F++)
       L[F] = SURF_HEIGHT_OFFSET[T2[F]], O[F] = SURF_BUMP[T2[F]];
-    await gaussianBlurGrid(L, _.nx, _.nz, 2, c), await gaussianBlurGrid(O, _.nx, _.nz, 1, c);
+/*ZM<*/    if (__zn) await zonasBump(__zn, O, _, c);
+/*>ZM*/    await gaussianBlurGrid(L, _.nx, _.nz, 2, c), await gaussianBlurGrid(O, _.nx, _.nz, 1, c);
     let z = {
       ..._,
       h: L
@@ -81308,7 +82700,8 @@ float pFade = 1.0 - smoothstep(5.0, 16.0, length(vViewPosition));`).replace("#in
       );
       o("montana");
     }
-    let at = new Float64Array(y), Pt = new Float64Array(y);
+/*ZM<*/    if (__zn && __zn.terr.length) await zonasRelief(__zn, k2, { G2, bounds: u, hw: h3, sh: f, vEx: d, seed: l }, c);
+/*>ZM*/    let at = new Float64Array(y), Pt = new Float64Array(y);
     {
       let F = new Float64Array(y), $ = new Float64Array(y), it = 0, ot = 0;
       for (let Bt = 0; Bt < y; Bt++) {
@@ -81525,15 +82918,16 @@ float pFade = 1.0 - smoothstep(5.0, 16.0, length(vViewPosition));`).replace("#in
         for (let q2 of F.poly) if (ft(q2[0], q2[1], $)) return false;
       }
       return true;
-    }, It = [], V = x2 ? buildingsFromOSM(x2, i2.sat, u, l) : [];
+    }, It = [], /*ZM[*/V = x2 && !(__zn && __zn.noB) ? buildingsFromOSM(x2, i2.sat, u, l) : [];/*|V = x2 ? buildingsFromOSM(x2, i2.sat, u, l) : [];]ZM*/
     It.push(...V);
     let ut = {
       components: 0,
       rejected: 0,
       list: []
     };
-    if (a.buildingsFromImage) {
-      let F = makeBuildingIndex(V, 20);
+/*ZM[*/    if (a.buildingsFromImage && !(__zn && __zn.noB)) {
+      let F = makeBuildingIndex(V, 20);/*|    if (a.buildingsFromImage) {
+      let F = makeBuildingIndex(V, 20);]ZM*/
       ut = await detectBuildingsFromImage(
         i2.sat,
         u,
@@ -81576,7 +82970,8 @@ float pFade = 1.0 - smoothstep(5.0, 16.0, length(vViewPosition));`).replace("#in
           density: a.vegetationDensity
         },
         subPacer(c, 0.42, 0.5)
-      );
+      );/*ZM<*/
+      if (__zn && __zn.manual) v2t = await zonasTreesV2(__zn, v2t, { exclude: treeEx, heightFn: re, seed: l, maxTrees: t.maxTrees ?? 6e4 }, c);/*>ZM*/
     }
     let bt = V2 ? { trees: v2t.v1, grass: null, spacing: 0, expected: v2t.v1.count } : await placeVegetation(
       {
@@ -81610,7 +83005,15 @@ float pFade = 1.0 - smoothstep(5.0, 16.0, length(vViewPosition));`).replace("#in
       },
       c
     );
-    o("vegetacion");
+    o("vegetacion");/*ZM<*/
+    if (__zn && __zn.manual && !V2) bt = await zonasTreesV1(__zn, bt, { seed: l, maxTrees: a.maxTrees, heightFn: re, exclude: (F, $, r2) => {
+      let it = G2.cellOf(F, $);
+      if (it >= 0 && ht[it] >= 0) {
+        let ot = Zt(F, $);
+        if (ot.dist < Math.max(ie, h3 + ot.emb + 0.5) + 0.35 * r2) return true;
+      }
+      return T2[E(F, $)] === SURF.WATER || Lt.contains(F, $, 1.5);
+    } }, c);/*>ZM*/
     let v2g = null, v2spec = null, roadDistFn = (F, $) => {
       let it = G2.cellOf(F, $);
       return it < 0 || ht[it] < 0 ? 1 / 0 : (G2.nearest(F, $, pt), Math.sqrt(pt[4]));
@@ -81632,7 +83035,8 @@ float pFade = 1.0 - smoothstep(5.0, 16.0, length(vViewPosition));`).replace("#in
         },
         c
       );
-      bt.grass = v2g.grass;
+      bt.grass = v2g.grass;/*ZM<*/
+      if (__zn) await zonasGrids(__zn, v2g, v2spec, { roadDist: roadDistFn, hw: h3, sh: f, buildingAt: (F2, $2) => Lt.contains(F2, $2, 0.3), trees: v2t.v2 }, c);/*>ZM*/
       let { nx: F, nz: $, dx: it, x0: ot, z0: Mt } = v2spec;
       for (let Nt = 0; Nt < _.nz; Nt++)
         for (let Bt = 0; Bt < _.nx; Bt++) {
@@ -81640,7 +83044,8 @@ float pFade = 1.0 - smoothstep(5.0, 16.0, length(vViewPosition));`).replace("#in
           let Kt = Nt * _.nx + Bt;
           v2g.rockiness[Dt * F + Yt] > 165 && T2[Kt] !== SURF.WATER && T2[Kt] !== SURF.FOREST && (T2[Kt] = SURF.ROCK);
         }
-      o("materiales");
+/*ZM<*/      if (__zn) await zonasApplySurf(__zn, T2, _, c);
+/*>ZM*/      o("materiales");
     }
     let $t = Uint8Array.from(T2);
     {
@@ -81690,7 +83095,8 @@ float pFade = 1.0 - smoothstep(5.0, 16.0, length(vViewPosition));`).replace("#in
       );
     }
     Le.mPerPx = kt / te, V2 && (Le.x0 = u.xMin + 0.5 * Le.mPerPx, Le.z0 = u.zMin + 0.5 * ve / $e), o("pintura"), await c.force(V2 ? 0.88 : 0.97, V2 ? "Ubicando rocas y armando el camino…" : "Últimos detalles…");
-    let Un = [], Ne = bt.trees, v2 = null;
+/*ZM<*/    if (__zn && __zn.terr.length) await zonasPaintAlbedo(__zn, Le, u, roadDistFn, h3, f, l, c);
+/*>ZM*/    let Un = [], Ne = bt.trees, v2 = null;
     if (V2) {
       let An = makeAnSamplerW(an, u), rocks = await placeRocks(
         {
@@ -81710,7 +83116,8 @@ float pFade = 1.0 - smoothstep(5.0, 16.0, length(vViewPosition));`).replace("#in
         },
         c
       ), rf = await buildRoadField(G2, u, h3, G2.radius ?? h3 + mt + 3, c), sunA = an.sun, tanE = v2t.tanSunElev, azr = sunA.azimuthDeg * Math.PI / 180;
-      o("rocas_camino"), await c.force(0.97, "Últimos detalles…");
+      o("rocas_camino"), await c.force(0.97, "Últimos detalles…");/*ZM<*/
+      if (__zn && __zn.terr.length) rocks = zonasRocks(__zn, rocks, { exclude: (F, $, r2) => roadDistFn(F, $) < h3 + f + 1 + r2 || T2[E(F, $)] === SURF.WATER || Lt.contains(F, $, r2 + 0.5), heightFn: re, albedo: Le, bounds: u, seed: l });/*>ZM*/
       let tv = v2t.v2;
       for (let F = 0; F < tv.count; F++) {
         if (tv.kind[F] === 2) continue;
@@ -81948,7 +83355,8 @@ float pFade = 1.0 - smoothstep(5.0, 16.0, length(vViewPosition));`).replace("#in
       totalMs: xr,
       maxBlockMs: +c.maxGap.toFixed(1),
       maxBlockStage: c.maxGapMsg,
-      memoryMB: +N.toFixed(1)
+      memoryMB: +N.toFixed(1)/*ZM<*/,
+      ...__zn ? { zonas: __zn.stats } : {}/*>ZM*/
     };
     an = null, v2t = null, v2g = null, mtn = null;
     return e && e(1, "Listo"), {
@@ -86687,7 +88095,7 @@ void main(){
       const dens = q.treeDensity == null ? 1 : q.treeDensity;
       const keep = this.keep = new Uint8Array(n);
       for (let i2 = 0; i2 < n; i2++) {
-        const k2 = t.kind[i2] & 3, v = hash013(i2, 11) < 0.5 ? 0 : 1, mi = k2 * TREE_VARIANTS + v, M = this.models[mi];
+        /*ZM[*/const k2 = t.kind[i2] & 3, v = t.variant && t.variant[i2] < 2 ? t.variant[i2] : hash013(i2, 11) < 0.5 ? 0 : 1,/*|const k2 = t.kind[i2] & 3, v = hash013(i2, 11) < 0.5 ? 0 : 1,]ZM*/ mi = k2 * TREE_VARIANTS + v, M = this.models[mi];
         this.mIdx[i2] = mi;
         const nom = TREE_NOMINAL[k2];
         const h3 = t.height[i2] || nom.H, r = t.radius[i2] || nom.R;
@@ -90045,7 +91453,7 @@ float rvn(vec3 p){ vec3 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
   // Coordenadas de salida (Blender): X = este, Y = norte (= -z del simulador), Z = arriba (= y del simulador).
   var EXP_PY = "# -*- coding: utf-8 -*-\n\"\"\"\nImporta en Blender el tramo exportado por el simulador de rally.\n\nUso: abr\u00ed Blender (3.1 / 3.2 recomendado para el addon \"RBR Track Exporter\"),\npesta\u00f1a Scripting > Abrir este archivo > Run Script.\nTambi\u00e9n: blender --python importar_en_blender.py\n\nCrea: bloques de terreno (Geom Blocks candidatos), camino de alta resoluci\u00f3n,\nmaterial con la foto satelital, curva Bezier \"Driveline\", empty \"CarLocation\",\nmarcadores de eventos, casas (cajas) y \u00e1rboles (marcadores).\nSistema de coordenadas: X este, Y norte, Z arriba, en metros.\n\"\"\"\nimport bpy\nimport json\nimport math\nimport os\nimport array\n\ntry:\n    import numpy as np\nexcept Exception:  # pragma: no cover\n    np = None\n\n# Si el script no encuentra la carpeta sola, escrib\u00ed ac\u00e1 la ruta de la carpeta descomprimida.\nCARPETA = \"\"\n\n\ndef carpeta():\n    \"\"\"Busca la carpeta que contiene stage.json (junto al script, junto al .blend o en CARPETA).\"\"\"\n    cands = []\n    if CARPETA:\n        cands.append(CARPETA)\n    try:\n        for t in bpy.data.texts:\n            if t.filepath:\n                cands.append(os.path.dirname(bpy.path.abspath(t.filepath)))\n    except Exception:\n        pass\n    try:\n        cands.append(os.path.dirname(os.path.abspath(__file__)))\n    except NameError:\n        pass\n    try:\n        if bpy.data.filepath:\n            cands.append(os.path.dirname(bpy.data.filepath))\n    except Exception:\n        pass\n    cands.append(os.getcwd())\n    for c in cands:\n        if c and os.path.isfile(os.path.join(c, \"stage.json\")):\n            return c\n    raise RuntimeError(\n        \"No encuentro stage.json. Edit\u00e1 CARPETA al comienzo del script con la ruta de la carpeta \"\n        \"descomprimida (por ejemplo CARPETA = r\\\"E:\\\\PROYECTOS\\\\RBR\\\\tramo1\\\\tramo\\\"). Busqu\u00e9 en: \" + \" | \".join(cands))\n\n\ndef cargar_json(d, nombre):\n    with open(os.path.join(d, nombre), \"r\", encoding=\"utf-8\") as f:\n        return json.load(f)\n\n\ndef asignar_uv(me, J):\n    \"\"\"UV planar: la textura cubre exactamente el \u00e1rea exportada (arriba de la imagen = norte).\"\"\"\n    b = J[\"bounds\"]\n    sx = b[\"xMax\"] - b[\"xMin\"]\n    sy = b[\"yMax\"] - b[\"yMin\"]\n    uvl = me.uv_layers.new(name=\"UVMap\")\n    n = len(me.loops)\n    if np is not None:\n        vi = np.empty(n, dtype=np.int32)\n        me.loops.foreach_get(\"vertex_index\", vi)\n        co = np.empty(len(me.vertices) * 3, dtype=np.float32)\n        me.vertices.foreach_get(\"co\", co)\n        co = co.reshape(-1, 3)\n        uv = np.empty((n, 2), dtype=np.float32)\n        uv[:, 0] = (co[vi, 0] - b[\"xMin\"]) / sx\n        uv[:, 1] = (co[vi, 1] - b[\"yMin\"]) / sy\n        uvl.data.foreach_set(\"uv\", uv.reshape(-1))\n    else:\n        for li, lp in enumerate(me.loops):\n            c = me.vertices[lp.vertex_index].co\n            uvl.data[li].uv = ((c.x - b[\"xMin\"]) / sx, (c.y - b[\"yMin\"]) / sy)\n\n\ndef crear_objeto(nombre, me, col, mat=None, suave=True):\n    me.update()\n    if mat is not None:\n        me.materials.append(mat)\n    if suave:\n        try:\n            me.polygons.foreach_set(\"use_smooth\", [True] * len(me.polygons))\n        except Exception:\n            pass\n    ob = bpy.data.objects.new(nombre, me)\n    col.objects.link(ob)\n    return ob\n\n\ndef material_suelo(d, J):\n    m = bpy.data.materials.new(\"suelo_satelital\")\n    m.use_nodes = True\n    nt = m.node_tree\n    bsdf = nt.nodes.get(\"Principled BSDF\")\n    tex = nt.nodes.new(\"ShaderNodeTexImage\")\n    tex.image = bpy.data.images.load(os.path.join(d, J[\"texture\"][\"file\"]), check_existing=True)\n    tex.location = (-380, 300)\n    if bsdf is not None:\n        nt.links.new(tex.outputs[\"Color\"], bsdf.inputs[\"Base Color\"])\n        bsdf.inputs[\"Roughness\"].default_value = 1.0\n    return m\n\n\ndef construir_terreno(d, J, col, mat):\n    T = J[\"terrain\"]\n    nx, nz = T[\"nx\"], T[\"nz\"]\n    dx, dy = T[\"dx\"], T[\"dy\"]\n    x0, ytop = T[\"xMin\"], T[\"yMax\"]\n    h = array.array(\"f\")\n    with open(os.path.join(d, T[\"file\"]), \"rb\") as f:\n        h.frombytes(f.read())\n    if len(h) != nx * nz:\n        raise RuntimeError(\"terreno_alturas.f32 no coincide con stage.json (%d != %d)\" % (len(h), nx * nz))\n    bc = max(2, int(T[\"blockCells\"]))\n    objs = []\n    for bj in range(0, nz - 1, bc):\n        for bi in range(0, nx - 1, bc):\n            i1 = min(bi + bc, nx - 1)\n            j1 = min(bj + bc, nz - 1)\n            w = i1 - bi + 1\n            hh = j1 - bj + 1\n            verts = []\n            for j in range(bj, j1 + 1):\n                y = ytop - j * dy\n                base = j * nx\n                for i in range(bi, i1 + 1):\n                    verts.append((x0 + i * dx, y, h[base + i]))\n            faces = []\n            for j in range(hh - 1):\n                for i in range(w - 1):\n                    a = j * w + i\n                    faces.append((a, a + w, a + w + 1, a + 1))\n            me = bpy.data.meshes.new(\"GeomBlock_%d_%d\" % (bj // bc, bi // bc))\n            me.from_pydata(verts, [], faces)\n            asignar_uv(me, J)\n            ob = crear_objeto(me.name, me, col, mat)\n            ob[\"rbr_tipo\"] = \"geom_block\"\n            objs.append(ob)\n    return objs\n\n\ndef construir_camino(d, J, col, mat):\n    r = J.get(\"roadMesh\")\n    if not r:\n        return None\n    R = cargar_json(d, r[\"file\"])\n    v = R[\"v\"]\n    verts = [(v[k], v[k + 1], v[k + 2]) for k in range(0, len(v), 3)]\n    f = R[\"f\"]\n    faces = [tuple(f[k:k + 4]) for k in range(0, len(f), 4)]\n    me = bpy.data.meshes.new(\"camino\")\n    me.from_pydata(verts, [], faces)\n    asignar_uv(me, J)\n    ob = crear_objeto(\"camino\", me, col, mat)\n    ob[\"rbr_tipo\"] = \"camino\"\n    return ob\n\n\ndef construir_driveline(J, col):\n    D = J[\"driveline\"]\n    pts = D[\"points\"]\n    cu = bpy.data.curves.new(\"Driveline\", \"CURVE\")\n    cu.dimensions = \"3D\"\n    sp = cu.splines.new(\"BEZIER\")\n    sp.bezier_points.add(len(pts) - 1)\n    for bp, (x, y, z) in zip(sp.bezier_points, pts):\n        bp.co = (x, y, z)\n        bp.handle_left_type = \"AUTO\"\n        bp.handle_right_type = \"AUTO\"\n    ob = bpy.data.objects.new(\"Driveline\", cu)\n    col.objects.link(ob)\n    return ob\n\n\ndef construir_marcadores(J, col):\n    C = J[\"carLocation\"]\n    e = bpy.data.objects.new(\"CarLocation\", None)\n    e.empty_display_type = \"ARROWS\"\n    e.empty_display_size = 2.0\n    e.location = tuple(C[\"pos\"])\n    # el eje Y local del empty mira hacia donde arranca el auto\n    e.rotation_euler = (0.0, 0.0, math.atan2(-C[\"dir\"][0], C[\"dir\"][1]))\n    col.objects.link(e)\n    D = J[\"driveline\"]\n    for ev in D[\"events\"]:\n        p = D[\"points\"][ev[\"index\"]]\n        m = bpy.data.objects.new(\"Evento_\" + ev[\"name\"], None)\n        m.empty_display_type = \"PLAIN_AXES\"\n        m.empty_display_size = 4.0\n        m.location = tuple(p)\n        col.objects.link(m)\n\n\ndef construir_casas(d, J, col):\n    nombre = J.get(\"buildingsFile\")\n    if not nombre:\n        return None\n    B = cargar_json(d, nombre)\n    verts, faces = [], []\n    for b in B:\n        fp = b[\"fp\"]\n        z0, z1 = b[\"z0\"], b[\"z1\"]\n        n = len(fp)\n        k = len(verts)\n        for (x, y) in fp:\n            verts.append((x, y, z0))\n        for (x, y) in fp:\n            verts.append((x, y, z1))\n        for i in range(n):\n            j = (i + 1) % n\n            faces.append((k + i, k + j, k + n + j, k + n + i))\n        faces.append(tuple(range(k + n, k + 2 * n)))\n    if not verts:\n        return None\n    me = bpy.data.meshes.new(\"casas\")\n    me.from_pydata(verts, [], faces)\n    me.update()\n    me.validate()\n    ob = bpy.data.objects.new(\"casas\", me)\n    col.objects.link(ob)\n    ob[\"rbr_tipo\"] = \"casas_referencia\"\n    return ob\n\n\ndef construir_arboles(d, J, col):\n    nombre = J.get(\"treesFile\")\n    if not nombre:\n        return None\n    verts, faces = [], []\n    alturas = {0: 12.0, 1: 9.0, 2: 10.0, 3: 2.0}\n    with open(os.path.join(d, nombre), \"r\", encoding=\"utf-8\") as f:\n        next(f, None)\n        for linea in f:\n            p = linea.strip().split(\",\")\n            if len(p) < 5:\n                continue\n            x, y, z, s, kind = float(p[0]), float(p[1]), float(p[2]), float(p[3]), int(float(p[4]))\n            hh = alturas.get(kind, 8.0) * s\n            r = hh * 0.22\n            k = len(verts)\n            for a in range(6):\n                t = a * math.pi / 3.0\n                verts.append((x + r * math.cos(t), y + r * math.sin(t), z))\n            verts.append((x, y, z + hh))\n            for a in range(6):\n                faces.append((k + a, k + (a + 1) % 6, k + 6))\n    if not verts:\n        return None\n    me = bpy.data.meshes.new(\"arboles_marcador\")\n    me.from_pydata(verts, [], faces)\n    me.update()\n    ob = bpy.data.objects.new(\"arboles_marcador\", me)\n    col.objects.link(ob)\n    ob[\"rbr_tipo\"] = \"arboles_referencia\"\n    return ob\n\n\ndef construir_piedras(d, J, col, mat):\n    \"\"\"Piedras como geometr\u00eda real (icosaedros irregulares, aplastados y semienterrados). Comparten el\n    material del suelo, as\u00ed que el addon RBR las exporta con colisi\u00f3n junto con el terreno.\"\"\"\n    nombre = J.get(\"rocksFile\")\n    if not nombre or not os.path.exists(os.path.join(d, nombre)):\n        return None\n    t = (1.0 + math.sqrt(5.0)) / 2.0\n    base = [(-1, t, 0), (1, t, 0), (-1, -t, 0), (1, -t, 0), (0, -1, t), (0, 1, t), (0, -1, -t), (0, 1, -t),\n            (t, 0, -1), (t, 0, 1), (-t, 0, -1), (-t, 0, 1)]\n    nrm = math.sqrt(1 + t * t)\n    base = [(a / nrm, b / nrm, c / nrm) for a, b, c in base]\n    tri = [(0, 11, 5), (0, 5, 1), (0, 1, 7), (0, 7, 10), (0, 10, 11), (1, 5, 9), (5, 11, 4), (11, 10, 2), (10, 7, 6),\n           (7, 1, 8), (3, 9, 4), (3, 4, 2), (3, 2, 6), (3, 6, 8), (3, 8, 9), (4, 9, 5), (2, 4, 11), (6, 2, 10),\n           (8, 6, 7), (9, 8, 1)]\n    verts, faces = [], []\n    with open(os.path.join(d, nombre), \"r\", encoding=\"utf-8\") as f:\n        next(f, None)\n        for linea in f:\n            p = linea.strip().split(\",\")\n            if len(p) < 8:\n                continue\n            x, y, z, s, giro, apl, hund, var = float(p[0]), float(p[1]), float(p[2]), float(p[3]), float(p[4]), float(p[5]), float(p[6]), int(float(p[7]))\n            k = len(verts)\n            cg, sg = math.cos(giro), math.sin(giro)\n            for i, (a, b, c) in enumerate(base):\n                r = s * (0.78 + 0.34 * (((i * 7 + var * 13 + 5) * 2654435761) % 1000) / 1000.0)\n                lx, ly, lz = a * r, b * r * 0.85, c * r * apl\n                verts.append((x + lx * cg - ly * sg, y + lx * sg + ly * cg, z + lz + s * apl * (0.5 - hund) * 0.6))\n            for a, b, c in tri:\n                faces.append((k + a, k + b, k + c))\n    if not verts:\n        return None\n    me = bpy.data.meshes.new(\"piedras\")\n    me.from_pydata(verts, [], faces)\n    ob = crear_objeto(\"piedras\", me, col, mat, suave=False)\n    asignar_uv(me, J)\n    ob[\"rbr_tipo\"] = \"piedras\"\n    print(\"Piedras:\", len(faces) // 20)\n    return ob\n\n\ndef configurar_rbr(J, bloques, camino, img, extras=()):\n    \"\"\"Si est\u00e1 instalado el addon RBR Track Exporter: arma el material RBR (Geom Block cercano con colisi\u00f3n,\n    textura RBR con la foto satelital), asigna Driveline y CarLocation y el nombre del tramo.\"\"\"\n    import sys\n    import importlib\n    base = next((k for k in sys.modules if k.split(\".\")[-1] == \"rbr_track_exporter\"), None)\n    if base is None or not hasattr(bpy.types.Scene, \"rbr_scene_settings\"):\n        print(\"Addon RBR Track Exporter no encontrado: se omite la configuraci\u00f3n RBR (queda el material com\u00fan).\")\n        return False\n    try:\n        tmod = importlib.import_module(base + \".shaders.texture\")\n        tree = tmod.setup_texture_node_tree(bpy.context, \"suelo_satelital\", False)\n        for n in tree.nodes:\n            if n.bl_idname == \"ShaderNodeTexImage\":\n                n.image = img\n        m = bpy.data.materials.new(\"rbr_suelo\")\n        m.use_nodes = True\n        nt = m.node_tree\n        for n in list(nt.nodes):\n            nt.nodes.remove(n)\n        sh = nt.nodes.new(\"ShaderNodeRBR\")\n        sh.mesh_type = \"GEOM_BLOCK\"\n        sh.geom_block_type = \"NEAR\"\n        sh.is_geom_block_collision = True\n        tx = nt.nodes.new(\"ShaderNodeRBRTexture\")\n        tx.node_tree = tree\n        tx.location = (-450, 0)\n        uv = nt.nodes.new(\"ShaderNodeUVMap\")\n        uv.location = (-700, 0)\n        uv.uv_map = \"UVMap\"\n        nt.links.new(uv.outputs[\"UV\"], tx.inputs[\"UV\"])\n        nt.links.new(tx.outputs[\"RBR Texture Color\"], sh.inputs[\"Texture 1\"])\n        nt.links.new(tx.outputs[\"RBR Texture Alpha\"], sh.inputs[\"Texture 1 Alpha\"])\n        out = nt.nodes.new(\"ShaderNodeOutputMaterial\")\n        out.location = (350, 0)\n        nt.links.new(sh.outputs[\"Surface\"], out.inputs[\"Surface\"])\n        for o in list(bloques) + ([camino] if camino else []) + [e for e in extras if e]:\n            o.data.materials.clear()\n            o.data.materials.append(m)\n        st = bpy.context.scene.rbr_scene_settings\n        st.driveline = bpy.data.objects[\"Driveline\"]\n        st.car_location = bpy.data.objects[\"CarLocation\"]\n        st.track_name = J[\"name\"][:40]\n        st.surface = \"GRAVEL\"\n        print(\"Addon RBR configurado: material RBR, Driveline y CarLocation asignados. Falta elegir Track ID y carpeta de exportaci\u00f3n.\")\n        return True\n    except Exception as e:\n        print(\"No se pudo configurar el addon RBR autom\u00e1ticamente:\", repr(e))\n        return False\n\n\ndef main():\n    d = carpeta()\n    J = cargar_json(d, \"stage.json\")\n    bpy.context.scene.unit_settings.system = \"METRIC\"\n    bpy.context.scene.unit_settings.scale_length = 1.0\n    col = bpy.data.collections.new(\"Tramo_\" + J[\"name\"])\n    bpy.context.scene.collection.children.link(col)\n    mat = material_suelo(d, J)\n    bloques = construir_terreno(d, J, col, mat)\n    camino = construir_camino(d, J, col, mat)\n    construir_driveline(J, col)\n    construir_marcadores(J, col)\n    construir_casas(d, J, col)\n    construir_arboles(d, J, col)\n    piedras = construir_piedras(d, J, col, mat)\n    configurar_rbr(J, bloques, camino, mat.node_tree.nodes[\"Image Texture\"].image if mat.node_tree.nodes.get(\"Image Texture\") else None, (piedras,))\n    sol = bpy.data.objects.new(\"Sol\", bpy.data.lights.new(\"Sol\", \"SUN\"))\n    sol.rotation_euler = (math.radians(50), 0.0, math.radians(120))\n    col.objects.link(sol)\n    for win in bpy.context.window_manager.windows:\n        for area in win.screen.areas:\n            if area.type == \"VIEW_3D\":\n                for sp in area.spaces:\n                    if sp.type == \"VIEW_3D\":\n                        sp.clip_end = max(sp.clip_end, 6000.0)\n    print(\"== Tramo importado: %d bloques de terreno; largo %.0f m; driveline %d puntos ==\" % (\n        len(bloques), J[\"road\"][\"length\"], len(J[\"driveline\"][\"points\"])))\n    for adv in J.get(\"warnings\", []):\n        print(\"AVISO:\", adv)\n\n\nmain()\n";
   var EXP_README = "# Tramo exportado del simulador de rally \u2192 Blender \u2192 Richard Burns Rally\n\nEsta carpeta la gener\u00f3 el simulador. Contiene el terreno y todo lo necesario para\ncontinuar en Blender y despu\u00e9s exportar con el addon **RBR Track Exporter**.\n\n## Contenido\n\n| Archivo | Para qu\u00e9 sirve |\n|---|---|\n| `stage.json` | Datos del tramo (l\u00edmites, driveline, posici\u00f3n del auto, eventos, avisos). |\n| `terreno_alturas.f32` | Alturas del terreno (float32), ya con el camino tallado (bombeo, banquinas, cunetas, taludes). |\n| `textura_suelo.png` | Foto satelital mejorada, tama\u00f1o potencia de 2, cubre exactamente el \u00e1rea. |\n| `superficies_color.png` | Mapa de superficies por color (grava, tierra, pasto, bosque, asfalto, barro, agua, arena, roca). Gu\u00eda para el Material Map Editor. |\n| `camino.json` | Cinta del camino de alta resoluci\u00f3n (m\u00e1s fina que el terreno). |\n| `piedras.csv` | Piedras m\u00e1s grandes (hasta 800), que el script modela como geometr\u00eda real con colisi\u00f3n (objeto `piedras`). |\n| `casas.json`, `arboles.csv` | Casas (huellas con altura) y \u00e1rboles reducidos, solo como referencia de ubicaci\u00f3n. |\n| `importar_en_blender.py` | Arma todo en Blender. |\n\nCoordenadas: **X este, Y norte, Z arriba, metros.** El origen es el centro del \u00e1rea.\n\n## Pasos\n\n1. Descomprim\u00ed el `.zip` en una carpeta.\n2. Abr\u00ed **Blender 3.1 o 3.2** (en ingl\u00e9s) con el addon RBR Track Exporter instalado.\n3. Pesta\u00f1a **Scripting** \u2192 abr\u00ed `importar_en_blender.py` \u2192 **Run Script**.\n   Si dice que no encuentra `stage.json`, edit\u00e1 `CARPETA` al principio del script con la ruta de la carpeta descomprimida.\n4. Se crea la colecci\u00f3n `Tramo_<nombre>` con:\n   - `GeomBlock_*`: el terreno partido en bloques de ~200 m.\n   - `camino`: la cinta del camino.\n   - `Driveline`: curva Bezier del eje (extendida 50 m antes del inicio y 150 m despu\u00e9s de la llegada).\n   - `CarLocation`: el eje Y mira hacia donde arranca el auto, unos 8 m antes de la l\u00ednea de largada.\n   - `Evento_*`: marcadores de inicio, dos parciales, llegada y fin del tramo.\n   - `piedras`: geometr\u00eda real (se exporta con el terreno).\n   - `casas` y `arboles_marcador`: referencias.\n5. En el addon: marc\u00e1 los bloques como **Geom Block** con colisiones, pas\u00e1 la textura a **DDS (DXT1/3/5)**\n   en potencia de 2, asign\u00e1 los materiales RBR (RBR Shader / RBR Texture) y las superficies en el\n   Material Map Editor usando `superficies_color.png` como gu\u00eda. Eleg\u00ed un Track ID libre y export\u00e1.\n\n## L\u00edmites y avisos\n\n- No se verific\u00f3 con Richard Burns Rally ni con el addon: es el punto de partida, no el tramo terminado.\n- El camino de alta resoluci\u00f3n est\u00e1 2 cm sobre el terreno, y el terreno se hunde 15 cm bajo \u00e9l para evitar parpadeos.\n- Los \u00e1rboles y casas son marcadores: en RBR hay que ubicar objetos propios del juego o modelados.\n- Los puentes no se exportan; el circuito cerrado se exporta como una sola vuelta (RBR es punta a punta).\n- Mir\u00e1 `warnings` dentro de `stage.json`.\n";
-  var EXP_HELP = "<!DOCTYPE html>\n<html lang=\"es\">\n<head>\n<meta charset=\"utf-8\">\n<meta name=\"viewport\" content=\"width=device-width,initial-scale=1\">\n<title>Ayuda \u00b7 Rally 3D<\/title>\n<style>\n:root{--bg:#0d1117;--panel:#141b25;--line:#263244;--txt:#e6edf3;--dim:#8b98a9;--acc:#3aa0e0;--ok:#5ad17a;--warn:#e8b64a;--bad:#ff8080}\n*{box-sizing:border-box}\nhtml{scroll-behavior:smooth}\nbody{margin:0;background:var(--bg);color:var(--txt);font:15px/1.55 system-ui,Segoe UI,Roboto,sans-serif}\n.wrap{display:grid;grid-template-columns:250px minmax(0,1fr);max-width:1180px;margin:0 auto}\nnav{position:sticky;top:0;align-self:start;height:100vh;overflow:auto;padding:18px 14px;border-right:1px solid var(--line)}\nnav h1{font-size:17px;margin:0 0 10px}\nnav a{display:block;color:var(--dim);text-decoration:none;padding:4px 8px;border-radius:6px;font-size:13.5px}\nnav a:hover{background:#1b2533;color:var(--txt)}\nnav a.sub{padding-left:20px;font-size:12.5px}\nmain{padding:22px 28px 80px;min-width:0}\nh2{font-size:24px;margin:34px 0 8px;padding-top:10px;border-top:1px solid var(--line)}\nh2:first-of-type{border-top:0;margin-top:0}\nh3{font-size:17px;margin:24px 0 6px;color:#cfe3f5}\nh4{font-size:14px;margin:16px 0 4px;color:var(--dim);text-transform:uppercase;letter-spacing:.04em}\np,li{color:#d3dbe5}\na{color:var(--acc)}\nkbd{background:#243040;border:1px solid var(--line);border-radius:5px;padding:0 6px;font:12.5px ui-monospace,Consolas,monospace;white-space:nowrap}\ncode{background:#182231;border-radius:4px;padding:1px 5px;font:13px ui-monospace,Consolas,monospace}\npre{background:#0a0f16;border:1px solid var(--line);border-radius:8px;padding:10px 12px;overflow:auto;font:13px ui-monospace,Consolas,monospace}\ntable{border-collapse:collapse;width:100%;margin:8px 0 14px;font-size:14px}\nth,td{border:1px solid var(--line);padding:6px 9px;text-align:left;vertical-align:top}\nth{background:#182231}\n.note,.warn,.ok{border-left:3px solid var(--acc);background:#101826;padding:8px 12px;border-radius:0 8px 8px 0;margin:12px 0}\n.warn{border-color:var(--warn)}.ok{border-color:var(--ok)}\n.flow{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin:10px 0}\n.flow span{background:#182231;border:1px solid var(--line);border-radius:8px;padding:5px 10px;font-size:13px}\n.flow i{color:var(--dim);font-style:normal}\nol,ul{padding-left:22px}\nli{margin:3px 0}\n.btn{display:inline-block;background:#1f6fa0;border-radius:7px;padding:1px 9px;font-size:13px;white-space:nowrap}\n@media(max-width:820px){.wrap{display:block}nav{position:static;height:auto;border-right:0;border-bottom:1px solid var(--line)}main{padding:16px}}\n<\/style>\n<\/head>\n<body>\n<div class=\"wrap\">\n<nav>\n  <h1>Ayuda \u00b7 Rally 3D<\/h1>\n  <a href=\"#inicio\">Inicio r\u00e1pido<\/a>\n  <a href=\"#menu\">Men\u00fa principal<\/a>\n  <a href=\"#editor\">Editor de tramos<\/a>\n  <a class=\"sub\" href=\"#ed-mapa\">Mapa y capas<\/a>\n  <a class=\"sub\" href=\"#ed-trazado\">Dibujar el trazado<\/a>\n  <a class=\"sub\" href=\"#ed-nodo\">Forma del nodo<\/a>\n  <a class=\"sub\" href=\"#ed-pista\">Guardar e importar<\/a>\n  <a class=\"sub\" href=\"#ed-gen\">Generaci\u00f3n<\/a>\n  <a href=\"#simulador\">Simulador<\/a>\n  <a class=\"sub\" href=\"#sim-controles\">Controles<\/a>\n  <a class=\"sub\" href=\"#sim-caja\">Caja manual y teclas<\/a>\n  <a class=\"sub\" href=\"#sim-hud\">Pantalla y c\u00e1maras<\/a>\n  <a class=\"sub\" href=\"#sim-fisica\">Panel de f\u00edsica<\/a>\n  <a class=\"sub\" href=\"#sim-replay\">Repetici\u00f3n y video<\/a>\n  <a class=\"sub\" href=\"#sim-vr\">Realidad virtual<\/a>\n  <a href=\"#rbr\">Exportar a Richard Burns Rally<\/a>\n  <a class=\"sub\" href=\"#rbr-1\">1 \u00b7 Generar y exportar<\/a>\n  <a class=\"sub\" href=\"#rbr-2\">2 \u00b7 Contenido del zip<\/a>\n  <a class=\"sub\" href=\"#rbr-3\">3 \u00b7 Preparar Blender<\/a>\n  <a class=\"sub\" href=\"#rbr-4\">4 \u00b7 Importar en Blender<\/a>\n  <a class=\"sub\" href=\"#rbr-5\">5 \u00b7 Despu\u00e9s del script<\/a>\n  <a class=\"sub\" href=\"#rbr-6\">6 \u00b7 Exportar a RBR<\/a>\n  <a class=\"sub\" href=\"#rbr-7\">7 \u00b7 En el juego<\/a>\n  <a class=\"sub\" href=\"#rbr-8\">Verificado / no verificado<\/a>\n  <a href=\"#problemas\">Problemas frecuentes<\/a>\n<\/nav>\n<main>\n\n<h2 id=\"inicio\">Inicio r\u00e1pido<\/h2>\n<p>Rally 3D es un simulador de rally que corre en el navegador, en un solo archivo. Genera el tramo a partir de un mapa satelital (o un mapa demo sin conexi\u00f3n), permite conducirlo y exportarlo para continuarlo en Blender y llevarlo a Richard Burns Rally.<\/p>\n<div class=\"flow\"><span>Crear tramo (mapa)<\/span><i>\u2192<\/i><span>Generar<\/span><i>\u2192<\/i><span>Conducir<\/span><i>o<\/i><span>Exportar .zip<\/span><i>\u2192<\/i><span>Blender + addon RBR<\/span><i>\u2192<\/i><span>Richard Burns Rally<\/span><\/div>\n<ol>\n  <li>Abr\u00ed el archivo <code>.html<\/code> con doble clic en Chrome o Edge.<\/li>\n  <li><b>\u25b6 Test r\u00e1pido<\/b> para manejar enseguida en un tramo de prueba, o <b>\ud83d\uddfa Crear tramo<\/b> para armar el tuyo.<\/li>\n  <li>En el editor marc\u00e1 los puntos sobre el mapa y toc\u00e1 <b>Generar circuito y conducir<\/b> o <b>Generar circuito y exportar<\/b>.<\/li>\n<\/ol>\n<div class=\"note\">El mapa real necesita internet. Sin conexi\u00f3n funciona el <b>Demo sin conexi\u00f3n<\/b> (paisaje sint\u00e9tico). Los tramos, las teclas y los par\u00e1metros de f\u00edsica se guardan en este navegador.<\/div>\n<p>Hay dos archivos: el <b>simulador completo<\/b> (<code>simulador-rally-v2-*.html<\/code>) y el <b>exportador<\/b> (<code>exportador-circuito-rbr.html<\/code>), que solo genera y exporta, sin conducir.<\/p>\n\n<h2 id=\"menu\">Men\u00fa principal<\/h2>\n<table>\n<tr><th>Bot\u00f3n<\/th><th>Qu\u00e9 hace<\/th><\/tr>\n<tr><td>\u25b6 Test r\u00e1pido<\/td><td>Arranca un tramo de prueba corto, sin configurar nada.<\/td><\/tr>\n<tr><td>\ud83d\ude97 Seleccionar auto<\/td><td>Eleg\u00eds el auto: Ford Focus WRC 1999, Volkswagen Polo R WRC 2013, Subaru Impreza WRC (GC8, 1997) o Buggy rally-raid di\u00e9sel (2WD). Los valores de cada uno son estimados.<\/td><\/tr>\n<tr><td>\ud83d\udcc2 Tramos guardados<\/td><td>Lista de los tramos que guardaste desde el editor, para volver a generarlos.<\/td><\/tr>\n<tr><td>\ud83d\uddfa Crear tramo<\/td><td>Abre el editor de mapa.<\/td><\/tr>\n<tr><td>\u2699 Calidad gr\u00e1fica<\/td><td>Baja, Media o Alta. Baja rinde mejor en equipos modestos y en VR; Alta suma sombras y detalle.<\/td><\/tr>\n<tr><td>\u2753 Ayuda<\/td><td>Esta p\u00e1gina.<\/td><\/tr>\n<\/table>\n\n<h2 id=\"editor\">Editor de tramos<\/h2>\n<p>Se abre con <b>\ud83d\uddfa Crear tramo<\/b>. A la izquierda est\u00e1 el mapa; a la derecha, los paneles. Arriba a la derecha de los paneles est\u00e1n los botones de generaci\u00f3n.<\/p>\n\n<h3 id=\"ed-mapa\">Mapa y capas<\/h3>\n<ul>\n  <li><b>Mapa real / Demo sin conexi\u00f3n<\/b>: el mapa real usa im\u00e1genes satelitales y datos de elevaci\u00f3n de internet. El demo es un paisaje generado (campos, bosques, caser\u00edos y un r\u00edo) para probar sin conexi\u00f3n.<\/li>\n  <li><b>Sat\u00e9lite / Topogr\u00e1fico / Alturas (DEM)<\/b>: cambia lo que ves. Alturas (DEM) muestra los datos de elevaci\u00f3n que usa el simulador, con curvas de nivel.<\/li>\n  <li><b>Capas propias (WebODM)<\/b>: pod\u00e9s cargar tu <b>ortofoto<\/b> y tu <b>modelo de elevaci\u00f3n<\/b> en GeoTIFF (en WebODM: Descargar \u2192 Ortofoto y Modelo de superficie/terreno). Se usan donde hay cobertura; el resto sigue con el mapa base. Con <b>Quitar<\/b> las sac\u00e1s.<\/li>\n  <li><b>Buscar lugar o coordenadas<\/b>: escrib\u00ed un lugar o <code>lat, lon<\/code> y toc\u00e1 <b>Ir<\/b>.<\/li>\n  <li>Los botones <b>+<\/b> y <b>\u2212<\/b> acercan y alejan.<\/li>\n<\/ul>\n\n<h3 id=\"ed-trazado\">Dibujar el trazado<\/h3>\n<table>\n<tr><th>Modo<\/th><th>C\u00f3mo se usa<\/th><\/tr>\n<tr><td><b>Dibujar<\/b><\/td><td>Clic: agrega un punto al final. Clic sobre la l\u00ednea: inserta un punto en ese tramo. Arrastrar un punto: lo mueve. Doble clic, clic derecho o <kbd>Supr<\/kbd>: lo borra. El primer punto es la largada y el \u00faltimo la llegada.<\/td><\/tr>\n<tr><td><b>Mover todo<\/b><\/td><td>Arrastrar el mapa desplaza todo el trayecto sobre la foto. Tambi\u00e9n hay flechas para moverlo con precisi\u00f3n (0,5 a 25 m por paso).<\/td><\/tr>\n<tr><td><b>Calcar camino<\/b><\/td><td>Los caminos de OpenStreetMap aparecen resaltados (acerc\u00e1 el mapa a nivel 15 o m\u00e1s). Un clic sobre uno lo adopta como trayecto.<\/td><\/tr>\n<\/table>\n<ul>\n  <li><b>\u21b6 Deshacer / \u21b7 Rehacer<\/b>: <kbd>Ctrl<\/kbd>+<kbd>Z<\/kbd> y <kbd>Ctrl<\/kbd>+<kbd>Y<\/kbd>.<\/li>\n  <li><b>Encuadrar<\/b>: ajusta el mapa al trayecto.<\/li>\n  <li><b>\u21c4 Invertir<\/b>: invierte el sentido de marcha. <b>Borrar todo<\/b>: empieza de cero.<\/li>\n  <li><b>Circuito cerrado<\/b>: si no est\u00e1 tildado, el tramo es de punta a punta.<\/li>\n  <li><b>Suavizar<\/b>: suaviza los v\u00e9rtices (los extremos no se mueven). <b>Simplificar<\/b>: quita puntos redundantes con la tolerancia en metros que elijas.<\/li>\n  <li><b>Ancho de camino a escala real<\/b>: define el ancho (el mismo que usa la generaci\u00f3n). <b>Ver ancho<\/b> y <b>Flechas<\/b> son ayudas de dibujo sobre el mapa para ver el ancho real del camino y el sentido de marcha.<\/li>\n  <li><b>Avisos<\/b>: muestra longitud, cantidad de puntos, radio m\u00ednimo y \u00e1rea, y advierte si el trazado tiene problemas. Si dice \u00abSin problemas\u00bb, se puede generar.<\/li>\n  <li>Pod\u00e9s arrastrar y soltar un archivo <b>GPX, KML, GeoJSON o JSON<\/b> sobre el mapa para importar un trayecto.<\/li>\n<\/ul>\n\n<h3 id=\"ed-nodo\">Forma del nodo<\/h3>\n<p>Seleccion\u00e1 un punto del mapa para editar c\u00f3mo es el camino en ese lugar.<\/p>\n<table>\n<tr><th>Campo<\/th><th>Qu\u00e9 es<\/th><th>Por defecto<\/th><\/tr>\n<tr><td>Curv. planta<\/td><td>Forma del trazado en planta: 0 = recta entre nodos, 1 = normal, m\u00e1s de 1 = m\u00e1s curvo.<\/td><td>1,30<\/td><\/tr>\n<tr><td>Bombeo<\/td><td>Cu\u00e1nto baja la calzada hacia los bordes.<\/td><td>5,5 %<\/td><\/tr>\n<tr><td>Peralte<\/td><td>Inclinaci\u00f3n lateral (+ baja hacia la derecha, \u00fatil en curvas a la derecha).<\/td><td>\u22120,5 %<\/td><\/tr>\n<tr><td>Cuneta izquierda / derecha<\/td><td>Profundidad y ancho. Se miden desde el borde del camino.<\/td><td>0,05 m \u00d7 3,0 m<\/td><\/tr>\n<\/table>\n<ul>\n  <li><b>Igualar ambos lados<\/b>: las dos cunetas cambian juntas.<\/li>\n  <li><b>Restablecer nodo<\/b>: vuelve a los valores por defecto. <b>Copiar a todos los nodos<\/b>: aplica la forma de este nodo a todo el trazado.<\/li>\n  <li>Los nodos que no toc\u00e1s usan los valores por defecto.<\/li>\n<\/ul>\n\n<h3 id=\"ed-pista\">Guardar, importar y exportar la pista<\/h3>\n<ul>\n  <li><b>Nombre de la pista<\/b>, <b>Guardar<\/b>, <b>Guardar como\u2026<\/b> y <b>Nueva<\/b>. Se guarda en este navegador; aparece en \u00abPistas guardadas\u00bb y en el men\u00fa <b>\ud83d\udcc2 Tramos guardados<\/b>.<\/li>\n  <li><b>\ud83d\udcf7 Guardar imagen<\/b>: descarga una foto del circuito (mapa y trazado, sin puntos de edici\u00f3n).<\/li>\n  <li><b>Importar\u2026<\/b> acepta GPX, KML, GeoJSON o JSON. <b>Exportar la pista actual<\/b>: GPX, KML, GeoJSON o JSON.<\/li>\n<\/ul>\n\n<h3 id=\"ed-gen\">Generaci\u00f3n<\/h3>\n<table>\n<tr><th>Par\u00e1metro<\/th><th>Qu\u00e9 hace<\/th><\/tr>\n<tr><td>Superficie del camino<\/td><td>Ripio o Tierra.<\/td><\/tr>\n<tr><td>Ancho del camino<\/td><td>En metros.<\/td><\/tr>\n<tr><td>Margen alrededor del trazado<\/td><td>Cu\u00e1nto terreno se genera a cada lado del camino, en metros.<\/td><\/tr>\n<tr><td>Exageraci\u00f3n vertical del relieve<\/td><td>Multiplica las diferencias de altura.<\/td><\/tr>\n<tr><td>Rugosidad del camino<\/td><td>Baches y corrugado.<\/td><\/tr>\n<tr><td>Densidad de vegetaci\u00f3n<\/td><td>Cantidad de \u00e1rboles y pasto.<\/td><\/tr>\n<tr><td>Relieve extra y rocas en monta\u00f1a<\/td><td>M\u00e1s relieve y rocas en zonas de monta\u00f1a.<\/td><\/tr>\n<tr><td>Pendiente m\u00e1xima del eje<\/td><td>Limita la pendiente del camino, en %.<\/td><\/tr>\n<tr><td>Vueltas<\/td><td>Solo para circuito cerrado.<\/td><\/tr>\n<tr><td>Semilla<\/td><td>Con la misma semilla se obtiene el mismo tramo (vegetaci\u00f3n y baches).<\/td><\/tr>\n<tr><td>Calidad gr\u00e1fica<\/td><td>Baja, Media o Alta.<\/td><\/tr>\n<\/table>\n<p>Botones de generaci\u00f3n:<\/p>\n<ul>\n  <li><b>Generar circuito y conducir<\/b>: genera el tramo y abre el simulador.<\/li>\n  <li><b>Generar circuito y exportar<\/b>: genera el tramo y descarga directamente el <code>.zip<\/code> para Blender / RBR, sin conducir. Usa opciones fijas (malla autom\u00e1tica, textura hasta 4096, 1500 \u00e1rboles, camino de alta resoluci\u00f3n y casas). Para elegir las opciones, gener\u00e1 con el otro bot\u00f3n y us\u00e1 <b>\ud83d\udce6 Exportar<\/b> dentro del simulador.<\/li>\n<\/ul>\n<div class=\"note\">La generaci\u00f3n descarga im\u00e1genes y elevaciones del \u00e1rea: en tramos largos tarda. Los datos se guardan en cach\u00e9 y regenerar el mismo tramo es mucho m\u00e1s r\u00e1pido.<\/div>\n\n<h2 id=\"simulador\">Simulador<\/h2>\n<h3 id=\"sim-controles\">Controles<\/h3>\n<table>\n<tr><th>Acci\u00f3n<\/th><th>Tecla por defecto<\/th><\/tr>\n<tr><td>Acelerar<\/td><td><kbd>\u2191<\/kbd> / <kbd>W<\/kbd><\/td><\/tr>\n<tr><td>Frenar / reversa<\/td><td><kbd>\u2193<\/kbd> / <kbd>S<\/kbd><\/td><\/tr>\n<tr><td>Izquierda / derecha<\/td><td><kbd>\u2190<\/kbd> <kbd>\u2192<\/kbd> / <kbd>A<\/kbd> <kbd>D<\/kbd><\/td><\/tr>\n<tr><td>Freno de mano<\/td><td><kbd>Espacio<\/kbd><\/td><\/tr>\n<tr><td>Volver al camino (+5 s de penalidad)<\/td><td><kbd>R<\/kbd><\/td><\/tr>\n<tr><td>Cambiar c\u00e1mara<\/td><td><kbd>C<\/kbd><\/td><\/tr>\n<tr><td>Telemetr\u00eda<\/td><td><kbd>T<\/kbd><\/td><\/tr>\n<tr><td>Sonido<\/td><td><kbd>M<\/kbd><\/td><\/tr>\n<tr><td>Mouse para dirigir<\/td><td><kbd>O<\/kbd><\/td><\/tr>\n<tr><td>Panel de f\u00edsica<\/td><td><kbd>F<\/kbd><\/td><\/tr>\n<tr><td>Pausa<\/td><td><kbd>Esc<\/kbd><\/td><\/tr>\n<\/table>\n<ul>\n  <li><b>Mouse para dirigir<\/b>: el volante sigue la posici\u00f3n horizontal del mouse. Tambi\u00e9n se activa con el bot\u00f3n <b>\ud83d\uddb1 Mouse<\/b>.<\/li>\n  <li>Arrastrar con el bot\u00f3n izquierdo sobre la vista mira alrededor; doble clic vuelve a la vista normal.<\/li>\n  <li>Hay cuenta regresiva en la largada y penalidad al volver al camino con <kbd>R<\/kbd>.<\/li>\n<\/ul>\n\n<h3 id=\"sim-caja\">Caja manual y asignar teclas<\/h3>\n<ul>\n  <li><b>\u2699 Caja: auto / manual<\/b> (bot\u00f3n o <kbd>G<\/kbd>). En manual: <kbd>E<\/kbd> sube marcha y <kbd>Q<\/kbd> baja. Desde punto muerto, subir entra en 1\u00aa; desde reversa, subir va a punto muerto. Bajando desde 1\u00aa va a punto muerto y luego a reversa. En manual no hay cambio autom\u00e1tico. El indicador de marcha muestra una \u00abM\u00bb.<\/li>\n  <li><b>\u2328 Teclas<\/b> (en pantalla o en la pausa): toc\u00e1 una acci\u00f3n, presion\u00e1 la tecla nueva (Retroceso la borra). Hay dos teclas por acci\u00f3n. <b>Restablecer<\/b> vuelve a las de f\u00e1brica. Se guarda en este navegador.<\/li>\n<\/ul>\n\n<h3 id=\"sim-hud\">Pantalla y c\u00e1maras<\/h3>\n<ul>\n  <li>Veloc\u00edmetro, marcha y barra de RPM; tiempo del tramo y parciales; superficie, pendiente y avance.<\/li>\n  <li><b>Pacenotes<\/b>: notas del copiloto, se activan con la casilla del panel.<\/li>\n  <li>Minimapa del circuito y perfil de altura (en la pausa).<\/li>\n  <li><kbd>C<\/kbd> cambia la c\u00e1mara (interior, cap\u00f3, persecuci\u00f3n, etc.).<\/li>\n  <li><kbd>T<\/kbd> muestra la telemetr\u00eda.<\/li>\n<\/ul>\n\n<h3 id=\"sim-fisica\">Panel de f\u00edsica (tecla F)<\/h3>\n<p>Muestra y permite cambiar los par\u00e1metros f\u00edsicos del auto: masa, suspensi\u00f3n, neum\u00e1ticos, barras estabilizadoras, autoblocantes, l\u00edmite de direcci\u00f3n y m\u00e1s. Los cambios se aplican al instante y se guardan en este navegador. Masa, suspensi\u00f3n y neum\u00e1ticos reasientan el auto. <b>Valores de f\u00e1brica<\/b> restaura todo y <b>Reiniciar auto<\/b> vuelve a ponerlo en la largada.<\/p>\n\n<h3 id=\"sim-replay\">Pausa, repetici\u00f3n y video<\/h3>\n<ul>\n  <li><b>Pausa<\/b> (<kbd>Esc<\/kbd>): calidad gr\u00e1fica, silenciar, <b>\ud83d\udce6 Exportar<\/b>, <b>\u2328 Teclas<\/b>, <b>\ud83c\udfac Ver repetici\u00f3n<\/b>, <b>Reiniciar tramo<\/b>, <b>Volver al editor<\/b> y <b>Reanudar<\/b>.<\/li>\n  <li><b>Repetici\u00f3n<\/b>: velocidad de 0,25\u00d7 a 4\u00d7, y c\u00e1mara desde cualquier momento (Interior, Cap\u00f3, Persecuci\u00f3n, P\u00e1jaro, TV). <b>C\u00e1maras autom\u00e1ticas<\/b> arma cortes solos; <b>Borrar cortes<\/b> los quita.<\/li>\n  <li><b>\ud83c\udfac Generar video<\/b>: graba la repetici\u00f3n en tiempo real. Dej\u00e1 la pesta\u00f1a visible mientras se genera.<\/li>\n<\/ul>\n\n<h3 id=\"sim-vr\">Realidad virtual (Meta Quest)<\/h3>\n<p>Aparece un bot\u00f3n <b>VR<\/b> cuando el navegador del visor lo permite (WebXR). Probado solo en c\u00f3digo: no se verific\u00f3 con un visor real.<\/p>\n<ul>\n  <li>Hace falta abrirlo por <code>https<\/code> o por <code>localhost<\/code>. Una opci\u00f3n: en la PC, <code>adb reverse tcp:8000 tcp:8000<\/code>, servir la carpeta en el puerto 8000 y abrir <code>localhost:8000<\/code> en el visor.<\/li>\n  <li>Controles: gatillo derecho = acelerar, izquierdo = freno, ambos agarres = volante virtual, palanca izquierda = direcci\u00f3n, <kbd>A<\/kbd>/<kbd>X<\/kbd> = freno de mano, <kbd>B<\/kbd> = recentrar, <kbd>Y<\/kbd> = volver a la largada. El cambio manual todav\u00eda no est\u00e1 asignado en VR.<\/li>\n<\/ul>\n\n<h2 id=\"rbr\">Exportar a Richard Burns Rally<\/h2>\n<div class=\"flow\"><span>Simulador / Exportador<\/span><i>\u2192<\/i><span>.zip<\/span><i>\u2192<\/i><span>Blender (script + addon RBR)<\/span><i>\u2192<\/i><span>archivos de RBR<\/span><i>\u2192<\/i><span>carpeta del juego<\/span><\/div>\n\n<h3 id=\"rbr-1\">1 \u00b7 Generar y exportar<\/h3>\n<ul>\n  <li>En el editor: <b>Generar circuito y exportar<\/b>. Se descarga <code>circuito_AAAA-MM-DD_blender_rbr.zip<\/code>.<\/li>\n  <li>Con el simulador ya cargado: <b>\ud83d\udce6 Exportar<\/b> (bot\u00f3n en pantalla o en la pausa) y eleg\u00ed: resoluci\u00f3n de malla (autom\u00e1tica \u2248 300 mil v\u00e9rtices, o de 1 a 8 m), textura (hasta 4096, 2048 o 1024 px), \u00e1rboles de referencia y si incluir el camino de alta resoluci\u00f3n y las casas.<\/li>\n  <li>El archivo <code>exportador-circuito-rbr.html<\/code> hace solo esto: su bot\u00f3n es <b>Generar y exportar<\/b>.<\/li>\n<\/ul>\n\n<h3 id=\"rbr-2\">2 \u00b7 Contenido del zip<\/h3>\n<p>Dentro queda una carpeta <code>tramo/<\/code>:<\/p>\n<table>\n<tr><th>Archivo<\/th><th>Descripci\u00f3n<\/th><\/tr>\n<tr><td><code>stage.json<\/code><\/td><td>L\u00edmites, driveline, posici\u00f3n del auto, eventos y avisos.<\/td><\/tr>\n<tr><td><code>terreno_alturas.f32<\/code><\/td><td>Alturas del terreno (float32), con el camino ya tallado (bombeo, banquinas, cunetas y taludes).<\/td><\/tr>\n<tr><td><code>textura_suelo.png<\/code><\/td><td>Foto satelital mejorada, tama\u00f1o potencia de 2, cubre exactamente el \u00e1rea.<\/td><\/tr>\n<tr><td><code>superficies_color.png<\/code><\/td><td>Mapa de superficies por color (grava, tierra, pasto, bosque, asfalto, barro, agua, arena, roca). Gu\u00eda para asignar superficies.<\/td><\/tr>\n<tr><td><code>camino.json<\/code><\/td><td>Cinta del camino en alta resoluci\u00f3n.<\/td><\/tr>\n<tr><td><code>piedras.csv<\/code><\/td><td>Las piedras m\u00e1s grandes (hasta 800). El script las modela como geometr\u00eda real con el material del suelo, as\u00ed que se exportan a RBR con colisi\u00f3n.<\/td><\/tr>\n<tr><td><code>casas.json<\/code>, <code>arboles.csv<\/code><\/td><td>Casas y \u00e1rboles, solo como referencia de ubicaci\u00f3n.<\/td><\/tr>\n<tr><td><code>importar_en_blender.py<\/code><\/td><td>Script que arma todo en Blender.<\/td><\/tr>\n<tr><td><code>LEEME.md<\/code><\/td><td>Resumen de los pasos.<\/td><\/tr>\n<\/table>\n<p>Coordenadas: <b>X este, Y norte, Z arriba<\/b>, en metros. El origen es el centro del \u00e1rea.<\/p>\n\n<h3 id=\"rbr-3\">3 \u00b7 Preparar Blender (una sola vez)<\/h3>\n<ol>\n  <li>Instal\u00e1 Blender. El script se prob\u00f3 en <b>Blender 5.2<\/b>. El addon de RBR indica Blender 3.1/3.2; en 5.2 tambi\u00e9n se instal\u00f3 y export\u00f3 en las pruebas. Si algo del addon falla en tu versi\u00f3n, us\u00e1 la 3.2.<\/li>\n  <li>Instal\u00e1 el addon <b>RBR Track Exporter<\/b> (richardburnsrally.github.io/blender-track-exporter). Blender tiene que estar en ingl\u00e9s.<\/li>\n  <li>En <b>Edit \u2192 Preferences \u2192 Add-ons \u2192 RBR Track Exporter<\/b> agreg\u00e1 una <i>Export Directory<\/i>: la carpeta <code>Maps<\/code> de tu Richard Burns Rally (o el subdirectorio que use tu instalaci\u00f3n de RallySimFans).<\/li>\n<\/ol>\n\n<h3 id=\"rbr-4\">4 \u00b7 Importar el tramo en Blender<\/h3>\n<ol>\n  <li>Descomprim\u00ed el zip. Queda la carpeta <code>tramo<\/code> con <code>stage.json<\/code>.<\/li>\n  <li>En Blender: pesta\u00f1a <b>Scripting<\/b> \u2192 <b>Open<\/b> \u2192 <code>importar_en_blender.py<\/code> \u2192 <b>Run Script<\/b>.<\/li>\n  <li>Si dice que no encuentra <code>stage.json<\/code>, escrib\u00ed la ruta de la carpeta <code>tramo<\/code> en la l\u00ednea <code>CARPETA = \"\"<\/code> del script y corr\u00e9lo de nuevo.<\/li>\n<\/ol>\n<p>Se crea la colecci\u00f3n <code>Tramo_&lt;nombre&gt;<\/code>:<\/p>\n<table>\n<tr><th>Objeto<\/th><th>Qu\u00e9 es<\/th><\/tr>\n<tr><td><code>GeomBlock_*<\/code><\/td><td>El terreno en bloques de ~200 m, con material RBR (Geom Block cercano, con colisi\u00f3n) y la textura satelital.<\/td><\/tr>\n<tr><td><code>camino<\/code><\/td><td>Cinta del camino, 2 cm sobre el terreno.<\/td><\/tr>\n<tr><td><code>Driveline<\/code><\/td><td>Curva Bezier del eje, con 50 m antes de la largada y 150 m despu\u00e9s de la llegada.<\/td><\/tr>\n<tr><td><code>CarLocation<\/code><\/td><td>D\u00f3nde arranca el auto, 8 m antes de la l\u00ednea. Su eje Y mira hacia donde se avanza.<\/td><\/tr>\n<tr><td><code>Evento_*<\/code><\/td><td>Marcadores de inicio, dos parciales, llegada y fin del tramo.<\/td><\/tr>\n<tr><td><code>piedras<\/code><\/td><td>Geometr\u00eda real: se exporta con el terreno.<\/td><\/tr>\n<tr><td><code>casas<\/code>, <code>arboles_marcador<\/code><\/td><td>Referencias de ubicaci\u00f3n.<\/td><\/tr>\n<\/table>\n<p>Si el addon est\u00e1 instalado, el script adem\u00e1s asigna la <i>Driveline<\/i> y el <i>Car location<\/i> en <b>RBR Scene Settings<\/b> y crea el material RBR. Si no lo detecta, deja un material com\u00fan y lo avisa en la consola.<\/p>\n\n<h3 id=\"rbr-5\">5 \u00b7 Despu\u00e9s del script: lo que falta hacer<\/h3>\n<h4>En el panel RBR Scene Settings (barra lateral <kbd>N<\/kbd> \u2192 pesta\u00f1a RBR)<\/h4>\n<ul>\n  <li><b>Track ID<\/b>: un n\u00famero que no choque con otro tramo instalado. Es obligatorio.<\/li>\n  <li><b>Track name<\/b>, <b>Author<\/b> y <b>Country code<\/b>.<\/li>\n  <li><b>Surface<\/b>: TARMAC, GRAVEL o SNOW (superficie general del tramo).<\/li>\n  <li><b>Tint sets<\/b> (ma\u00f1ana, mediod\u00eda, tarde, nublado) y <b>surface types<\/b> (seco, h\u00famedo, mojado): activ\u00e1 los que quieras ofrecer.<\/li>\n  <li>Confirm\u00e1 que <b>Driveline<\/b> y <b>Car location<\/b> est\u00e9n asignados.<\/li>\n  <li><b>Export to<\/b>: eleg\u00ed la <i>Export Directory<\/i> del paso 3.<\/li>\n<\/ul>\n<h4>Tareas del tramo (el script no las hace)<\/h4>\n<ul>\n  <li><b>Superficies del terreno.<\/b> Hoy todo el terreno es una sola superficie. Para que el auto se comporte distinto en asfalto, grava, pasto o barro, us\u00e1 el <b>Material Map Editor<\/b> del addon (operador <i>Edit material maps<\/i>) y guiate con <code>superficies_color.png<\/code>, que est\u00e1 alineado con la textura.<\/li>\n  <li><b>Eventos y notas.<\/b> Revis\u00e1 los eventos de la driveline (inicio, dos parciales, llegada y fin del tramo) y agreg\u00e1 notas del copiloto con <i>Add pacenote<\/i>.<\/li>\n  <li><b>Clima y cielo.<\/b> Agreg\u00e1 un <i>World weather/sky<\/i> por cada tint set activo.<\/li>\n  <li><b>Brake wall<\/b> y <b>zona de registro<\/b>, si tu tramo los necesita.<\/li>\n  <li><b>Casas, \u00e1rboles y dem\u00e1s objetos.<\/b> Son solo marcadores: hay que reemplazarlos por objetos propios (modelados o del juego). Los <b>puentes<\/b> no se exportan.<\/li>\n  <li><b>Pendientes.<\/b> Revis\u00e1 el camino antes de exportar: un desnivel grande en pocos metros se siente muy fuerte en el juego.<\/li>\n<\/ul>\n\n<h3 id=\"rbr-6\">6 \u00b7 Exportar desde Blender<\/h3>\n<ol>\n  <li>Toc\u00e1 <b>Export Track<\/b> en el panel del addon. Revis\u00e1 la lista de errores y avisos que muestra al terminar. Los avisos <code>no-auto-spawn<\/code> y <code>no-auto-spawn-if-flipped<\/code> (uno por bloque) se pueden ignorar.<\/li>\n  <li>Se crea la carpeta <code>&lt;TrackID&gt;-&lt;Nombre&gt;<\/code> dentro de la <i>Export Directory<\/i>, con archivos como <code>track-&lt;ID&gt;_M.col<\/code>, <code>.lbs<\/code>, <code>.trk<\/code>, <code>.mat<\/code>, <code>.dls<\/code>, <code>.fnc<\/code>, <code>.ini<\/code>, <code>track-&lt;ID&gt;_M_textures.rbz<\/code> y <code>TextureFilenameMap&lt;ID&gt;.ini<\/code>, m\u00e1s <code>Tracks&lt;ID&gt;.ini<\/code> y <code>TrackSettings&lt;ID&gt;.ini<\/code>. La <code>_M<\/code> es el tint set de la ma\u00f1ana; hay un juego de archivos por cada tint set activo.<\/li>\n<\/ol>\n\n<h3 id=\"rbr-7\">7 \u00b7 En el juego<\/h3>\n<ol>\n  <li>Verific\u00e1 que los archivos est\u00e9n donde los lee tu instalaci\u00f3n (la carpeta <code>Maps<\/code> de RBR, o el subdirectorio de RallySimFans).<\/li>\n  <li>Inici\u00e1 Richard Burns Rally y busc\u00e1 el tramo por su nombre.<\/li>\n  <li>Probalo. Si el addon marca errores con c\u00f3digo (por ejemplo <code>E0101<\/code>), anotalos: indican qu\u00e9 corregir en Blender.<\/li>\n<\/ol>\n\n<h3 id=\"rbr-8\">Qu\u00e9 est\u00e1 verificado y qu\u00e9 no<\/h3>\n<div class=\"ok\"><b>Verificado:<\/b> generaci\u00f3n y exportaci\u00f3n en Chrome; importaci\u00f3n en Blender 5.2.2 con el addon RBR Track Exporter instalado, con dos tramos distintos; <i>Export Track<\/i> del addon con 0 errores y archivos de RBR generados.<\/div>\n<div class=\"warn\"><b>No verificado:<\/b> cargar y conducir el tramo dentro de Richard Burns Rally o RallySimFans; las superficies por zona (requieren el Material Map Editor); el ajuste fino de colisiones y f\u00edsica; el modo VR en un visor real. Tom\u00e1 el resultado como un punto de partida.<\/div>\n\n<h2 id=\"problemas\">Problemas frecuentes<\/h2>\n<table>\n<tr><th>S\u00edntoma<\/th><th>Qu\u00e9 hacer<\/th><\/tr>\n<tr><td>El bot\u00f3n Generar est\u00e1 gris<\/td><td>Hacen falta al menos 2 puntos en el mapa.<\/td><\/tr>\n<tr><td>\u00ab\u00c1rea mayor al m\u00e1ximo descargable\u00bb<\/td><td>El trazado m\u00e1s el margen es demasiado grande. Achic\u00e1 el margen o el tramo.<\/td><\/tr>\n<tr><td>El mapa real no carga<\/td><td>Revis\u00e1 la conexi\u00f3n o us\u00e1 <b>Demo sin conexi\u00f3n<\/b>.<\/td><\/tr>\n<tr><td>Va lento<\/td><td>Baj\u00e1 la calidad gr\u00e1fica (Baja) y la densidad de vegetaci\u00f3n.<\/td><\/tr>\n<tr><td>Se perdieron los tramos guardados<\/td><td>Se guardan en el navegador: no se ven si cambi\u00e1s de navegador o borr\u00e1s los datos del sitio. Export\u00e1 la pista (GPX/JSON) como respaldo.<\/td><\/tr>\n<tr><td><code>FileNotFoundError \u2026 stage.json<\/code><\/td><td>Pon\u00e9 la ruta de la carpeta <code>tramo<\/code> en <code>CARPETA<\/code> dentro del script de Blender.<\/td><\/tr>\n<tr><td>El script no configura el addon<\/td><td>Instal\u00e1 y activ\u00e1 <i>RBR Track Exporter<\/i> y corr\u00e9 el script de nuevo en una escena limpia.<\/td><\/tr>\n<tr><td><i>No export directory<\/i><\/td><td>Agreg\u00e1 una <i>Export Directory<\/i> en las preferencias del addon y elegila en <i>Export to<\/i>.<\/td><\/tr>\n<tr><td><i>No collision geometry<\/i><\/td><td>Alg\u00fan bloque no tiene el material RBR con colisi\u00f3n: volv\u00e9 a correr el script.<\/td><\/tr>\n<tr><td>Blender lento o muchos v\u00e9rtices<\/td><td>Export\u00e1 con malla de 4 a 8 m o con un \u00e1rea menor.<\/td><\/tr>\n<tr><td>Textura borrosa de cerca<\/td><td>Es la resoluci\u00f3n de la foto satelital (\u2248 0,3 a 0,6 m por p\u00edxel).<\/td><\/tr>\n<\/table>\n\n<\/main>\n<\/div>\n<script>\ndocument.addEventListener('click',function(e){var a=e.target.closest('a[href^=\"#\"]');if(!a)return;e.preventDefault();var t=document.getElementById(a.getAttribute('href').slice(1));if(t)t.scrollIntoView({behavior:'smooth',block:'start'});});\n<\/script>\n<\/body>\n<\/html>\n";
+  var EXP_HELP = "<!DOCTYPE html>\n<html lang=\"es\">\n<head>\n<meta charset=\"utf-8\">\n<meta name=\"viewport\" content=\"width=device-width,initial-scale=1\">\n<title>Ayuda \u00b7 Rally 3D<\/title>\n<style>\n:root{--bg:#0d1117;--panel:#141b25;--line:#263244;--txt:#e6edf3;--dim:#8b98a9;--acc:#3aa0e0;--ok:#5ad17a;--warn:#e8b64a;--bad:#ff8080}\n*{box-sizing:border-box}\nhtml{scroll-behavior:smooth}\nbody{margin:0;background:var(--bg);color:var(--txt);font:15px/1.55 system-ui,Segoe UI,Roboto,sans-serif}\n.wrap{display:grid;grid-template-columns:250px minmax(0,1fr);max-width:1180px;margin:0 auto}\nnav{position:sticky;top:0;align-self:start;height:100vh;overflow:auto;padding:18px 14px;border-right:1px solid var(--line)}\nnav h1{font-size:17px;margin:0 0 10px}\nnav a{display:block;color:var(--dim);text-decoration:none;padding:4px 8px;border-radius:6px;font-size:13.5px}\nnav a:hover{background:#1b2533;color:var(--txt)}\nnav a.sub{padding-left:20px;font-size:12.5px}\nmain{padding:22px 28px 80px;min-width:0}\nh2{font-size:24px;margin:34px 0 8px;padding-top:10px;border-top:1px solid var(--line)}\nh2:first-of-type{border-top:0;margin-top:0}\nh3{font-size:17px;margin:24px 0 6px;color:#cfe3f5}\nh4{font-size:14px;margin:16px 0 4px;color:var(--dim);text-transform:uppercase;letter-spacing:.04em}\np,li{color:#d3dbe5}\na{color:var(--acc)}\nkbd{background:#243040;border:1px solid var(--line);border-radius:5px;padding:0 6px;font:12.5px ui-monospace,Consolas,monospace;white-space:nowrap}\ncode{background:#182231;border-radius:4px;padding:1px 5px;font:13px ui-monospace,Consolas,monospace}\npre{background:#0a0f16;border:1px solid var(--line);border-radius:8px;padding:10px 12px;overflow:auto;font:13px ui-monospace,Consolas,monospace}\ntable{border-collapse:collapse;width:100%;margin:8px 0 14px;font-size:14px}\nth,td{border:1px solid var(--line);padding:6px 9px;text-align:left;vertical-align:top}\nth{background:#182231}\n.note,.warn,.ok{border-left:3px solid var(--acc);background:#101826;padding:8px 12px;border-radius:0 8px 8px 0;margin:12px 0}\n.warn{border-color:var(--warn)}.ok{border-color:var(--ok)}\n.flow{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin:10px 0}\n.flow span{background:#182231;border:1px solid var(--line);border-radius:8px;padding:5px 10px;font-size:13px}\n.flow i{color:var(--dim);font-style:normal}\nol,ul{padding-left:22px}\nli{margin:3px 0}\n.btn{display:inline-block;background:#1f6fa0;border-radius:7px;padding:1px 9px;font-size:13px;white-space:nowrap}\n@media(max-width:820px){.wrap{display:block}nav{position:static;height:auto;border-right:0;border-bottom:1px solid var(--line)}main{padding:16px}}\n<\/style>\n<\/head>\n<body>\n<div class=\"wrap\">\n<nav>\n  <h1>Ayuda \u00b7 Rally 3D<\/h1>\n  <a href=\"#inicio\">Inicio r\u00e1pido<\/a>\n  <a href=\"#menu\">Men\u00fa principal<\/a>\n  <a href=\"#editor\">Editor de tramos<\/a>\n  <a class=\"sub\" href=\"#ed-mapa\">Mapa y capas<\/a>\n  <a class=\"sub\" href=\"#ed-trazado\">Dibujar el trazado<\/a>\n  <a class=\"sub\" href=\"#ed-nodo\">Forma del nodo<\/a>\n  <a class=\"sub\" href=\"#ed-pista\">Guardar e importar<\/a>\n  <!--ZUI-NAV-BEGIN--><a class=\"sub\" href=\"#ed-zonas\">Zonas y entorno<\/a><!--ZUI-NAV-END-->\n  <a class=\"sub\" href=\"#ed-gen\">Generaci\u00f3n<\/a>\n  <a href=\"#simulador\">Simulador<\/a>\n  <a class=\"sub\" href=\"#sim-controles\">Controles<\/a>\n  <a class=\"sub\" href=\"#sim-caja\">Caja manual y teclas<\/a>\n  <a class=\"sub\" href=\"#sim-hud\">Pantalla y c\u00e1maras<\/a>\n  <a class=\"sub\" href=\"#sim-fisica\">Panel de f\u00edsica<\/a>\n  <a class=\"sub\" href=\"#sim-replay\">Repetici\u00f3n y video<\/a>\n  <a class=\"sub\" href=\"#sim-vr\">Realidad virtual<\/a>\n  <a href=\"#rbr\">Exportar a Richard Burns Rally<\/a>\n  <a class=\"sub\" href=\"#rbr-1\">1 \u00b7 Generar y exportar<\/a>\n  <a class=\"sub\" href=\"#rbr-2\">2 \u00b7 Contenido del zip<\/a>\n  <a class=\"sub\" href=\"#rbr-3\">3 \u00b7 Preparar Blender<\/a>\n  <a class=\"sub\" href=\"#rbr-4\">4 \u00b7 Importar en Blender<\/a>\n  <a class=\"sub\" href=\"#rbr-5\">5 \u00b7 Despu\u00e9s del script<\/a>\n  <a class=\"sub\" href=\"#rbr-6\">6 \u00b7 Exportar a RBR<\/a>\n  <a class=\"sub\" href=\"#rbr-7\">7 \u00b7 En el juego<\/a>\n  <a class=\"sub\" href=\"#rbr-8\">Verificado / no verificado<\/a>\n  <a href=\"#problemas\">Problemas frecuentes<\/a>\n<\/nav>\n<main>\n\n<h2 id=\"inicio\">Inicio r\u00e1pido<\/h2>\n<p>Rally 3D es un simulador de rally que corre en el navegador, en un solo archivo. Genera el tramo a partir de un mapa satelital (o un mapa demo sin conexi\u00f3n), permite conducirlo y exportarlo para continuarlo en Blender y llevarlo a Richard Burns Rally.<\/p>\n<div class=\"flow\"><span>Crear tramo (mapa)<\/span><i>\u2192<\/i><span>Generar<\/span><i>\u2192<\/i><span>Conducir<\/span><i>o<\/i><span>Exportar .zip<\/span><i>\u2192<\/i><span>Blender + addon RBR<\/span><i>\u2192<\/i><span>Richard Burns Rally<\/span><\/div>\n<ol>\n  <li>Abr\u00ed el archivo <code>.html<\/code> con doble clic en Chrome o Edge.<\/li>\n  <li><b>\u25b6 Test r\u00e1pido<\/b> para manejar enseguida en un tramo de prueba, o <b>\ud83d\uddfa Crear tramo<\/b> para armar el tuyo.<\/li>\n  <li>En el editor marc\u00e1 los puntos sobre el mapa y toc\u00e1 <b>Generar circuito y conducir<\/b> o <b>Generar circuito y exportar<\/b>.<\/li>\n<\/ol>\n<div class=\"note\">El mapa real necesita internet. Sin conexi\u00f3n funciona el <b>Demo sin conexi\u00f3n<\/b> (paisaje sint\u00e9tico). Los tramos, las teclas y los par\u00e1metros de f\u00edsica se guardan en este navegador.<\/div>\n<p>Hay dos archivos: el <b>simulador completo<\/b> (<code>simulador-rally-v2-*.html<\/code>) y el <b>exportador<\/b> (<code>exportador-circuito-rbr.html<\/code>), que solo genera y exporta, sin conducir.<\/p>\n\n<h2 id=\"menu\">Men\u00fa principal<\/h2>\n<table>\n<tr><th>Bot\u00f3n<\/th><th>Qu\u00e9 hace<\/th><\/tr>\n<tr><td>\u25b6 Test r\u00e1pido<\/td><td>Arranca un tramo de prueba corto, sin configurar nada.<\/td><\/tr>\n<tr><td>\ud83d\ude97 Seleccionar auto<\/td><td>Eleg\u00eds el auto: Ford Focus WRC 1999, Volkswagen Polo R WRC 2013, Subaru Impreza WRC (GC8, 1997) o Buggy rally-raid di\u00e9sel (2WD). Los valores de cada uno son estimados.<\/td><\/tr>\n<tr><td>\ud83d\udcc2 Tramos guardados<\/td><td>Lista de los tramos que guardaste desde el editor, para volver a generarlos.<\/td><\/tr>\n<tr><td>\ud83d\uddfa Crear tramo<\/td><td>Abre el editor de mapa.<\/td><\/tr>\n<tr><td>\u2699 Calidad gr\u00e1fica<\/td><td>Baja, Media o Alta. Baja rinde mejor en equipos modestos y en VR; Alta suma sombras y detalle.<\/td><\/tr>\n<tr><td>\u2753 Ayuda<\/td><td>Esta p\u00e1gina.<\/td><\/tr>\n<\/table>\n\n<h2 id=\"editor\">Editor de tramos<\/h2>\n<p>Se abre con <b>\ud83d\uddfa Crear tramo<\/b>. A la izquierda est\u00e1 el mapa; a la derecha, los paneles. Arriba a la derecha de los paneles est\u00e1n los botones de generaci\u00f3n.<\/p>\n\n<h3 id=\"ed-mapa\">Mapa y capas<\/h3>\n<ul>\n  <li><b>Mapa real / Demo sin conexi\u00f3n<\/b>: el mapa real usa im\u00e1genes satelitales y datos de elevaci\u00f3n de internet. El demo es un paisaje generado (campos, bosques, caser\u00edos y un r\u00edo) para probar sin conexi\u00f3n.<\/li>\n  <li><b>Sat\u00e9lite / Topogr\u00e1fico / Alturas (DEM)<\/b>: cambia lo que ves. Alturas (DEM) muestra los datos de elevaci\u00f3n que usa el simulador, con curvas de nivel.<\/li>\n  <li><b>Capas propias (WebODM)<\/b>: pod\u00e9s cargar tu <b>ortofoto<\/b> y tu <b>modelo de elevaci\u00f3n<\/b> en GeoTIFF (en WebODM: Descargar \u2192 Ortofoto y Modelo de superficie/terreno). Se usan donde hay cobertura; el resto sigue con el mapa base. Con <b>Quitar<\/b> las sac\u00e1s.<\/li>\n  <li><b>Buscar lugar o coordenadas<\/b>: escrib\u00ed un lugar o <code>lat, lon<\/code> y toc\u00e1 <b>Ir<\/b>.<\/li>\n  <li>Los botones <b>+<\/b> y <b>\u2212<\/b> acercan y alejan.<\/li>\n<\/ul>\n\n<h3 id=\"ed-trazado\">Dibujar el trazado<\/h3>\n<table>\n<tr><th>Modo<\/th><th>C\u00f3mo se usa<\/th><\/tr>\n<tr><td><b>Dibujar<\/b><\/td><td>Clic: agrega un punto al final. Clic sobre la l\u00ednea: inserta un punto en ese tramo. Arrastrar un punto: lo mueve. Doble clic, clic derecho o <kbd>Supr<\/kbd>: lo borra. El primer punto es la largada y el \u00faltimo la llegada.<\/td><\/tr>\n<tr><td><b>Mover todo<\/b><\/td><td>Arrastrar el mapa desplaza todo el trayecto sobre la foto. Tambi\u00e9n hay flechas para moverlo con precisi\u00f3n (0,5 a 25 m por paso).<\/td><\/tr>\n<tr><td><b>Calcar camino<\/b><\/td><td>Los caminos de OpenStreetMap aparecen resaltados (acerc\u00e1 el mapa a nivel 15 o m\u00e1s). Un clic sobre uno lo adopta como trayecto.<\/td><\/tr>\n<\/table>\n<ul>\n  <li><b>\u21b6 Deshacer / \u21b7 Rehacer<\/b>: <kbd>Ctrl<\/kbd>+<kbd>Z<\/kbd> y <kbd>Ctrl<\/kbd>+<kbd>Y<\/kbd>.<\/li>\n  <li><b>Encuadrar<\/b>: ajusta el mapa al trayecto.<\/li>\n  <li><b>\u21c4 Invertir<\/b>: invierte el sentido de marcha. <b>Borrar todo<\/b>: empieza de cero.<\/li>\n  <li><b>Circuito cerrado<\/b>: si no est\u00e1 tildado, el tramo es de punta a punta.<\/li>\n  <li><b>Suavizar<\/b>: suaviza los v\u00e9rtices (los extremos no se mueven). <b>Simplificar<\/b>: quita puntos redundantes con la tolerancia en metros que elijas.<\/li>\n  <li><b>Ancho de camino a escala real<\/b>: define el ancho (el mismo que usa la generaci\u00f3n). <b>Ver ancho<\/b> y <b>Flechas<\/b> son ayudas de dibujo sobre el mapa para ver el ancho real del camino y el sentido de marcha.<\/li>\n  <li><b>Avisos<\/b>: muestra longitud, cantidad de puntos, radio m\u00ednimo y \u00e1rea, y advierte si el trazado tiene problemas. Si dice \u00abSin problemas\u00bb, se puede generar.<\/li>\n  <li>Pod\u00e9s arrastrar y soltar un archivo <b>GPX, KML, GeoJSON o JSON<\/b> sobre el mapa para importar un trayecto.<\/li>\n<\/ul>\n\n<h3 id=\"ed-nodo\">Forma del nodo<\/h3>\n<p>Seleccion\u00e1 un punto del mapa para editar c\u00f3mo es el camino en ese lugar.<\/p>\n<table>\n<tr><th>Campo<\/th><th>Qu\u00e9 es<\/th><th>Por defecto<\/th><\/tr>\n<tr><td>Curv. planta<\/td><td>Forma del trazado en planta: 0 = recta entre nodos, 1 = normal, m\u00e1s de 1 = m\u00e1s curvo.<\/td><td>1,30<\/td><\/tr>\n<tr><td>Bombeo<\/td><td>Cu\u00e1nto baja la calzada hacia los bordes.<\/td><td>5,5 %<\/td><\/tr>\n<tr><td>Peralte<\/td><td>Inclinaci\u00f3n lateral (+ baja hacia la derecha, \u00fatil en curvas a la derecha).<\/td><td>\u22120,5 %<\/td><\/tr>\n<tr><td>Cuneta izquierda / derecha<\/td><td>Profundidad y ancho. Se miden desde el borde del camino.<\/td><td>0,05 m \u00d7 3,0 m<\/td><\/tr>\n<\/table>\n<ul>\n  <li><b>Igualar ambos lados<\/b>: las dos cunetas cambian juntas.<\/li>\n  <li><b>Restablecer nodo<\/b>: vuelve a los valores por defecto. <b>Copiar a todos los nodos<\/b>: aplica la forma de este nodo a todo el trazado.<\/li>\n  <li>Los nodos que no toc\u00e1s usan los valores por defecto.<\/li>\n<\/ul>\n\n<h3 id=\"ed-pista\">Guardar, importar y exportar la pista<\/h3>\n<ul>\n  <li><b>Nombre de la pista<\/b>, <b>Guardar<\/b>, <b>Guardar como\u2026<\/b> y <b>Nueva<\/b>. Se guarda en este navegador; aparece en \u00abPistas guardadas\u00bb y en el men\u00fa <b>\ud83d\udcc2 Tramos guardados<\/b>.<\/li>\n  <li><b>\ud83d\udcf7 Guardar imagen<\/b>: descarga una foto del circuito (mapa y trazado, sin puntos de edici\u00f3n).<\/li>\n  <li><b>Importar\u2026<\/b> acepta GPX, KML, GeoJSON o JSON. <b>Exportar la pista actual<\/b>: GPX, KML, GeoJSON o JSON.<\/li>\n<\/ul>\n\n<!--ZUI-HELP-BEGIN-->\n<h3 id=\"ed-zonas\">Zonas y entorno<\/h3>\n<p>El panel <b>Zonas y entorno<\/b> (a la derecha, debajo de \u00abForma del nodo\u00bb) decide qu\u00e9 se genera alrededor del camino y permite dibujar zonas propias sobre el mapa. Todo se guarda con la pista y se aplica tanto al <b>conducir<\/b> como al <b>exportar<\/b>.<\/p>\n<table>\n<tr><th>Opci\u00f3n<\/th><th>Qu\u00e9 hace<\/th><\/tr>\n<tr><td><b>Construcciones<\/b><\/td><td><b>Autom\u00e1tico<\/b>: casas y edificios como hasta ahora. <b>Sin construcciones<\/b>: no se genera ninguna (ni colisi\u00f3n ni casas en el zip de exportaci\u00f3n).<\/td><\/tr>\n<tr><td><b>Vegetaci\u00f3n<\/b><\/td><td><b>Autom\u00e1tica<\/b>: \u00e1rboles y pasto seg\u00fan el mapa, como hasta ahora. <b>Manual (zonas)<\/b>: no hay vegetaci\u00f3n autom\u00e1tica; solo crece dentro de las zonas de vegetaci\u00f3n que dibujes.<\/td><\/tr>\n<\/table>\n<h4>Dibujar una zona<\/h4>\n<ol>\n  <li>Toc\u00e1 <b>+ Zona de vegetaci\u00f3n<\/b> o <b>+ Zona de terreno<\/b> (o el bot\u00f3n <b>Zonas<\/b> de la barra del mapa). El mapa pasa al modo <b>Zonas<\/b>: los clics ya no agregan puntos al trazado.<\/li>\n  <li>Marc\u00e1 los v\u00e9rtices del pol\u00edgono con clics (o toques) sobre el mapa. Arrastrar el mapa lo sigue desplazando.<\/li>\n  <li>Para cerrar: <b>doble clic<\/b>, clic en el <b>primer v\u00e9rtice<\/b>, <kbd>Enter<\/kbd> o <b>\u2713 Cerrar zona<\/b>. Hacen falta al menos 3 v\u00e9rtices.<\/li>\n  <li><kbd>Retroceso<\/kbd> / <kbd>Supr<\/kbd> (o clic derecho, o <b>\u232b<\/b>) borra el \u00faltimo v\u00e9rtice; <kbd>Esc<\/kbd> o <b>\u2715<\/b> cancela la zona.<\/li>\n  <li>Eleg\u00ed los par\u00e1metros en el formulario de la zona seleccionada (abajo de la lista de zonas).<\/li>\n<\/ol>\n<h4>Editar zonas<\/h4>\n<ul>\n  <li>En modo <b>Zonas<\/b>: clic dentro de una zona la selecciona (tambi\u00e9n toc\u00e1ndola en la lista). Arrastr\u00e1 un <b>v\u00e9rtice<\/b> para moverlo; arrastr\u00e1 el <b>punto medio<\/b> de un lado para agregar un v\u00e9rtice; <kbd>Supr<\/kbd> o <b>Borrar v\u00e9rtice<\/b> quita el v\u00e9rtice seleccionado.<\/li>\n  <li><b>Borrar zona<\/b> la elimina. <b>Encuadrar<\/b> centra el mapa en ella.<\/li>\n  <li>En los modos Dibujar, Mover todo y Calcar camino las zonas se ven pero no se editan. <kbd>Esc<\/kbd> (sin zona seleccionada) vuelve a Dibujar.<\/li>\n  <li>Colores: <b style=\"color:#5ad17a\">verde<\/b> vegetaci\u00f3n, <b style=\"color:#d0904f\">marr\u00f3n<\/b> terreno, <b style=\"color:#c3c9d1\">gris con puntos<\/b> zona rocosa. Una zona de vegetaci\u00f3n con borde punteado est\u00e1 inactiva porque Vegetaci\u00f3n est\u00e1 en Autom\u00e1tica.<\/li>\n<\/ul>\n<h4>Par\u00e1metros<\/h4>\n<table>\n<tr><th>Zona<\/th><th>Campo<\/th><th>Qu\u00e9 es<\/th><\/tr>\n<tr><td rowspan=\"4\">Vegetaci\u00f3n<\/td><td>Especie<\/td><td>Latifoliado (hoja ancha), pino, eucalipto, arbustos o pastizal alto.<\/td><\/tr>\n<tr><td>Tama\u00f1o<\/td><td>Escala de altura, de 0,5 a 2 (1 = normal).<\/td><\/tr>\n<tr><td>Variaci\u00f3n<\/td><td>Diferencia de tama\u00f1o entre ejemplares, de 0 a 50 %.<\/td><\/tr>\n<tr><td>Densidad<\/td><td>0 = nada, 1 = bosque normal, 2 = muy denso.<\/td><\/tr>\n<tr><td rowspan=\"3\">Terreno<\/td><td>Tipo de suelo<\/td><td>Grava, tierra, pasto, barro, arena, roca o asfalto: cambia el color base y el agarre.<\/td><\/tr>\n<tr><td>Rugosidad<\/td><td>Relieve adicional del suelo, de 0 (liso) a 3 (muy rugoso). Es geometr\u00eda real: tambi\u00e9n sale en la exportaci\u00f3n a Blender / RBR.<\/td><\/tr>\n<tr><td>Zona rocosa<\/td><td>Pinta el suelo con textura de piedra (en el simulador y en <code>textura_suelo.png<\/code>), agrega m\u00e1s piedras sueltas y usa como m\u00ednimo rugosidad 2.<\/td><\/tr>\n<\/table>\n<div class=\"note\">Las zonas se guardan con la pista (Guardar, tramos guardados, exportar/importar JSON) y se recuperan al abrirla. Los formatos GPX, KML y GeoJSON solo llevan el trazado, sin zonas. Las pistas viejas, sin zonas, se abren con Construcciones y Vegetaci\u00f3n en Autom\u00e1tico.<\/div>\n<!--ZUI-HELP-END-->\n\n<h3 id=\"ed-gen\">Generaci\u00f3n<\/h3>\n<table>\n<tr><th>Par\u00e1metro<\/th><th>Qu\u00e9 hace<\/th><\/tr>\n<tr><td>Superficie del camino<\/td><td>Ripio o Tierra.<\/td><\/tr>\n<tr><td>Ancho del camino<\/td><td>En metros.<\/td><\/tr>\n<tr><td>Margen alrededor del trazado<\/td><td>Cu\u00e1nto terreno se genera a cada lado del camino, en metros.<\/td><\/tr>\n<tr><td>Exageraci\u00f3n vertical del relieve<\/td><td>Multiplica las diferencias de altura.<\/td><\/tr>\n<tr><td>Rugosidad del camino<\/td><td>Baches y corrugado.<\/td><\/tr>\n<tr><td>Densidad de vegetaci\u00f3n<\/td><td>Cantidad de \u00e1rboles y pasto.<\/td><\/tr>\n<tr><td>Relieve extra y rocas en monta\u00f1a<\/td><td>M\u00e1s relieve y rocas en zonas de monta\u00f1a.<\/td><\/tr>\n<tr><td>Pendiente m\u00e1xima del eje<\/td><td>Limita la pendiente del camino, en %.<\/td><\/tr>\n<tr><td>Vueltas<\/td><td>Solo para circuito cerrado.<\/td><\/tr>\n<tr><td>Semilla<\/td><td>Con la misma semilla se obtiene el mismo tramo (vegetaci\u00f3n y baches).<\/td><\/tr>\n<tr><td>Calidad gr\u00e1fica<\/td><td>Baja, Media o Alta.<\/td><\/tr>\n<\/table>\n<p>Botones de generaci\u00f3n:<\/p>\n<ul>\n  <li><b>Generar circuito y conducir<\/b>: genera el tramo y abre el simulador.<\/li>\n  <li><b>Generar circuito y exportar<\/b>: genera el tramo y descarga directamente el <code>.zip<\/code> para Blender / RBR, sin conducir. Usa opciones fijas (malla autom\u00e1tica, textura hasta 4096, 1500 \u00e1rboles, camino de alta resoluci\u00f3n y casas). Para elegir las opciones, gener\u00e1 con el otro bot\u00f3n y us\u00e1 <b>\ud83d\udce6 Exportar<\/b> dentro del simulador.<\/li>\n<\/ul>\n<div class=\"note\">La generaci\u00f3n descarga im\u00e1genes y elevaciones del \u00e1rea: en tramos largos tarda. Los datos se guardan en cach\u00e9 y regenerar el mismo tramo es mucho m\u00e1s r\u00e1pido.<\/div>\n\n<h2 id=\"simulador\">Simulador<\/h2>\n<h3 id=\"sim-controles\">Controles<\/h3>\n<table>\n<tr><th>Acci\u00f3n<\/th><th>Tecla por defecto<\/th><\/tr>\n<tr><td>Acelerar<\/td><td><kbd>\u2191<\/kbd> / <kbd>W<\/kbd><\/td><\/tr>\n<tr><td>Frenar / reversa<\/td><td><kbd>\u2193<\/kbd> / <kbd>S<\/kbd><\/td><\/tr>\n<tr><td>Izquierda / derecha<\/td><td><kbd>\u2190<\/kbd> <kbd>\u2192<\/kbd> / <kbd>A<\/kbd> <kbd>D<\/kbd><\/td><\/tr>\n<tr><td>Freno de mano<\/td><td><kbd>Espacio<\/kbd><\/td><\/tr>\n<tr><td>Volver al camino (+5 s de penalidad)<\/td><td><kbd>R<\/kbd><\/td><\/tr>\n<tr><td>Cambiar c\u00e1mara<\/td><td><kbd>C<\/kbd><\/td><\/tr>\n<tr><td>Telemetr\u00eda<\/td><td><kbd>T<\/kbd><\/td><\/tr>\n<tr><td>Sonido<\/td><td><kbd>M<\/kbd><\/td><\/tr>\n<tr><td>Mouse para dirigir<\/td><td><kbd>O<\/kbd><\/td><\/tr>\n<tr><td>Panel de f\u00edsica<\/td><td><kbd>F<\/kbd><\/td><\/tr>\n<tr><td>Pausa<\/td><td><kbd>Esc<\/kbd><\/td><\/tr>\n<\/table>\n<ul>\n  <li><b>Mouse para dirigir<\/b>: el volante sigue la posici\u00f3n horizontal del mouse. Tambi\u00e9n se activa con el bot\u00f3n <b>\ud83d\uddb1 Mouse<\/b>.<\/li>\n  <li>Arrastrar con el bot\u00f3n izquierdo sobre la vista mira alrededor; doble clic vuelve a la vista normal.<\/li>\n  <li>Hay cuenta regresiva en la largada y penalidad al volver al camino con <kbd>R<\/kbd>.<\/li>\n<\/ul>\n\n<h3 id=\"sim-caja\">Caja manual y asignar teclas<\/h3>\n<ul>\n  <li><b>\u2699 Caja: auto / manual<\/b> (bot\u00f3n o <kbd>G<\/kbd>). En manual: <kbd>E<\/kbd> sube marcha y <kbd>Q<\/kbd> baja. Desde punto muerto, subir entra en 1\u00aa; desde reversa, subir va a punto muerto. Bajando desde 1\u00aa va a punto muerto y luego a reversa. En manual no hay cambio autom\u00e1tico. El indicador de marcha muestra una \u00abM\u00bb.<\/li>\n  <li><b>\u2328 Teclas<\/b> (en pantalla o en la pausa): toc\u00e1 una acci\u00f3n, presion\u00e1 la tecla nueva (Retroceso la borra). Hay dos teclas por acci\u00f3n. <b>Restablecer<\/b> vuelve a las de f\u00e1brica. Se guarda en este navegador.<\/li>\n<\/ul>\n\n<h3 id=\"sim-hud\">Pantalla y c\u00e1maras<\/h3>\n<ul>\n  <li>Veloc\u00edmetro, marcha y barra de RPM; tiempo del tramo y parciales; superficie, pendiente y avance.<\/li>\n  <li><b>Pacenotes<\/b>: notas del copiloto, se activan con la casilla del panel.<\/li>\n  <li>Minimapa del circuito y perfil de altura (en la pausa).<\/li>\n  <li><kbd>C<\/kbd> cambia la c\u00e1mara (interior, cap\u00f3, persecuci\u00f3n, etc.).<\/li>\n  <li><kbd>T<\/kbd> muestra la telemetr\u00eda.<\/li>\n<\/ul>\n\n<h3 id=\"sim-fisica\">Panel de f\u00edsica (tecla F)<\/h3>\n<p>Muestra y permite cambiar los par\u00e1metros f\u00edsicos del auto: masa, suspensi\u00f3n, neum\u00e1ticos, barras estabilizadoras, autoblocantes, l\u00edmite de direcci\u00f3n y m\u00e1s. Los cambios se aplican al instante y se guardan en este navegador. Masa, suspensi\u00f3n y neum\u00e1ticos reasientan el auto. <b>Valores de f\u00e1brica<\/b> restaura todo y <b>Reiniciar auto<\/b> vuelve a ponerlo en la largada.<\/p>\n\n<h3 id=\"sim-replay\">Pausa, repetici\u00f3n y video<\/h3>\n<ul>\n  <li><b>Pausa<\/b> (<kbd>Esc<\/kbd>): calidad gr\u00e1fica, silenciar, <b>\ud83d\udce6 Exportar<\/b>, <b>\u2328 Teclas<\/b>, <b>\ud83c\udfac Ver repetici\u00f3n<\/b>, <b>Reiniciar tramo<\/b>, <b>Volver al editor<\/b> y <b>Reanudar<\/b>.<\/li>\n  <li><b>Repetici\u00f3n<\/b>: velocidad de 0,25\u00d7 a 4\u00d7, y c\u00e1mara desde cualquier momento (Interior, Cap\u00f3, Persecuci\u00f3n, P\u00e1jaro, TV). <b>C\u00e1maras autom\u00e1ticas<\/b> arma cortes solos; <b>Borrar cortes<\/b> los quita.<\/li>\n  <li><b>\ud83c\udfac Generar video<\/b>: graba la repetici\u00f3n en tiempo real. Dej\u00e1 la pesta\u00f1a visible mientras se genera.<\/li>\n<\/ul>\n\n<h3 id=\"sim-vr\">Realidad virtual (Meta Quest)<\/h3>\n<p>Aparece un bot\u00f3n <b>VR<\/b> cuando el navegador del visor lo permite (WebXR). Probado solo en c\u00f3digo: no se verific\u00f3 con un visor real.<\/p>\n<ul>\n  <li>Hace falta abrirlo por <code>https<\/code> o por <code>localhost<\/code>. Una opci\u00f3n: en la PC, <code>adb reverse tcp:8000 tcp:8000<\/code>, servir la carpeta en el puerto 8000 y abrir <code>localhost:8000<\/code> en el visor.<\/li>\n  <li>Controles: gatillo derecho = acelerar, izquierdo = freno, ambos agarres = volante virtual, palanca izquierda = direcci\u00f3n, <kbd>A<\/kbd>/<kbd>X<\/kbd> = freno de mano, <kbd>B<\/kbd> = recentrar, <kbd>Y<\/kbd> = volver a la largada. El cambio manual todav\u00eda no est\u00e1 asignado en VR.<\/li>\n<\/ul>\n\n<h2 id=\"rbr\">Exportar a Richard Burns Rally<\/h2>\n<div class=\"flow\"><span>Simulador / Exportador<\/span><i>\u2192<\/i><span>.zip<\/span><i>\u2192<\/i><span>Blender (script + addon RBR)<\/span><i>\u2192<\/i><span>archivos de RBR<\/span><i>\u2192<\/i><span>carpeta del juego<\/span><\/div>\n\n<h3 id=\"rbr-1\">1 \u00b7 Generar y exportar<\/h3>\n<ul>\n  <li>En el editor: <b>Generar circuito y exportar<\/b>. Se descarga <code>circuito_AAAA-MM-DD_blender_rbr.zip<\/code>.<\/li>\n  <li>Con el simulador ya cargado: <b>\ud83d\udce6 Exportar<\/b> (bot\u00f3n en pantalla o en la pausa) y eleg\u00ed: resoluci\u00f3n de malla (autom\u00e1tica \u2248 300 mil v\u00e9rtices, o de 1 a 8 m), textura (hasta 4096, 2048 o 1024 px), \u00e1rboles de referencia y si incluir el camino de alta resoluci\u00f3n y las casas.<\/li>\n  <li>El archivo <code>exportador-circuito-rbr.html<\/code> hace solo esto: su bot\u00f3n es <b>Generar y exportar<\/b>.<\/li>\n<\/ul>\n\n<h3 id=\"rbr-2\">2 \u00b7 Contenido del zip<\/h3>\n<p>Dentro queda una carpeta <code>tramo/<\/code>:<\/p>\n<table>\n<tr><th>Archivo<\/th><th>Descripci\u00f3n<\/th><\/tr>\n<tr><td><code>stage.json<\/code><\/td><td>L\u00edmites, driveline, posici\u00f3n del auto, eventos y avisos.<\/td><\/tr>\n<tr><td><code>terreno_alturas.f32<\/code><\/td><td>Alturas del terreno (float32), con el camino ya tallado (bombeo, banquinas, cunetas y taludes).<\/td><\/tr>\n<tr><td><code>textura_suelo.png<\/code><\/td><td>Foto satelital mejorada, tama\u00f1o potencia de 2, cubre exactamente el \u00e1rea.<\/td><\/tr>\n<tr><td><code>superficies_color.png<\/code><\/td><td>Mapa de superficies por color (grava, tierra, pasto, bosque, asfalto, barro, agua, arena, roca). Gu\u00eda para asignar superficies.<\/td><\/tr>\n<tr><td><code>camino.json<\/code><\/td><td>Cinta del camino en alta resoluci\u00f3n.<\/td><\/tr>\n<tr><td><code>piedras.csv<\/code><\/td><td>Las piedras m\u00e1s grandes (hasta 800). El script las modela como geometr\u00eda real con el material del suelo, as\u00ed que se exportan a RBR con colisi\u00f3n.<\/td><\/tr>\n<tr><td><code>casas.json<\/code>, <code>arboles.csv<\/code><\/td><td>Casas y \u00e1rboles, solo como referencia de ubicaci\u00f3n.<\/td><\/tr>\n<tr><td><code>importar_en_blender.py<\/code><\/td><td>Script que arma todo en Blender.<\/td><\/tr>\n<tr><td><code>LEEME.md<\/code><\/td><td>Resumen de los pasos.<\/td><\/tr>\n<\/table>\n<p>Coordenadas: <b>X este, Y norte, Z arriba<\/b>, en metros. El origen es el centro del \u00e1rea.<\/p>\n\n<h3 id=\"rbr-3\">3 \u00b7 Preparar Blender (una sola vez)<\/h3>\n<ol>\n  <li>Instal\u00e1 Blender. El script se prob\u00f3 en <b>Blender 5.2<\/b>. El addon de RBR indica Blender 3.1/3.2; en 5.2 tambi\u00e9n se instal\u00f3 y export\u00f3 en las pruebas. Si algo del addon falla en tu versi\u00f3n, us\u00e1 la 3.2.<\/li>\n  <li>Instal\u00e1 el addon <b>RBR Track Exporter<\/b> (richardburnsrally.github.io/blender-track-exporter). Blender tiene que estar en ingl\u00e9s.<\/li>\n  <li>En <b>Edit \u2192 Preferences \u2192 Add-ons \u2192 RBR Track Exporter<\/b> agreg\u00e1 una <i>Export Directory<\/i>: la carpeta <code>Maps<\/code> de tu Richard Burns Rally (o el subdirectorio que use tu instalaci\u00f3n de RallySimFans).<\/li>\n<\/ol>\n\n<h3 id=\"rbr-4\">4 \u00b7 Importar el tramo en Blender<\/h3>\n<ol>\n  <li>Descomprim\u00ed el zip. Queda la carpeta <code>tramo<\/code> con <code>stage.json<\/code>.<\/li>\n  <li>En Blender: pesta\u00f1a <b>Scripting<\/b> \u2192 <b>Open<\/b> \u2192 <code>importar_en_blender.py<\/code> \u2192 <b>Run Script<\/b>.<\/li>\n  <li>Si dice que no encuentra <code>stage.json<\/code>, escrib\u00ed la ruta de la carpeta <code>tramo<\/code> en la l\u00ednea <code>CARPETA = \"\"<\/code> del script y corr\u00e9lo de nuevo.<\/li>\n<\/ol>\n<p>Se crea la colecci\u00f3n <code>Tramo_&lt;nombre&gt;<\/code>:<\/p>\n<table>\n<tr><th>Objeto<\/th><th>Qu\u00e9 es<\/th><\/tr>\n<tr><td><code>GeomBlock_*<\/code><\/td><td>El terreno en bloques de ~200 m, con material RBR (Geom Block cercano, con colisi\u00f3n) y la textura satelital.<\/td><\/tr>\n<tr><td><code>camino<\/code><\/td><td>Cinta del camino, 2 cm sobre el terreno.<\/td><\/tr>\n<tr><td><code>Driveline<\/code><\/td><td>Curva Bezier del eje, con 50 m antes de la largada y 150 m despu\u00e9s de la llegada.<\/td><\/tr>\n<tr><td><code>CarLocation<\/code><\/td><td>D\u00f3nde arranca el auto, 8 m antes de la l\u00ednea. Su eje Y mira hacia donde se avanza.<\/td><\/tr>\n<tr><td><code>Evento_*<\/code><\/td><td>Marcadores de inicio, dos parciales, llegada y fin del tramo.<\/td><\/tr>\n<tr><td><code>piedras<\/code><\/td><td>Geometr\u00eda real: se exporta con el terreno.<\/td><\/tr>\n<tr><td><code>casas<\/code>, <code>arboles_marcador<\/code><\/td><td>Referencias de ubicaci\u00f3n.<\/td><\/tr>\n<\/table>\n<p>Si el addon est\u00e1 instalado, el script adem\u00e1s asigna la <i>Driveline<\/i> y el <i>Car location<\/i> en <b>RBR Scene Settings<\/b> y crea el material RBR. Si no lo detecta, deja un material com\u00fan y lo avisa en la consola.<\/p>\n\n<h3 id=\"rbr-5\">5 \u00b7 Despu\u00e9s del script: lo que falta hacer<\/h3>\n<h4>En el panel RBR Scene Settings (barra lateral <kbd>N<\/kbd> \u2192 pesta\u00f1a RBR)<\/h4>\n<ul>\n  <li><b>Track ID<\/b>: un n\u00famero que no choque con otro tramo instalado. Es obligatorio.<\/li>\n  <li><b>Track name<\/b>, <b>Author<\/b> y <b>Country code<\/b>.<\/li>\n  <li><b>Surface<\/b>: TARMAC, GRAVEL o SNOW (superficie general del tramo).<\/li>\n  <li><b>Tint sets<\/b> (ma\u00f1ana, mediod\u00eda, tarde, nublado) y <b>surface types<\/b> (seco, h\u00famedo, mojado): activ\u00e1 los que quieras ofrecer.<\/li>\n  <li>Confirm\u00e1 que <b>Driveline<\/b> y <b>Car location<\/b> est\u00e9n asignados.<\/li>\n  <li><b>Export to<\/b>: eleg\u00ed la <i>Export Directory<\/i> del paso 3.<\/li>\n<\/ul>\n<h4>Tareas del tramo (el script no las hace)<\/h4>\n<ul>\n  <li><b>Superficies del terreno.<\/b> Hoy todo el terreno es una sola superficie. Para que el auto se comporte distinto en asfalto, grava, pasto o barro, us\u00e1 el <b>Material Map Editor<\/b> del addon (operador <i>Edit material maps<\/i>) y guiate con <code>superficies_color.png<\/code>, que est\u00e1 alineado con la textura.<\/li>\n  <li><b>Eventos y notas.<\/b> Revis\u00e1 los eventos de la driveline (inicio, dos parciales, llegada y fin del tramo) y agreg\u00e1 notas del copiloto con <i>Add pacenote<\/i>.<\/li>\n  <li><b>Clima y cielo.<\/b> Agreg\u00e1 un <i>World weather/sky<\/i> por cada tint set activo.<\/li>\n  <li><b>Brake wall<\/b> y <b>zona de registro<\/b>, si tu tramo los necesita.<\/li>\n  <li><b>Casas, \u00e1rboles y dem\u00e1s objetos.<\/b> Son solo marcadores: hay que reemplazarlos por objetos propios (modelados o del juego). Los <b>puentes<\/b> no se exportan.<\/li>\n  <li><b>Pendientes.<\/b> Revis\u00e1 el camino antes de exportar: un desnivel grande en pocos metros se siente muy fuerte en el juego.<\/li>\n<\/ul>\n\n<h3 id=\"rbr-6\">6 \u00b7 Exportar desde Blender<\/h3>\n<ol>\n  <li>Toc\u00e1 <b>Export Track<\/b> en el panel del addon. Revis\u00e1 la lista de errores y avisos que muestra al terminar. Los avisos <code>no-auto-spawn<\/code> y <code>no-auto-spawn-if-flipped<\/code> (uno por bloque) se pueden ignorar.<\/li>\n  <li>Se crea la carpeta <code>&lt;TrackID&gt;-&lt;Nombre&gt;<\/code> dentro de la <i>Export Directory<\/i>, con archivos como <code>track-&lt;ID&gt;_M.col<\/code>, <code>.lbs<\/code>, <code>.trk<\/code>, <code>.mat<\/code>, <code>.dls<\/code>, <code>.fnc<\/code>, <code>.ini<\/code>, <code>track-&lt;ID&gt;_M_textures.rbz<\/code> y <code>TextureFilenameMap&lt;ID&gt;.ini<\/code>, m\u00e1s <code>Tracks&lt;ID&gt;.ini<\/code> y <code>TrackSettings&lt;ID&gt;.ini<\/code>. La <code>_M<\/code> es el tint set de la ma\u00f1ana; hay un juego de archivos por cada tint set activo.<\/li>\n<\/ol>\n\n<h3 id=\"rbr-7\">7 \u00b7 En el juego<\/h3>\n<ol>\n  <li>Verific\u00e1 que los archivos est\u00e9n donde los lee tu instalaci\u00f3n (la carpeta <code>Maps<\/code> de RBR, o el subdirectorio de RallySimFans).<\/li>\n  <li>Inici\u00e1 Richard Burns Rally y busc\u00e1 el tramo por su nombre.<\/li>\n  <li>Probalo. Si el addon marca errores con c\u00f3digo (por ejemplo <code>E0101<\/code>), anotalos: indican qu\u00e9 corregir en Blender.<\/li>\n<\/ol>\n\n<h3 id=\"rbr-8\">Qu\u00e9 est\u00e1 verificado y qu\u00e9 no<\/h3>\n<div class=\"ok\"><b>Verificado:<\/b> generaci\u00f3n y exportaci\u00f3n en Chrome; importaci\u00f3n en Blender 5.2.2 con el addon RBR Track Exporter instalado, con dos tramos distintos; <i>Export Track<\/i> del addon con 0 errores y archivos de RBR generados.<\/div>\n<div class=\"warn\"><b>No verificado:<\/b> cargar y conducir el tramo dentro de Richard Burns Rally o RallySimFans; las superficies por zona (requieren el Material Map Editor); el ajuste fino de colisiones y f\u00edsica; el modo VR en un visor real. Tom\u00e1 el resultado como un punto de partida.<\/div>\n\n<h2 id=\"problemas\">Problemas frecuentes<\/h2>\n<table>\n<tr><th>S\u00edntoma<\/th><th>Qu\u00e9 hacer<\/th><\/tr>\n<tr><td>El bot\u00f3n Generar est\u00e1 gris<\/td><td>Hacen falta al menos 2 puntos en el mapa.<\/td><\/tr>\n<tr><td>\u00ab\u00c1rea mayor al m\u00e1ximo descargable\u00bb<\/td><td>El trazado m\u00e1s el margen es demasiado grande. Achic\u00e1 el margen o el tramo.<\/td><\/tr>\n<tr><td>El mapa real no carga<\/td><td>Revis\u00e1 la conexi\u00f3n o us\u00e1 <b>Demo sin conexi\u00f3n<\/b>.<\/td><\/tr>\n<tr><td>Va lento<\/td><td>Baj\u00e1 la calidad gr\u00e1fica (Baja) y la densidad de vegetaci\u00f3n.<\/td><\/tr>\n<tr><td>Se perdieron los tramos guardados<\/td><td>Se guardan en el navegador: no se ven si cambi\u00e1s de navegador o borr\u00e1s los datos del sitio. Export\u00e1 la pista (GPX/JSON) como respaldo.<\/td><\/tr>\n<tr><td><code>FileNotFoundError \u2026 stage.json<\/code><\/td><td>Pon\u00e9 la ruta de la carpeta <code>tramo<\/code> en <code>CARPETA<\/code> dentro del script de Blender.<\/td><\/tr>\n<tr><td>El script no configura el addon<\/td><td>Instal\u00e1 y activ\u00e1 <i>RBR Track Exporter<\/i> y corr\u00e9 el script de nuevo en una escena limpia.<\/td><\/tr>\n<tr><td><i>No export directory<\/i><\/td><td>Agreg\u00e1 una <i>Export Directory<\/i> en las preferencias del addon y elegila en <i>Export to<\/i>.<\/td><\/tr>\n<tr><td><i>No collision geometry<\/i><\/td><td>Alg\u00fan bloque no tiene el material RBR con colisi\u00f3n: volv\u00e9 a correr el script.<\/td><\/tr>\n<tr><td>Blender lento o muchos v\u00e9rtices<\/td><td>Export\u00e1 con malla de 4 a 8 m o con un \u00e1rea menor.<\/td><\/tr>\n<tr><td>Textura borrosa de cerca<\/td><td>Es la resoluci\u00f3n de la foto satelital (\u2248 0,3 a 0,6 m por p\u00edxel).<\/td><\/tr>\n<\/table>\n\n<\/main>\n<\/div>\n<script>\ndocument.addEventListener('click',function(e){var a=e.target.closest('a[href^=\"#\"]');if(!a)return;e.preventDefault();var t=document.getElementById(a.getAttribute('href').slice(1));if(t)t.scrollIntoView({behavior:'smooth',block:'start'});});\n<\/script>\n<\/body>\n<\/html>\n";
   var EXP_SURF = [
     ["GRAVEL", "grava", [176, 160, 128]],
     ["DIRT", "tierra", [140, 104, 70]],
@@ -90553,6 +91961,7 @@ float rvn(vec3 p){ vec3 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
     );
   } catch {
   }
+  /*ZUI*/settings.zonas = zonasLimpiar(settings.zonas) || zonasDefault();
   var saveSettings = () => {
     try {
       localStorage.setItem("rally.settings", JSON.stringify(settings));
@@ -90755,6 +92164,7 @@ float rvn(vec3 p){ vec3 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
     trackEditor = initTrackEditor({
       store: libStore,
       mapView,
+      zonas: { get: () => settings.zonas, set: (z) => { settings.zonas = z; saveSettings(); } } /*ZUI*/,
       host: qsel("#trackEditorHost"),
       getSettings: () => ({ roadWidth: settings.roadWidth, margin: settings.margin }),
       onSettingsChange: (p) => {
@@ -90796,7 +92206,7 @@ float rvn(vec3 p){ vec3 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
     let i2 = ov ? ov.points.map((p) => p.a ? { lon: p.lon, lat: p.lat, a: p.a } : { lon: p.lon, lat: p.lat }) : mapView.getPath();
     if (i2.length < 2) return;
     let nodeAttrs = i2.map((p) => p.a || null), hasAttrs = nodeAttrs.some((q) => q);
-    autoSaveTrack(i2, ov ? !!ov.closed : !!mapView.closed);
+    autoSaveTrack(i2, ov ? !!ov.closed : !!mapView.closed, ov ? ov.zonas || null : settings.zonas) /*ZUI*/;
     i2 = i2.map((p) => ({ lon: p.lon, lat: p.lat }));
     ov && ov.roadWidth && (settings.roadWidth = ov.roadWidth);
     showScreen("screenLoad"), qsel("#loadErr").style.display = "none", qsel("#btnLoadBack").style.display = "none", setLoadProgress(0, "Preparando…"), genAbort = new AbortController();
@@ -90844,6 +92254,7 @@ float rvn(vec3 p){ vec3 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
           verticalExaggeration: settings.verticalExaggeration,
           maxRoadGrade: settings.maxRoadGrade,
           vegetationDensity: settings.vegetationDensity,
+          zonas: zonasClone(ov ? ov.zonas || null : settings.zonas) /*ZUI*/,
           pipeline: "v2",
           roadSurface: settings.roadSurface | 0,
           mountainRelief: settings.mountainRelief,
@@ -91792,17 +93203,19 @@ float rvn(vec3 p){ vec3 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
     };
   }
   var libStore = new TrackStore();
-  function autoSaveTrack(pts, closed) {
+  function autoSaveTrack(pts, closed, zsAuto = settings.zonas /*ZUI*/) {
     try {
-      const sig = JSON.stringify([closed, pts.map((p) => [+p.lon.toFixed(7), +p.lat.toFixed(7), p.a || 0])]);
-      const dup = libStore.list().some((x2) => JSON.stringify([!!x2.closed, x2.points.map((p) => [+p.lon.toFixed(7), +p.lat.toFixed(7), p.a || 0])]) === sig);
+      const zsig = (z) => z && (z.lista && z.lista.length || z.modoConstrucciones === "ninguna" || z.modoVegetacion === "manual") ? JSON.stringify(z) : 0;
+      const sig = JSON.stringify([closed, pts.map((p) => [+p.lon.toFixed(7), +p.lat.toFixed(7), p.a || 0]), zsig(zsAuto)]);
+      const dup = libStore.list().some((x2) => JSON.stringify([!!x2.closed, x2.points.map((p) => [+p.lon.toFixed(7), +p.lat.toFixed(7), p.a || 0]), zsig(x2.zonas)]) === sig) /*ZUI*/;
       if (dup) return;
       const d = /* @__PURE__ */ new Date(), pad = (n) => String(n).padStart(2, "0");
       libStore.save({
         name: `Circuito ${pad(d.getDate())}/${pad(d.getMonth() + 1)} ${pad(d.getHours())}:${pad(d.getMinutes())}`,
         closed: !!closed,
         points: pts.map((p) => p.a ? { lat: p.lat, lon: p.lon, a: p.a } : { lat: p.lat, lon: p.lon }),
-        roadWidth: settings.roadWidth
+        roadWidth: settings.roadWidth,
+        zonas: zonasClone(zsAuto) /*ZUI*/
       });
     } catch {
     }
