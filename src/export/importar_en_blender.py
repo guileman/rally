@@ -265,6 +265,57 @@ def construir_arboles(d, J, col):
     return ob
 
 
+def configurar_rbr(J, bloques, camino, img):
+    """Si está instalado el addon RBR Track Exporter: arma el material RBR (Geom Block cercano con colisión,
+    textura RBR con la foto satelital), asigna Driveline y CarLocation y el nombre del tramo."""
+    import sys
+    import importlib
+    base = next((k for k in sys.modules if k.split(".")[-1] == "rbr_track_exporter"), None)
+    if base is None or not hasattr(bpy.types.Scene, "rbr_scene_settings"):
+        print("Addon RBR Track Exporter no encontrado: se omite la configuración RBR (queda el material común).")
+        return False
+    try:
+        tmod = importlib.import_module(base + ".shaders.texture")
+        tree = tmod.setup_texture_node_tree(bpy.context, "suelo_satelital", False)
+        for n in tree.nodes:
+            if n.bl_idname == "ShaderNodeTexImage":
+                n.image = img
+        m = bpy.data.materials.new("rbr_suelo")
+        m.use_nodes = True
+        nt = m.node_tree
+        for n in list(nt.nodes):
+            nt.nodes.remove(n)
+        sh = nt.nodes.new("ShaderNodeRBR")
+        sh.mesh_type = "GEOM_BLOCK"
+        sh.geom_block_type = "NEAR"
+        sh.is_geom_block_collision = True
+        tx = nt.nodes.new("ShaderNodeRBRTexture")
+        tx.node_tree = tree
+        tx.location = (-450, 0)
+        uv = nt.nodes.new("ShaderNodeUVMap")
+        uv.location = (-700, 0)
+        uv.uv_map = "UVMap"
+        nt.links.new(uv.outputs["UV"], tx.inputs["UV"])
+        nt.links.new(tx.outputs["RBR Texture Color"], sh.inputs["Texture 1"])
+        nt.links.new(tx.outputs["RBR Texture Alpha"], sh.inputs["Texture 1 Alpha"])
+        out = nt.nodes.new("ShaderNodeOutputMaterial")
+        out.location = (350, 0)
+        nt.links.new(sh.outputs["Surface"], out.inputs["Surface"])
+        for o in list(bloques) + ([camino] if camino else []):
+            o.data.materials.clear()
+            o.data.materials.append(m)
+        st = bpy.context.scene.rbr_scene_settings
+        st.driveline = bpy.data.objects["Driveline"]
+        st.car_location = bpy.data.objects["CarLocation"]
+        st.track_name = J["name"][:40]
+        st.surface = "GRAVEL"
+        print("Addon RBR configurado: material RBR, Driveline y CarLocation asignados. Falta elegir Track ID y carpeta de exportación.")
+        return True
+    except Exception as e:
+        print("No se pudo configurar el addon RBR automáticamente:", repr(e))
+        return False
+
+
 def main():
     d = carpeta()
     J = cargar_json(d, "stage.json")
@@ -274,11 +325,12 @@ def main():
     bpy.context.scene.collection.children.link(col)
     mat = material_suelo(d, J)
     bloques = construir_terreno(d, J, col, mat)
-    construir_camino(d, J, col, mat)
+    camino = construir_camino(d, J, col, mat)
     construir_driveline(J, col)
     construir_marcadores(J, col)
     construir_casas(d, J, col)
     construir_arboles(d, J, col)
+    configurar_rbr(J, bloques, camino, mat.node_tree.nodes["Image Texture"].image if mat.node_tree.nodes.get("Image Texture") else None)
     sol = bpy.data.objects.new("Sol", bpy.data.lights.new("Sol", "SUN"))
     sol.rotation_euler = (math.radians(50), 0.0, math.radians(120))
     col.objects.link(sol)
