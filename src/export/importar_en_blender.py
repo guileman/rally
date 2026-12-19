@@ -27,19 +27,32 @@ CARPETA = ""
 
 
 def carpeta():
+    """Busca la carpeta que contiene stage.json (junto al script, junto al .blend o en CARPETA)."""
+    cands = []
     if CARPETA:
-        return CARPETA
+        cands.append(CARPETA)
     try:
-        return os.path.dirname(os.path.abspath(__file__))
+        for t in bpy.data.texts:
+            if t.filepath:
+                cands.append(os.path.dirname(bpy.path.abspath(t.filepath)))
+    except Exception:
+        pass
+    try:
+        cands.append(os.path.dirname(os.path.abspath(__file__)))
     except NameError:
         pass
     try:
-        t = bpy.context.space_data.text
-        if t and t.filepath:
-            return os.path.dirname(bpy.path.abspath(t.filepath))
+        if bpy.data.filepath:
+            cands.append(os.path.dirname(bpy.data.filepath))
     except Exception:
         pass
-    raise RuntimeError("Editá CARPETA al comienzo del script con la ruta de la carpeta descomprimida.")
+    cands.append(os.getcwd())
+    for c in cands:
+        if c and os.path.isfile(os.path.join(c, "stage.json")):
+            return c
+    raise RuntimeError(
+        "No encuentro stage.json. Editá CARPETA al comienzo del script con la ruta de la carpeta "
+        "descomprimida (por ejemplo CARPETA = r\"E:\\PROYECTOS\\RBR\\tramo1\\tramo\"). Busqué en: " + " | ".join(cands))
 
 
 def cargar_json(d, nombre):

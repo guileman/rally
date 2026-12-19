@@ -22,7 +22,7 @@ Coordenadas: **X este, Y norte, Z arriba, metros.** El origen es el centro del �
 1. Descomprimí el `.zip` en una carpeta.
 2. Abrí **Blender 3.1 o 3.2** (en inglés) con el addon RBR Track Exporter instalado.
 3. Pestaña **Scripting** → abrí `importar_en_blender.py` → **Run Script**.
-   Si dice que no encuentra la carpeta, editá `CARPETA` al principio del script.
+   Si dice que no encuentra `stage.json`, editá `CARPETA` al principio del script con la ruta de la carpeta descomprimida.
 4. Se crea la colección `Tramo_<nombre>` con:
    - `GeomBlock_*`: el terreno partido en bloques de ~200 m.
    - `camino`: la cinta del camino.
