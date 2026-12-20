@@ -363,6 +363,7 @@ table{border-collapse:collapse;width:100%} td,th{padding:3px 6px;text-align:left
     <label>Textura <select id="expTex"><option value="4096" selected>hasta 4096 px</option><option value="2048">hasta 2048 px</option><option value="1024">hasta 1024 px</option></select></label>
     <label>Árboles de referencia <select id="expTrees"><option value="0">ninguno</option><option value="500">500</option><option value="1500" selected>1500</option><option value="4000">4000</option></select></label>
     <label>Piedras (geometría) <select id="expRocks"><option value="0">ninguna</option><option value="300">300</option><option value="800" selected>800</option><option value="2000">2000</option></select></label>
+    <label>Peso del camino en el terreno <select id="expRoadW"><option value="0">ninguno (terreno natural)</option><option value="6">medio (6 m de transición)</option><option value="12" selected>alto (12 m)</option><option value="24">muy alto (24 m, terraplén suave)</option></select></label>
     <label class="chk"><input type="checkbox" id="expRoad" checked> Camino de alta resolución (cinta)</label>
     <label class="chk"><input type="checkbox" id="expHouses" checked> Casas (cajas de referencia)</label>
     <div id="expInfo"></div>
@@ -91591,16 +91592,19 @@ float rvn(vec3 p){ vec3 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
     progress(0.02, "Muestreando el terreno…");
     const H = new Float32Array(nx * nz);
     // índice espacial de la traza para hundir un poco el terreno bajo el camino de alta resolución
-    const cell = Math.max(8, E * 2), bucket = /* @__PURE__ */ new Map();
+    // El terreno se adapta a la forma del camino: dentro del ancho (+banquina) queda a la altura del camino y
+    // se funde con el terreno natural en "roadBlend" metros (suavizado cosenoidal). 0 = sin adaptación.
+    const blend = o.roadMesh === false ? 0 : (o.roadBlend != null ? Math.max(0, +o.roadBlend) : 12);
+    const R = E + blend, cell = Math.max(8, R), bucket = /* @__PURE__ */ new Map();
     const bk = (i, j) => i * 73856093 ^ j * 19349663;
-    const stride = Math.max(1, Math.round(2 / road.ds));
+    const stride = Math.max(1, Math.round(1 / road.ds));
     for (let k = 0; k < road.n; k += stride) {
       const key = bk(Math.floor(road.x[k] / cell), Math.floor(road.z[k] / cell));
       let a = bucket.get(key);
       a || bucket.set(key, a = []);
       a.push(k);
     }
-    const sink = o.roadMesh === false ? 0 : 0.15, near2 = (E + Math.max(dx, dz) * 0.5) ** 2;
+    const sink = o.roadMesh === false ? 0 : 0.15, R2 = (R + Math.max(dx, dz) * 0.5) ** 2;
     let sunk = 0;
     for (let j = 0; j < nz; j++) {
       const z = b.zMin + j * dz;
@@ -91609,19 +91613,19 @@ float rvn(vec3 p){ vec3 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
         let h = hf(x, z);
         if (sink) {
           const ci = Math.floor(x / cell), cj = Math.floor(z / cell);
-          let hit = false;
-          for (let a = -1; a <= 1 && !hit; a++) for (let c = -1; c <= 1 && !hit; c++) {
+          let best = -1, bd = R2;
+          for (let a = -1; a <= 1; a++) for (let c = -1; c <= 1; c++) {
             const arr = bucket.get(bk(ci + a, cj + c));
             if (arr) for (const k of arr) {
-              const ex = road.x[k] - x, ez = road.z[k] - z;
-              if (ex * ex + ez * ez < near2) {
-                hit = true;
-                break;
-              }
+              const ex = road.x[k] - x, ez = road.z[k] - z, d2 = ex * ex + ez * ez;
+              if (d2 < bd) { bd = d2; best = k; }
             }
           }
-          if (hit) {
-            h -= sink;
+          if (best >= 0) {
+            const d = Math.sqrt(bd), ry = road.y[best] - sink;
+            let w = 1;
+            if (d > E) w = blend > 0 ? 0.5 + 0.5 * Math.cos(Math.PI * Math.min(1, (d - E) / blend)) : 0;
+            h = blend > 0 ? h + (ry - h) * w : (d <= E ? h - sink : h);
             sunk++;
           }
         }
@@ -91673,7 +91677,7 @@ float rvn(vec3 p){ vec3 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
         const s = Math.min(L, k * L / (ns - 1)), p = at(s), t = tang(s), nxv = -t[1], nzv = t[0];
         for (let m = 0; m < M; m++) {
           const off = -E + 2 * E * m / (M - 1), x = p.x + nxv * off, z = p.z + nzv * off;
-          v.push(expR3(x), expR3(-z), expR3(hf(x, z) + 0.02));
+          v.push(expR3(x), expR3(-z), expR3((blend > 0 ? p.y : hf(x, z)) + 0.02));
         }
         if (k > 0) for (let m = 0; m < M - 1; m++) {
           const a = (k - 1) * M + m, c = k * M + m;
@@ -91906,6 +91910,7 @@ float rvn(vec3 p){ vec3 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
           maxTrees: +$("#expTrees").value,
           maxRocks: +$("#expRocks").value,
           roadMesh: $("#expRoad").checked,
+          roadBlend: +$("#expRoadW").value,
           buildings: $("#expHouses").checked
         }, (f, m) => {
           info.textContent = Math.round(f * 100) + " % · " + m;
