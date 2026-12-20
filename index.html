@@ -91595,7 +91595,7 @@ float rvn(vec3 p){ vec3 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
     // El terreno se adapta a la forma del camino: dentro del ancho (+banquina) queda a la altura del camino y
     // se funde con el terreno natural en "roadBlend" metros (suavizado cosenoidal). 0 = sin adaptación.
     const blend = o.roadMesh === false ? 0 : (o.roadBlend != null ? Math.max(0, +o.roadBlend) : 12);
-    const R = E + blend, cell = Math.max(8, R), bucket = /* @__PURE__ */ new Map();
+    const flat = blend > 0 ? Math.max(dx, dz) * 1.5 : 0, R = E + flat + blend, cell = Math.max(8, R), bucket = /* @__PURE__ */ new Map();
     const bk = (i, j) => i * 73856093 ^ j * 19349663;
     const stride = Math.max(1, Math.round(1 / road.ds));
     for (let k = 0; k < road.n; k += stride) {
@@ -91604,7 +91604,7 @@ float rvn(vec3 p){ vec3 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
       a || bucket.set(key, a = []);
       a.push(k);
     }
-    const sink = o.roadMesh === false ? 0 : 0.15, R2 = (R + Math.max(dx, dz) * 0.5) ** 2;
+    const sink = o.roadMesh === false ? 0 : 0.2, R2 = (R + Math.max(dx, dz) * 0.5) ** 2;
     let sunk = 0;
     for (let j = 0; j < nz; j++) {
       const z = b.zMin + j * dz;
@@ -91624,7 +91624,7 @@ float rvn(vec3 p){ vec3 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
           if (best >= 0) {
             const d = Math.sqrt(bd), ry = road.y[best] - sink;
             let w = 1;
-            if (d > E) w = blend > 0 ? 0.5 + 0.5 * Math.cos(Math.PI * Math.min(1, (d - E) / blend)) : 0;
+            if (d > E + flat) w = blend > 0 ? 0.5 + 0.5 * Math.cos(Math.PI * Math.min(1, (d - E - flat) / blend)) : 0;
             h = blend > 0 ? h + (ry - h) * w : (d <= E ? h - sink : h);
             sunk++;
           }
@@ -91829,7 +91829,7 @@ float rvn(vec3 p){ vec3 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
       e && e.dispose && e.dispose();
     } catch {
     }
-    const res = await exportWorldRBR(o, { name: "circuito_" + (/* @__PURE__ */ new Date()).toISOString().slice(0, 10), step: 0, texSize: 4096, maxTrees: 1500, maxRocks: 800, roadMesh: true, buildings: true }, (f, m) => setLoadProgress(0.9 + 0.1 * f, "Exportando: " + m));
+    const res = await exportWorldRBR(o, { name: "circuito_" + (/* @__PURE__ */ new Date()).toISOString().slice(0, 10), step: +window.__expStep || 0, texSize: 4096, maxTrees: 1500, maxRocks: 800, roadMesh: true, buildings: true }, (f, m) => setLoadProgress(0.9 + 0.1 * f, "Exportando: " + m));
     const a = document.createElement("a");
     a.href = URL.createObjectURL(res.blob);
     a.download = res.filename;
