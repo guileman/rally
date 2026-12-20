@@ -376,12 +376,21 @@ def main():
     sol = bpy.data.objects.new("Sol", bpy.data.lights.new("Sol", "SUN"))
     sol.rotation_euler = (math.radians(50), 0.0, math.radians(120))
     col.objects.link(sol)
+    # Visor: planos de recorte amplios (si no, al alejarse el terreno de 2 km se corta) y encuadre de todo el tramo.
     for win in bpy.context.window_manager.windows:
         for area in win.screen.areas:
-            if area.type == "VIEW_3D":
-                for sp in area.spaces:
-                    if sp.type == "VIEW_3D":
-                        sp.clip_end = max(sp.clip_end, 6000.0)
+            if area.type != "VIEW_3D":
+                continue
+            for sp in area.spaces:
+                if sp.type == "VIEW_3D":
+                    sp.clip_start = 1.0
+                    sp.clip_end = 50000.0
+            try:
+                reg = [r for r in area.regions if r.type == "WINDOW"][0]
+                with bpy.context.temp_override(window=win, area=area, region=reg):
+                    bpy.ops.view3d.view_all(center=False)
+            except Exception:
+                pass
     print("== Tramo importado: %d bloques de terreno; largo %.0f m; driveline %d puntos ==" % (
         len(bloques), J["road"]["length"], len(J["driveline"]["points"])))
     for adv in J.get("warnings", []):
