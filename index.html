@@ -71254,7 +71254,7 @@ float pFade = 1.0 - smoothstep(5.0, 16.0, length(vViewPosition));`).replace("#in
     return async (e) => {
       if (i2 && i2.aborted) throw makeAbortError();
       let n = nowMsAoi();
-      if ((e || n - t > 40) && (await new Promise((s) => setTimeout(s)), t = nowMsAoi(), i2 && i2.aborted))
+      if ((e || n - t > 40) && (await __yb(), t = nowMsAoi(), i2 && i2.aborted))
         throw makeAbortError();
     };
   }
@@ -78769,10 +78769,10 @@ float pFade = 1.0 - smoothstep(5.0, 16.0, length(vViewPosition));`).replace("#in
     async tick(t, e) {
       t !== void 0 && (this.frac = t), e && (this.msg = e);
       let n = nowMs();
-      n - this.t < this.budget || (this._gap(n), this.onProgress && this.onProgress(Math.min(1, Math.max(0, this.frac)), this.msg), await new Promise((s) => setTimeout(s, 0)), this.t = nowMs());
+      n - this.t < this.budget || (this._gap(n), this.onProgress && this.onProgress(Math.min(1, Math.max(0, this.frac)), this.msg), await __yb(), this.t = nowMs());
     }
     async force(t, e) {
-      t !== void 0 && (this.frac = t), this._gap(nowMs()), e && (this.msg = e), this.onProgress && this.onProgress(Math.min(1, Math.max(0, this.frac)), this.msg), await new Promise((n) => setTimeout(n, 0)), this.t = nowMs();
+      t !== void 0 && (this.frac = t), this._gap(nowMs()), e && (this.msg = e), this.onProgress && this.onProgress(Math.min(1, Math.max(0, this.frac)), this.msg), await __yb(), this.t = nowMs();
     }
   };
   function nowMs() {
@@ -83512,7 +83512,7 @@ float pFade = 1.0 - smoothstep(5.0, 16.0, length(vViewPosition));`).replace("#in
   }
   async function makeTestWorld(i2) {
     let e = new LocalFrame(-32.9, -60.9), n = (f, d) => i2 && i2(f, d);
-    n(0.02, "Generando textura de suelo…"), await new Promise((f) => setTimeout(f));
+    n(0.02, "Generando textura de suelo…"), await __yb();
     let s = makeTestGroundTexture(2048, 400), r = 2, o = Math.ceil(400 * 2 / r) + 1, a = {
       nx: o,
       nz: o,
@@ -91943,7 +91943,7 @@ float rvn(vec3 p){ vec3 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
   var qsel = (i2, t = document) => t.querySelector(i2);
   var clampMain = (i2, t, e) => Math.min(e, Math.max(t, i2));
   var RAD2DEG2 = 180 / Math.PI;
-  var nextTick = () => new Promise((i2) => setTimeout(i2, 0));
+  var nextTick = () => __yb();
   function showScreen(i2) {
     i2 === "screenLoad" && setTimeout(() => paintLoadBackdrop(), 0);
     document.querySelectorAll(".screen").forEach((t) => t.classList.toggle("on", t.id === i2));
