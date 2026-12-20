@@ -357,6 +357,100 @@ def configurar_rbr(J, bloques, camino, img, extras=()):
         return False
 
 
+def configurar_superficies(d, J, camino):
+    """Superficies físicas de RBR por zona. Lee superficies_color.png (clase de suelo de cada punto del mapa) y arma
+    en la textura del terreno una grilla de regiones (9x9 regiones de 16x16 celdas, ~14 m por celda) con el material
+    físico de RBR que corresponde (grava, tierra, pasto, bosque, asfalto, barro, agua, arena, roca) y para cada
+    humedad (seco / húmedo / mojado). El camino usa una textura propia, marcada como camino y toda de grava."""
+    import sys
+    import importlib
+    base = next((k for k in sys.modules if k.split(".")[-1] == "rbr_track_exporter"), None)
+    sm = J.get("surfaceMap") or {}
+    ruta = os.path.join(d, sm.get("file", "superficies_color.png"))
+    if base is None or not os.path.exists(ruta):
+        return False
+    try:
+        import numpy as np
+        MID = importlib.import_module(base + ".types").MaterialId
+        tmod = importlib.import_module(base + ".shaders.texture")
+        ffi = importlib.import_module(base + ".ffi")
+        bloques = [o for o in bpy.data.objects if o.name.startswith("GeomBlock")]
+        if not bloques or not bloques[0].data.materials:
+            return False
+        mat = bloques[0].data.materials[0]
+        nodo = next((n for n in mat.node_tree.nodes if n.name == "RBR Texture"), None)
+        if nodo is None:
+            return False
+        tree = nodo.node_tree
+        img = next((n.image for n in tree.nodes if n.bl_idname == "ShaderNodeTexImage" and n.image), None)
+        # clases de suelo por pixel (la fila 0 de la imagen de Blender es el SUR, igual que v de la UV)
+        sim = bpy.data.images.load(ruta, check_existing=False)
+        w, h = sim.size
+        a = np.empty(w * h * 4, np.float32)
+        sim.pixels.foreach_get(a)
+        a = a.reshape(h, w, 4)[:, :, :3] * 255.0
+        bpy.data.images.remove(sim)
+        pal = np.array([c["rgb"] for c in sm["legend"]], np.float32)
+        ids = [c["id"] for c in sm["legend"]]
+        cls = np.array(ids)[np.argmin(((a[:, :, None, :] - pal[None, None]) ** 2).sum(-1), axis=2)]
+
+        def mid(*nombres):
+            return [getattr(MID, n).value for n in nombres]
+        tab = {0: mid("GRAVEL_MEDIUM_SHALLOW_DRY", "GRAVEL_MEDIUM_SHALLOW_DAMP", "GRAVEL_MEDIUM_SHALLOW_WET"),
+               1: mid("DIRT_MEDIUM_DRY", "DIRT_MEDIUM_DAMP", "DIRT_MEDIUM_WET"),
+               2: mid("GRASS_MEDIUM_DRY", "GRASS_MEDIUM_DAMP", "GRASS_MEDIUM_WET"),
+               3: mid("GRASS_SOFT_DRY", "GRASS_SOFT_DAMP", "GRASS_SOFT_WET"),
+               4: mid("TARMAC_MEDIUM_CLEAN_DRY", "TARMAC_MEDIUM_CLEAN_DAMP", "TARMAC_MEDIUM_CLEAN_WET"),
+               5: mid("DIRT_SOFT_DRY", "DIRT_SOFT_DAMP", "DIRT_SOFT_WET"),
+               6: [MID.WATER_SURFACE.value] * 3,
+               7: mid("DIRT_SOFT_DRY", "DIRT_SOFT_DAMP", "DIRT_SOFT_WET"),
+               8: mid("ROUGH_VERYROUGH_DRY", "ROUGH_VERYROUGH_DAMP", "ROUGH_VERYROUGH_WET")}
+        NT = 9
+        NC = NT * 16
+        idx = np.arange(NC * 16) * w // (NC * 16)
+        c2 = cls[np.ix_(idx, idx)].reshape(NC, 16, NC, 16).transpose(0, 2, 1, 3).reshape(NC, NC, 256)
+        cnt = np.stack([(c2 == k).sum(-1) for k in range(9)], -1).astype(np.float32)
+        for k in (0, 4):   # el camino (6-8 m) es más fino que una celda: grava/asfalto cuentan solo si dominan la celda
+            cnt[..., k] = np.where(cnt[..., k] >= 128, cnt[..., k], 0)
+        dom = np.where(cnt.sum(-1) > 0, cnt.argmax(-1), 1)
+        internal = tree.nodes["internal"]
+        internal.material_maps.clear()
+        for ti in range(NT):
+            for tj in range(NT):
+                mm = internal.material_maps.add()
+                mm._init()
+                mm.position_1 = (tj / NT, ti / NT)
+                mm.position_2 = ((tj + 1) / NT, (ti + 1) / NT)
+                sub = dom[ti * 16:(ti + 1) * 16, tj * 16:(tj + 1) * 16]
+                for pidx in range(9):
+                    g = mm.maps[pidx]
+                    wet = pidx // 3
+                    for i in range(16):
+                        cols = g.rows[i].cols
+                        for j in range(16):
+                            cols[j].material_id = tab[int(sub[i, j])][wet]
+        # textura propia para el camino (superficie de camino, grava)
+        if camino is not None and img is not None:
+            rt = tmod.setup_texture_node_tree(bpy.context, "suelo_camino", True)
+            for n in rt.nodes:
+                if n.bl_idname == "ShaderNodeTexImage":
+                    n.image = img
+            g = mid("GRAVEL_MEDIUM_SHALLOW_DRY", "GRAVEL_MEDIUM_SHALLOW_DAMP", "GRAVEL_MEDIUM_SHALLOW_WET")
+            ffi.set_material_maps(rt, {p: [[g[p // 3]] * 16 for _ in range(16)] for p in range(9)})
+            m2 = mat.copy()
+            m2.name = "rbr_camino"
+            for n in m2.node_tree.nodes:
+                if n.name == "RBR Texture":
+                    n.node_tree = rt
+            camino.data.materials.clear()
+            camino.data.materials.append(m2)
+        print("Superficies RBR por zona: grilla de %dx%d celdas (~%.0f m); camino aparte (grava)." % (NC, NC, (J["bounds"]["xMax"] - J["bounds"]["xMin"]) / NC))
+        return True
+    except Exception as e:
+        print("No se pudieron asignar las superficies por zona:", repr(e))
+        return False
+
+
 def main():
     d = carpeta()
     J = cargar_json(d, "stage.json")
@@ -373,6 +467,7 @@ def main():
     construir_arboles(d, J, col)
     piedras = construir_piedras(d, J, col, mat)
     configurar_rbr(J, bloques, camino, mat.node_tree.nodes["Image Texture"].image if mat.node_tree.nodes.get("Image Texture") else None, (piedras,))
+    configurar_superficies(d, J, camino)
     sol = bpy.data.objects.new("Sol", bpy.data.lights.new("Sol", "SUN"))
     sol.rotation_euler = (math.radians(50), 0.0, math.radians(120))
     col.objects.link(sol)
