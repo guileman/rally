@@ -317,16 +317,22 @@ li{margin:3px 0}
   <li><b>Track ID</b>: un número que no choque con otro tramo instalado. Es obligatorio.</li>
   <li><b>Track name</b>, <b>Author</b> y <b>Country code</b>.</li>
   <li><b>Surface</b>: TARMAC, GRAVEL o SNOW (superficie general del tramo).</li>
-  <li><b>Tint sets</b> (mañana, mediodía, tarde, nublado) y <b>surface types</b> (seco, húmedo, mojado): activá los que quieras ofrecer.</li>
+  <li><b>Tint sets</b> y <b>surface types</b>: el script ya los activa todos; desactivá los que no quieras ofrecer.</li>
   <li>Confirmá que <b>Driveline</b> y <b>Car location</b> estén asignados.</li>
   <li><b>Export to</b>: elegí la <i>Export Directory</i> del paso 3.</li>
 </ul>
-<h4>Tareas del tramo (el script no las hace)</h4>
+<h4>Lo que el script ya hace por vos</h4>
 <ul>
-  <li><b>Superficies del terreno.</b> Hoy todo el terreno es una sola superficie. Para que el auto se comporte distinto en asfalto, grava, pasto o barro, usá el <b>Material Map Editor</b> del addon (operador <i>Edit material maps</i>) y guiate con <code>superficies_color.png</code>, que está alineado con la textura.</li>
-  <li><b>Eventos y notas.</b> Revisá los eventos de la driveline (inicio, dos parciales, llegada y fin del tramo) y agregá notas del copiloto con <i>Add pacenote</i>.</li>
-  <li><b>Clima y cielo.</b> Agregá un <i>World weather/sky</i> por cada tint set activo.</li>
-  <li><b>Brake wall</b> y <b>zona de registro</b>, si tu tramo los necesita.</li>
+  <li><b>Superficies por zona:</b> arma los mapas de material físico del addon a partir de <code>superficies_color.png</code> (celdas de unos 14 m; seco, húmedo y mojado). El camino lleva una textura propia, toda de grava.</li>
+  <li><b>Eventos:</b> inicio, dos parciales, llegada y fin del tramo, en la driveline.</li>
+  <li><b>Notas del copiloto:</b> detecta las curvas por su radio (hairpin, 90, K, medium, fast, easy) y las coloca 30 m antes de cada una.</li>
+  <li><b>Brake wall</b> (polígono cerrado a 10 m del borde del terreno) y <b>zona de registro</b> (esfera de 25 m en la largada).</li>
+  <li><b>Clima:</b> activa los cuatro tint sets y los tres estados de superficie, y crea un clima por cada tint set (mañana y despejado, mediodía y tarde con nubes parciales, nublado con nubes densas).</li>
+</ul>
+<h4>Tareas del tramo (revisalas)</h4>
+<ul>
+  <li><b>Notas y eventos:</b> están generados automáticamente; revisalos en la pestaña <i>Object</i> de la driveline y ajustá lo que haga falta (también podés agregar más con <i>Add pacenote</i>).</li>
+  <li><b>Clima y cielo:</b> son valores por defecto; ajustá niebla, sol y nubes por cada clima en la pestaña <i>World</i>.</li>
   <li><b>Casas, árboles y demás objetos.</b> Son solo marcadores: hay que reemplazarlos por objetos propios (modelados o del juego). Los <b>puentes</b> no se exportan.</li>
   <li><b>Pendientes.</b> Revisá el camino antes de exportar: un desnivel grande en pocos metros se siente muy fuerte en el juego.</li>
 </ul>
@@ -346,7 +352,7 @@ li{margin:3px 0}
 
 <h3 id="rbr-8">Qué está verificado y qué no</h3>
 <div class="ok"><b>Verificado:</b> generación y exportación en Chrome; importación en Blender 5.2.2 con el addon RBR Track Exporter instalado, con dos tramos distintos; <i>Export Track</i> del addon con 0 errores y archivos de RBR generados.</div>
-<div class="warn"><b>No verificado:</b> cargar y conducir el tramo dentro de Richard Burns Rally o RallySimFans; las superficies por zona (requieren el Material Map Editor); el ajuste fino de colisiones y física; el modo VR en un visor real. Tomá el resultado como un punto de partida.</div>
+<div class="warn"><b>No verificado:</b> cargar y conducir el tramo dentro de Richard Burns Rally o RallySimFans; las superficies por zona, las notas del copiloto y el clima generados automáticamente; el ajuste fino de colisiones y física; el modo VR en un visor real. Tomá el resultado como un punto de partida.</div>
 
 <h2 id="problemas">Problemas frecuentes</h2>
 <table>

@@ -451,6 +451,173 @@ def configurar_superficies(d, J, camino):
         return False
 
 
+def _rbr_modulo(nombre):
+    import sys
+    import importlib
+    base = next((k for k in sys.modules if k.split(".")[-1] == "rbr_track_exporter"), None)
+    return importlib.import_module(base + "." + nombre) if base else None
+
+
+def _dist_acumulada(pts):
+    acc = [0.0]
+    for a, b in zip(pts, pts[1:]):
+        acc.append(acc[-1] + math.hypot(b[0] - a[0], b[1] - a[1]))
+    return acc
+
+
+def _notas_del_copiloto(pts, acc, Id):
+    """Detecta las curvas del trazado (en planta) y devuelve [(distancia, id de nota)].
+    Clasifica por el radio mínimo de cada curva (hairpin, 90, K, medium, fast, easy) y avisa unos metros antes."""
+    paso = 4.0
+    L = acc[-1]
+    n = int(L // paso) + 1
+    xs, ys, k = [], [], 0
+    for i in range(n):
+        s = i * paso
+        while k < len(acc) - 2 and acc[k + 1] < s:
+            k += 1
+        u = (s - acc[k]) / max(1e-6, acc[k + 1] - acc[k])
+        xs.append(pts[k][0] + (pts[k + 1][0] - pts[k][0]) * u)
+        ys.append(pts[k][1] + (pts[k + 1][1] - pts[k][1]) * u)
+    if n < 8:
+        return []
+    th = [math.atan2(ys[i + 1] - ys[i], xs[i + 1] - xs[i]) for i in range(n - 1)]
+    for i in range(1, len(th)):   # desenrollar el ángulo
+        d = th[i] - th[i - 1]
+        th[i] -= 2 * math.pi * round(d / (2 * math.pi))
+    m = len(th)
+    w = 3   # curvatura con ventana de +-3 pasos (24 m)
+    kap = []
+    for i in range(m):
+        a, b = max(0, i - w), min(m - 1, i + w)
+        kap.append((th[b] - th[a]) / max(paso, (b - a) * paso))   # rad/m, positivo = izquierda
+    notas = []
+    i = 0
+    while i < m:
+        if abs(kap[i]) < 1.0 / 160.0:
+            i += 1
+            continue
+        sg = 1 if kap[i] > 0 else -1
+        j = i
+        while j < m and kap[j] * sg > 1.0 / 220.0:
+            j += 1
+        ang = abs(th[min(j, m - 1)] - th[i])
+        rmin = 1.0 / max(abs(kap[q]) for q in range(i, max(i + 1, j)))
+        if math.degrees(ang) >= 12.0:
+            if rmin < 10:
+                nm = "HAIRPIN"
+            elif rmin < 16:
+                nm = "%s90" % ("LEFT" if sg > 0 else "RIGHT")
+            elif rmin < 26:
+                nm = "K"
+            elif rmin < 45:
+                nm = "MEDIUM"
+            elif rmin < 80:
+                nm = "FAST"
+            else:
+                nm = "EASY"
+            lado = "LEFT" if sg > 0 else "RIGHT"
+            nid = {"HAIRPIN": "NOTE_HAIRPIN" + lado, "LEFT90": "NOTE_LEFT90", "RIGHT90": "NOTE_RIGHT90",
+                   "K": "NOTE_K" + lado, "MEDIUM": "NOTE_MEDIUM" + lado, "FAST": "NOTE_FAST" + lado,
+                   "EASY": "NOTE_EASY" + lado}[nm]
+            notas.append((max(0.0, i * paso - 30.0), getattr(Id, nid).value))
+        i = max(j, i + 1)
+    # no pisar notas: separación mínima de 15 m
+    out = []
+    for loc, nid in notas:
+        if out and loc - out[-1][0] < 15.0:
+            loc = out[-1][0] + 15.0
+        out.append((loc, nid))
+    return out
+
+
+def configurar_extras(d, J):
+    """Con el addon RBR: eventos (inicio, parciales, llegada, fin), notas del copiloto por curvatura, brake wall
+    (polígono cerrado alrededor del área), zona de registro, juegos de tinte (mañana/mediodía/tarde/nublado),
+    tipos de superficie seco/húmedo/mojado y un clima por cada juego de tinte."""
+    scn = bpy.context.scene
+    if not hasattr(scn, "rbr_scene_settings"):
+        return False
+    try:
+        Id = _rbr_modulo("types").PacenoteId
+        S = scn.rbr_scene_settings
+        dl = bpy.data.objects.get("Driveline")
+        D = J["driveline"]
+        pts = D["points"]
+        acc = _dist_acumulada(pts)
+        L = acc[-1]
+        cs = dl.data.rbr_curve_settings
+        ev = {e["name"]: acc[e["index"]] for e in D["events"]}
+        cs.event_start = ev.get("inicio", 0.0)
+        cs.event_split_1 = ev.get("parcial_1", L / 3)
+        cs.event_split_2 = ev.get("parcial_2", 2 * L / 3)
+        cs.event_finish = ev.get("llegada", L - 40)
+        cs.event_end_of_stage = ev.get("fin_del_tramo", L - 5)
+        # notas del copiloto solo dentro del tramo cronometrado
+        while len(cs.pacenotes):
+            cs.pacenotes.remove(0)
+        n = 0
+        for loc, nid in _notas_del_copiloto(pts, acc, Id):
+            if cs.event_start < loc < cs.event_finish:
+                pn = cs.pacenotes.add()
+                pn.location = loc
+                pn.pacenote_id = nid
+                n += 1
+        cs.update_sorted_pacenotes()
+        # brake wall: polígono cerrado (Z=0) a 10 m del borde del terreno
+        b = J["bounds"]
+        m = 10.0
+        cu = bpy.data.curves.new("BrakeWall", "CURVE")
+        cu.dimensions = "3D"
+        sp = cu.splines.new("POLY")
+        sp.points.add(3)
+        for pt, (x, y) in zip(sp.points, [(b["xMin"] + m, b["yMin"] + m), (b["xMax"] - m, b["yMin"] + m),
+                                          (b["xMax"] - m, b["yMax"] - m), (b["xMin"] + m, b["yMax"] - m)]):
+            pt.co = (x, y, 0.0, 1.0)
+        sp.use_cyclic_u = True
+        bw = bpy.data.objects.new("BrakeWall", cu)
+        col = (dl.users_collection[0] if dl and dl.users_collection else scn.collection)
+        col.objects.link(bw)
+        S.brake_wall = bw
+        # zona de registro: esfera alrededor de la largada
+        C = J["carLocation"]
+        rz = bpy.data.objects.new("RegistrationZone", None)
+        rz.empty_display_type = "SPHERE"
+        rz.location = tuple(C["pos"])
+        rz.scale = (25.0, 25.0, 25.0)
+        col.objects.link(rz)
+        S.registration_zone = rz
+        # superficies, tintes y clima
+        S.surface_type_dry = S.surface_type_damp = S.surface_type_wet = True
+        S.tint_set_morning = S.tint_set_noon = S.tint_set_evening = S.tint_set_overcast = True
+        sol = bpy.data.objects.get("Sol")
+        climas = [("MORNING", "morning", "CLEAR"), ("NOON", "noon", "PART_CLOUD"),
+                  ("EVENING", "evening", "PART_CLOUD"), ("OVERCAST", "overcast", "HEAVY_CLOUD")]
+        for ts, nombre, cielo in climas:
+            try:
+                S.active_tint_set = ts
+            except Exception:
+                continue
+            ws = S.get_active_weathers()
+            if len(ws) == 0:
+                bpy.ops.rbr.add_world_weather_sky()
+                ws = S.get_active_weathers()
+            w = bpy.data.worlds.new("RBR_" + nombre)
+            ws[0].world = w
+            st = w.rbr_world_settings
+            st.sky = cielo
+            if sol is not None:
+                st.sun = sol
+        S.active_tint_set = "MORNING"
+        print("Extras RBR: eventos, %d notas del copiloto, brake wall, zona de registro, 4 climas, seco/húmedo/mojado." % n)
+        return True
+    except Exception as e:
+        import traceback
+        traceback.print_exc()
+        print("No se pudieron configurar los extras RBR:", repr(e))
+        return False
+
+
 def main():
     d = carpeta()
     J = cargar_json(d, "stage.json")
@@ -468,6 +635,7 @@ def main():
     piedras = construir_piedras(d, J, col, mat)
     configurar_rbr(J, bloques, camino, mat.node_tree.nodes["Image Texture"].image if mat.node_tree.nodes.get("Image Texture") else None, (piedras,))
     configurar_superficies(d, J, camino)
+    configurar_extras(d, J)
     sol = bpy.data.objects.new("Sol", bpy.data.lights.new("Sol", "SUN"))
     sol.rotation_euler = (math.radians(50), 0.0, math.radians(120))
     col.objects.link(sol)

@@ -33,8 +33,8 @@ Coordenadas: **X este, Y norte, Z arriba, metros.** El origen es el centro del �
    - `piedras`: geometría real (se exporta con el terreno).
    - `casas` y `arboles_marcador`: referencias.
 5. En el addon: marcá los bloques como **Geom Block** con colisiones, pasá la textura a **DDS (DXT1/3/5)**
-   en potencia de 2, asigná los materiales RBR (RBR Shader / RBR Texture) y las superficies en el
-   Material Map Editor usando `superficies_color.png` como guía. Elegí un Track ID libre y exportá.
+   en potencia de 2, asigná los materiales RBR (RBR Shader / RBR Texture). El script ya arma las superficies por zona,
+   los eventos, las notas del copiloto, el brake wall, la zona de registro y el clima. Elegí un Track ID libre y exportá.
 
 ## Límites y avisos
 

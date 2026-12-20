@@ -78,7 +78,7 @@ crea el material RBR. Si no lo detecta, deja un material común y lo avisa en la
 
 ## 5. Después del script: lo que hay que hacer en Blender y en el juego
 
-### 5.1 En el panel **RBR Scene Settings** (barra lateral N → pestaña RBR)
+### 5.1 En el panel **RBR Scene Settings** (pestaña **Scene** del editor de Propiedades; no está en la barra lateral N)
 
 - **Track ID**: un número que no choque con otro tramo instalado. Es obligatorio.
 - **Track name**, **Author**, **Country code**.
@@ -89,14 +89,12 @@ crea el material RBR. Si no lo detecta, deja un material común y lo avisa en la
 
 ### 5.2 Tareas del tramo (el script no las hace)
 
-- **Superficies del terreno.** Hoy todo el terreno es una sola superficie. Para que el auto se comporte distinto en
-  asfalto, grava, pasto o barro, usá el **Material Map Editor** (operador *Edit material maps* del nodo de textura) y
-  guiate con `superficies_color.png`, que está alineado con la textura.
+- **Superficies del terreno.** El script las arma solo (mapas de material físico por zona a partir de `superficies_color.png`,
+  celdas de ~14 m, seco/húmedo/mojado; el camino va aparte, de grava). Podés retocarlas con *Edit material maps*.
 - **Textura.** El addon la convierte; `Compress textures` la comprime. Revisá el tamaño del paquete resultante.
-- **Eventos y notas.** Revisá los eventos de la driveline (inicio, dos parciales, llegada y fin del tramo) y agregá las
-  notas del copiloto con *Add pacenote* si las querés.
-- **Clima y cielo.** Agregá un *World weather/sky* por cada tint set activo (*Add world weather sky*).
-- **Brake wall y zona de registro**, si tu tramo los necesita.
+- **Eventos, notas, brake wall, zona de registro y clima.** El script ya los crea: eventos de la driveline, notas del
+  copiloto por curvatura (30 m antes de cada curva), brake wall (polígono a 10 m del borde del terreno), zona de registro
+  (esfera de 25 m en la largada) y un clima por cada tint set. Revisalos y ajustalos (pestañas *Object* y *World*).
 - **Casas, árboles y demás objetos.** Son solo marcadores de ubicación. Hay que reemplazarlos por objetos propios
   (modelados o del juego). Los **puentes** no se exportan.
 - **Tramos con mucho desnivel.** Revisá las pendientes del camino antes de exportar: un desnivel grande en pocos metros
@@ -124,8 +122,8 @@ Verificado:
 - Importación en Blender 5.2.2 con el addon RBR Track Exporter instalado, con dos tramos distintos.
 - Export Track del addon con 0 errores y archivos de RBR generados.
 
-**No verificado**: cargar y conducir el tramo dentro de Richard Burns Rally o RSF. Tampoco las superficies por zona
-(requieren el Material Map Editor) ni el ajuste fino de colisiones y física. Tomá el resultado como un punto de partida.
+**No verificado**: cargar y conducir el tramo dentro de Richard Burns Rally o RSF. Tampoco las superficies por zona, las notas ni el clima
+generados automáticamente ni el ajuste fino de colisiones y física. Tomá el resultado como un punto de partida.
 
 ## 7. Problemas frecuentes
 
