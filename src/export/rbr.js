@@ -308,6 +308,7 @@
       const k = Math.max(1, Math.ceil(tr.count / maxT));
       const rows = ["x,y,z,escala,tipo"];
       for (let i = 0; i < tr.count; i += k) {
+        if (!(tr.x[i] >= b.xMin - 5 && tr.x[i] <= b.xMax + 5 && tr.z[i] >= b.zMin - 5 && tr.z[i] <= b.zMax + 5)) continue; // árboles quitados: coordenadas fuera del área
         rows.push([expR3(tr.x[i]), expR3(-tr.z[i]), expR3(tr.y[i]), expR3(tr.scale[i]), tr.kind[i]].join(","));
         nT++;
       }

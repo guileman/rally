@@ -252,12 +252,32 @@ def construir_casas(d, J, col):
     return ob
 
 
+def _bvh_suelo():
+    from mathutils.bvhtree import BVHTree
+    V, T = [], []
+    for o in bpy.data.objects:
+        if o.type == "MESH" and (o.name.startswith("GeomBlock") or o.name == "camino"):
+            me = o.data
+            me.calc_loop_triangles()
+            k = len(V)
+            mw = o.matrix_world
+            V += [mw @ v.co for v in me.vertices]
+            T += [tuple(k + i for i in t.vertices) for t in me.loop_triangles]
+    return BVHTree.FromPolygons(V, T) if T else None
+
+
 def construir_arboles(d, J, col):
+    """Arboles reales: tronco + copa de bajo poliedro, agrupados por celda de 100 m, con material RBR
+    (OBJECT_BLOCK), colision TREE (arboles) o BUSH (arbustos). La copa arranca a >1.8 m: el auto pasa por debajo."""
     nombre = J.get("treesFile")
     if not nombre:
-        return None
-    verts, faces = [], []
+        return []
+    from mathutils import Vector
+    import numpy as np
+    B = J["bounds"]
+    bv = _bvh_suelo()
     alturas = {0: 12.0, 1: 9.0, 2: 10.0, 3: 2.0}
+    celdas = {}
     with open(os.path.join(d, nombre), "r", encoding="utf-8") as f:
         next(f, None)
         for linea in f:
@@ -265,24 +285,108 @@ def construir_arboles(d, J, col):
             if len(p) < 5:
                 continue
             x, y, z, s, kind = float(p[0]), float(p[1]), float(p[2]), float(p[3]), int(float(p[4]))
+            if not (B["xMin"] - 5 <= x <= B["xMax"] + 5 and B["yMin"] - 5 <= y <= B["yMax"] + 5):
+                continue  # arboles quitados por zonas: vienen con coordenadas fuera del area
+            if bv:
+                h = bv.ray_cast(Vector((x, y, 5000.0)), Vector((0, 0, -1)))
+                if h[0] is not None:
+                    z = h[0].z - 0.1
+            arbusto = kind == 3
+            celdas.setdefault((int((x - B["xMin"]) // 100), int((y - B["yMin"]) // 100), arbusto), []).append((x, y, z, s, kind))
+    # textura: corteza (arriba) y hojas (abajo)
+    rng = np.random.default_rng(7)
+    px = np.zeros((64, 64, 4), np.float32)
+    ruido = rng.random((64, 64, 1)).astype(np.float32)
+    px[32:, :, :3] = np.array([0.30, 0.20, 0.12]) * (0.7 + 0.6 * ruido[32:])
+    px[:32, :, :3] = np.array([0.16, 0.36, 0.14]) * (0.6 + 0.8 * ruido[:32])
+    px[:, :, 3] = 1.0
+    img = bpy.data.images.new("arbol.png", 64, 64, alpha=True)
+    img.pixels.foreach_set(px.ravel())
+    img.filepath_raw = os.path.join(d, "arbol.png")
+    img.file_format = "PNG"
+    img.save()
+    objs = []
+    for (cx, cy, arbusto), lst in celdas.items():
+        V, F, UV = [], [], []
+        for (x, y, z, s, kind) in lst:
             hh = alturas.get(kind, 8.0) * s
-            r = hh * 0.22
-            k = len(verts)
-            for a in range(6):
-                t = a * math.pi / 3.0
-                verts.append((x + r * math.cos(t), y + r * math.sin(t), z))
-            verts.append((x, y, z + hh))
-            for a in range(6):
-                faces.append((k + a, k + (a + 1) % 6, k + 6))
-    if not verts:
-        return None
-    me = bpy.data.meshes.new("arboles_marcador")
-    me.from_pydata(verts, [], faces)
-    me.update()
-    ob = bpy.data.objects.new("arboles_marcador", me)
-    col.objects.link(ob)
-    ob["rbr_tipo"] = "arboles_referencia"
-    return ob
+            if arbusto:
+                tr0, tr1, base, rc = 0, 0, 0.15 * hh, 0.5 * hh
+            else:
+                tr0, tr1, base, rc = 0, 0.35 * hh, max(1.9, 0.3 * hh), 0.22 * hh
+            if tr1 > 0:
+                rt = max(0.12, 0.018 * hh)
+                k = len(V)
+                for a in range(4):
+                    t = a * math.pi / 2
+                    V.append((x + rt * math.cos(t), y + rt * math.sin(t), z))
+                    V.append((x + rt * math.cos(t), y + rt * math.sin(t), z + tr1))
+                for a in range(4):
+                    b = (a + 1) % 4
+                    F.append((k + 2 * a, k + 2 * b, k + 2 * b + 1, k + 2 * a + 1))
+                    UV += [(0.2, 0.9), (0.4, 0.9), (0.4, 0.6), (0.2, 0.6)]
+            k = len(V)
+            n = 7
+            for a in range(n):
+                t = a * 2 * math.pi / n
+                V.append((x + rc * math.cos(t), y + rc * math.sin(t), z + base))
+            V.append((x, y, z + hh))
+            for a in range(n):
+                F.append((k + a, k + (a + 1) % n, k + n))
+                UV += [(0.2, 0.4), (0.4, 0.4), (0.3, 0.1)]
+        me = bpy.data.meshes.new("arboles_%d_%d%s" % (cx, cy, "_arb" if arbusto else ""))
+        me.from_pydata(V, [], F)
+        me.update()
+        uvl = me.uv_layers.new(name="UVMap")
+        i = 0
+        for poly in me.polygons:
+            for li in poly.loop_indices:
+                uvl.data[li].uv = UV[i]
+                i += 1
+        ob = bpy.data.objects.new(me.name, me)
+        col.objects.link(ob)
+        ob["rbr_tipo"] = "arboles"
+        cp = ob.rbr_object_settings.collision_physics
+        cp.physics = "BUSH" if arbusto else "TREE"
+        cp.size = "MEDIUM"
+        objs.append(ob)
+    print("Arboles reales: %d objetos, %d arboles/arbustos" % (len(objs), sum(len(v) for v in celdas.values())))
+    return objs
+
+
+def material_arboles(objs):
+    """Material RBR (OBJECT_BLOCK) con la textura de corteza/hojas."""
+    tmod = _rbr_modulo("shaders.texture")
+    if tmod is None or not objs:
+        return
+    img = bpy.data.images["arbol.png"]
+    tree = tmod.setup_texture_node_tree(bpy.context, "arbol", False)
+    for n in tree.nodes:
+        if n.bl_idname == "ShaderNodeTexImage":
+            n.image = img
+    m = bpy.data.materials.new("rbr_arbol")
+    m.use_nodes = True
+    nt = m.node_tree
+    for n in list(nt.nodes):
+        nt.nodes.remove(n)
+    sh = nt.nodes.new("ShaderNodeRBR")
+    sh.mesh_type = "OBJECT_BLOCK"
+    sh.object_block_type = "BOTH"
+    tx = nt.nodes.new("ShaderNodeRBRTexture")
+    tx.node_tree = tree
+    tx.location = (-450, 0)
+    uv = nt.nodes.new("ShaderNodeUVMap")
+    uv.location = (-700, 0)
+    uv.uv_map = "UVMap"
+    nt.links.new(uv.outputs["UV"], tx.inputs["UV"])
+    nt.links.new(tx.outputs["RBR Texture Color"], sh.inputs["Texture"])
+    nt.links.new(tx.outputs["RBR Texture Alpha"], sh.inputs["Texture Alpha"])
+    out = nt.nodes.new("ShaderNodeOutputMaterial")
+    out.location = (350, 0)
+    nt.links.new(sh.outputs["Surface"], out.inputs["Surface"])
+    for o in objs:
+        o.data.materials.clear()
+        o.data.materials.append(m)
 
 
 def construir_piedras(d, J, col, mat):
@@ -628,6 +732,13 @@ def configurar_extras(d, J):
             st.sky = cielo
             if sol is not None:
                 st.sun = sol
+            # neblina suave (por defecto el addon la deja apagada)
+            col_f, f0, f1 = {"morning": ((0.80, 0.84, 0.90), 120, 900), "noon": ((0.78, 0.84, 0.92), 200, 1200),
+                             "evening": ((0.92, 0.78, 0.65), 100, 800), "overcast": ((0.72, 0.74, 0.77), 60, 600)}[nombre]
+            st.use_fog = True
+            st.fog_color = col_f
+            st.fog_start = f0
+            st.fog_end = f1
         S.active_tint_set = "MORNING"
         print("Extras RBR: eventos, %d notas del copiloto, brake wall, zona de registro, 4 climas, seco/húmedo/mojado." % n)
         return True
@@ -651,7 +762,11 @@ def main():
     construir_driveline(J, col)
     construir_marcadores(J, col)
     construir_casas(d, J, col)
-    construir_arboles(d, J, col)
+    _arb = construir_arboles(d, J, col)
+    try:
+        material_arboles(_arb)
+    except Exception as e:
+        print('Material de arboles no asignado:', repr(e))
     piedras = construir_piedras(d, J, col, mat)
     configurar_rbr(J, bloques, camino, mat.node_tree.nodes["Image Texture"].image if mat.node_tree.nodes.get("Image Texture") else None, (piedras,))
     configurar_superficies(d, J, camino)
