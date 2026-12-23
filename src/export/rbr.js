@@ -249,7 +249,8 @@
       }
       const e = s < 0 ? at(0) : at(L), t = s < 0 ? tang(0) : tang(L), d = s < 0 ? s : s - L;
       const x = Math.min(b.xMax - 2, Math.max(b.xMin + 2, e.x + t[0] * d)), z = Math.min(b.zMax - 2, Math.max(b.zMin + 2, e.z + t[1] * d));
-      return { x, z, y: hf(x, z) };
+      // la extensión sigue a la altura del camino (el terreno cerca se adapta a él), nunca a la del terreno natural
+      return { x, z, y: Math.max(e.y, hf(x, z)) };
     };
     const ss = [];
     for (let s = -PRE; s < 0; s += DS) ss.push(s);
@@ -273,7 +274,7 @@
     };
     const events = [["inicio", 0], ["parcial_1", L / 3], ["parcial_2", 2 * L / 3], ["llegada", L], ["fin_del_tramo", L + POST]].map(([n, s]) => ({ name: n, dist: +s.toFixed(1), index: nearest(s) }));
     const t0 = tang(0), c0 = ptAt(-8);
-    const car = { pos: [expR3(c0.x), expR3(-c0.z), expR3(hf(c0.x, c0.z) + 0.4)], dir: [expR3(t0[0]), expR3(-t0[1])], yawDeg: +(Math.atan2(-t0[1], t0[0]) * 180 / Math.PI).toFixed(2) };
+    const car = { pos: [expR3(c0.x), expR3(-c0.z), expR3(Math.max(c0.y, hf(c0.x, c0.z)) + 0.4)], dir: [expR3(t0[0]), expR3(-t0[1])], yawDeg: +(Math.atan2(-t0[1], t0[0]) * 180 / Math.PI).toFixed(2) };
     if (closed) warnings.push("El circuito es cerrado: en Richard Burns Rally el tramo va de punta a punta. Se exportó una sola vuelta.");
     // ---- casas
     progress(0.8, "Exportando casas y árboles…");

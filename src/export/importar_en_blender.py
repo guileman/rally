@@ -182,12 +182,32 @@ def construir_driveline(J, col):
     return ob
 
 
+def _altura_suelo(x, y):
+    """Altura mas alta entre terreno y camino en (x, y); evita que el auto nazca bajo el suelo."""
+    from mathutils import Vector
+    from mathutils.bvhtree import BVHTree
+    mejor = -1e9
+    for o in bpy.data.objects:
+        if o.type != "MESH" or not (o.name.startswith("GeomBlock") or o.name == "camino"):
+            continue
+        me = o.data
+        me.calc_loop_triangles()
+        mw = o.matrix_world
+        V = [mw @ v.co for v in me.vertices]
+        T = [tuple(t.vertices) for t in me.loop_triangles]
+        h = BVHTree.FromPolygons(V, T).ray_cast(Vector((x, y, 5000.0)), Vector((0, 0, -1)))
+        if h[0] is not None:
+            mejor = max(mejor, h[0].z)
+    return mejor if mejor > -1e8 else -1e9
+
+
 def construir_marcadores(J, col):
     C = J["carLocation"]
     e = bpy.data.objects.new("CarLocation", None)
     e.empty_display_type = "ARROWS"
     e.empty_display_size = 2.0
     e.location = tuple(C["pos"])
+    e.location.z = max(e.location.z, _altura_suelo(e.location.x, e.location.y) + 0.3)
     # el eje Y local del empty mira hacia donde arranca el auto
     e.rotation_euler = (0.0, 0.0, math.atan2(-C["dir"][0], C["dir"][1]))
     col.objects.link(e)
