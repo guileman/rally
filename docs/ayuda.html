@@ -53,6 +53,8 @@ figure.shot{margin:12px 0;padding:0}figure.shot img{display:block;max-width:100%
   <a class="sub" href="#ed-pista">Guardar e importar</a>
   <!--ZUI-NAV-BEGIN--><a class="sub" href="#ed-zonas">Zonas y entorno</a><!--ZUI-NAV-END-->
   <a class="sub" href="#ed-gen">Generación</a>
+  <a href="#editar3d">Editar en 3D</a>
+  <a href="#auto">Exportar sin abrir Blender</a>
   <a href="#simulador">Simulador</a>
   <a class="sub" href="#sim-controles">Controles</a>
   <a class="sub" href="#sim-caja">Caja manual y teclas</a>
@@ -206,6 +208,25 @@ figure.shot{margin:12px 0;padding:0}figure.shot img{display:block;max-width:100%
 </ul>
 <div class="note">La generación descarga imágenes y elevaciones del área: en tramos largos tarda. Los datos se guardan en caché y regenerar el mismo tramo es mucho más rápido.</div>
 
+<h2 id="editar3d">Editar en 3D</h2>
+<p>Con el tramo generado, tocá <b>✏ Editar en 3D</b>. El juego se detiene y podés moverte por el terreno. Con <b>Listo</b> volvés a manejar.</p>
+<ul>
+<li><b>Cámara:</b> arrastrar = desplazar, botón derecho = girar, rueda = acercar, W A S D = moverse.</li>
+<li><b>Mover:</b> tocá un objeto y arrastralo. Q/E giran, +/− cambian la escala, RePág/AvPág la altura, Ctrl+D duplica, Supr borra, Ctrl+Z deshace.</li>
+<li><b>Insertar:</b> «Cargar objeto 3D» acepta .glb (recomendado), .fbx, .obj (con su .mtl e imágenes), .stl, .dae y .3mf. En la ficha poné el alto real, la colisión y cuántos triángulos querés en RBR. Los materiales procedurales de Blender no se leen: horneálos (bake) a una imagen antes de exportar.</li>
+<li><b>Brocha:</b> pinta piedras, vegetación u objetos. Las piedras más chicas que «Chocan desde» son solo decorativas. «Modo borrar» quita lo que pintaste.</li>
+<li><b>Camino:</b> repite un objeto a lo largo de la pista (alambrado, postes, carteles).</li>
+<li><b>Texturas:</b> cargá JPG o PNG, poné cuántos metros cubre y el tipo de suelo, y aplicala a la pista, a las piedras o a cada zona de terreno dibujada en el mapa.</li>
+</ul>
+<p>Todo se guarda solo, en este navegador. En la pestaña Texturas, <b>Guardar copia</b> baja un archivo .rbrte con tu biblioteca y tus tramos editados.</p>
+<h2 id="auto">Exportar a RBR sin abrir Blender</h2>
+<ol>
+<li>Tocá <b>📦 Exportar</b>, poné nombre y Track ID.</li>
+<li>Descomprimí el .zip completo.</li>
+<li>Doble clic en <code>EXPORTAR_A_RBR.bat</code>. Si Windows avisa que es un archivo desconocido: «Más información» → «Ejecutar de todas formas».</li>
+<li>Al terminar dice LISTO y el tramo queda en la carpeta <code>Maps</code> configurada en el addon. Si el Track ID es de otro tramo, no lo pisa. Si es el mismo tramo, pregunta antes.</li>
+</ol>
+<p>Necesita Blender 5.2 con el addon RBR Track Exporter. También deja <code>tramo.blend</code> por si querés retocar algo a mano, e <code>informe_exportacion.txt</code>.</p>
 <h2 id="simulador">Simulador</h2>
 <h3 id="sim-controles">Controles</h3>
 <table>

@@ -19,7 +19,7 @@ s = s.replace("const __eo = window.__expOnly === true; window.__expOnly = false;
 s = re.sub(r"if \(__eo\) \{ await expOnlyFlow\(o, e\); \} else \{ (.*?) \}(?=\n    \} catch)", r"\1", s, flags=re.S)
 
 # 2) módulo JS antes de src/main.js
-js = rd("rbr.js").replace("__EXP_PY__", json.dumps(rd("importar_en_blender.py"))).replace("__EXP_README__", json.dumps(rd("LEEME.md"))).replace("__EXP_HELP__", json.dumps(open(os.path.join(ROOT, "src", "help", "ayuda.html"), encoding="utf-8").read()).replace("</", "<\\/"))
+js = rd("rbr.js").replace("__EXP_PY__", json.dumps(rd("importar_en_blender.py"))).replace("__EXP_AUTO__", json.dumps(rd("exportar_a_rbr.py"))).replace("__EXP_BAT__", json.dumps(rd("EXPORTAR_A_RBR.bat"))).replace("__EXP_README__", json.dumps(rd("LEEME.md"))).replace("__EXP_HELP__", json.dumps(open(os.path.join(ROOT, "src", "help", "ayuda.html"), encoding="utf-8").read()).replace("</", "<\\/"))
 assert s.count("  // src/main.js") == 1
 s = s.replace("  // src/main.js", "  /*EXP-BEGIN*/\n" + js + "\n  /*EXP-END*/\n  // src/main.js")
 

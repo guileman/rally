@@ -3,6 +3,8 @@
   // lista para Blender (y de ahí al addon "RBR Track Exporter" de Richard Burns Rally).
   // Coordenadas de salida (Blender): X = este, Y = norte (= -z del simulador), Z = arriba (= y del simulador).
   var EXP_PY = __EXP_PY__;
+  var EXP_AUTO = __EXP_AUTO__;
+  var EXP_BAT = __EXP_BAT__;
   var EXP_README = __EXP_README__;
   var EXP_HELP = __EXP_HELP__;
   var EXP_SURF = [
@@ -221,12 +223,13 @@
     progress(0.62, "Construyendo el camino…");
     let roadMesh = null;
     if (o.roadMesh !== false) {
-      const M = 9, ns = Math.max(2, Math.ceil(L / 2) + 1), v = [], f = [];
+      const M = 9, ns = Math.max(2, Math.ceil(L / 2) + 1), v = [], f = [], uvm = [];
       for (let k = 0; k < ns; k++) {
         const s = Math.min(L, k * L / (ns - 1)), p = at(s), t = tang(s), nxv = -t[1], nzv = t[0];
         for (let m = 0; m < M; m++) {
           const off = -E + 2 * E * m / (M - 1), x = p.x + nxv * off, z = p.z + nzv * off;
           v.push(expR3(x), expR3(-z), expR3((blend > 0 ? p.y : hf(x, z)) + 0.02));
+          uvm.push(expR3(off), expR3(s));
         }
         if (k > 0) for (let m = 0; m < M - 1; m++) {
           const a = (k - 1) * M + m, c = k * M + m;
@@ -235,7 +238,7 @@
         if ((k & 255) === 0) await expYield();
       }
       roadMesh = { file: "camino.json", vertices: v.length / 3, quads: f.length / 4 };
-      files.push({ name: "camino.json", data: new TextEncoder().encode(JSON.stringify({ v, f })) });
+      files.push({ name: "camino.json", data: new TextEncoder().encode(JSON.stringify({ v, f, uv: uvm })) });
     }
     // ---- driveline (extendida antes del inicio y después de la llegada)
     progress(0.72, "Trazando la driveline…");
@@ -360,6 +363,14 @@
       rocksFile: rFile,
       warnings
     };
+    let ed = { objetos: 0, piedras: 0, vegetacion: 0 };
+    if (o.editor !== false) {
+      progress(0.88, "Agregando tus objetos y texturas…");
+      ed = await ed3Export(world, files, J);
+    }
+    if (o.trackId > 0) J.trackId = o.trackId | 0;
+    files.push({ name: "EXPORTAR_A_RBR.bat", data: new TextEncoder().encode(EXP_BAT.replace(/\r?\n/g, "\r\n")) });
+    files.push({ name: "exportar_a_rbr.py", data: new TextEncoder().encode(EXP_AUTO) });
     files.push({ name: "stage.json", data: new TextEncoder().encode(JSON.stringify(J)) });
     files.push({ name: "importar_en_blender.py", data: new TextEncoder().encode(EXP_PY) });
     files.push({ name: "LEEME.md", data: new TextEncoder().encode(EXP_README) });
@@ -369,7 +380,7 @@
     return {
       blob,
       filename: name + "_blender_rbr.zip",
-      stats: { step: +Math.max(dx, dz).toFixed(2), vertices: nx * nz, blocks: Math.ceil((nx - 1) / blockCells) * Math.ceil((nz - 1) / blockCells), sunkVertices: sunk, texture: texInfo && texInfo.width + "x" + texInfo.height, driveline: pts.length, houses: nB, trees: nT, rocks: nR, length: L, sizeMB: +(blob.size / 1048576).toFixed(1), warnings }
+      stats: { step: +Math.max(dx, dz).toFixed(2), vertices: nx * nz, blocks: Math.ceil((nx - 1) / blockCells) * Math.ceil((nz - 1) / blockCells), sunkVertices: sunk, texture: texInfo && texInfo.width + "x" + texInfo.height, driveline: pts.length, houses: nB, trees: nT + ed.vegetacion, rocks: nR + ed.piedras, objects: ed.objetos, length: L, sizeMB: +(blob.size / 1048576).toFixed(1), warnings }
     };
   }
   // Genera y descarga el .zip sin arrancar la simulación (lo llama generate() con el botón "Generar circuito y exportar").
@@ -391,7 +402,7 @@
       a.remove();
     }, 4e3);
     const st = res.stats;
-    setLoadProgress(1, "Listo: " + res.filename + " (" + st.sizeMB + " MB) \xB7 malla " + st.step + " m, " + st.vertices.toLocaleString() + " v\xE9rtices \xB7 textura " + st.texture + " \xB7 " + st.houses + " casas \xB7 " + st.trees + " \xE1rboles \xB7 " + st.rocks + " piedras" + (st.warnings.length ? " \xB7 \u26A0 " + st.warnings.join(" ") : ""));
+    setLoadProgress(1, "Listo: " + res.filename + " (" + st.sizeMB + " MB) \xB7 malla " + st.step + " m, " + st.vertices.toLocaleString() + " v\xE9rtices \xB7 textura " + st.texture + " \xB7 " + st.houses + " casas \xB7 " + st.trees + " \xE1rboles \xB7 " + st.rocks + " piedras \xB7 " + st.objects + " objetos" + (st.warnings.length ? " \xB7 \u26A0 " + st.warnings.join(" ") : ""));
     qsel("#btnLoadBack").style.display = "";
     window.__lastExport = res;
   }
@@ -456,6 +467,7 @@
       try {
         const res = await exportWorldRBR(g.world, {
           name: ($("#expName").value || "tramo").trim(),
+          trackId: +$("#expId").value || 0,
           step: +$("#expStep").value || 0,
           texSize: +$("#expTex").value || 4096,
           maxTrees: +$("#expTrees").value,
@@ -476,7 +488,7 @@
           a.remove();
         }, 4e3);
         const s = res.stats;
-        info.textContent = "Listo: " + res.filename + " (" + s.sizeMB + " MB) · malla " + s.step + " m, " + s.vertices.toLocaleString() + " vértices en " + s.blocks + " bloques · textura " + s.texture + " · driveline " + s.driveline + " puntos · " + s.houses + " casas · " + s.trees + " árboles · " + s.rocks + " piedras" + (s.warnings.length ? " · ⚠ " + s.warnings.join(" ") : "");
+        info.textContent = "Listo: " + res.filename + " (" + s.sizeMB + " MB) · malla " + s.step + " m, " + s.vertices.toLocaleString() + " vértices en " + s.blocks + " bloques · textura " + s.texture + " · driveline " + s.driveline + " puntos · " + s.houses + " casas · " + s.trees + " árboles · " + s.rocks + " piedras · " + s.objects + " objetos" + (s.warnings.length ? " · ⚠ " + s.warnings.join(" ") : "");
         window.__lastExport = res;
       } catch (e) {
         console.error(e);

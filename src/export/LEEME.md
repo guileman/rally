@@ -1,5 +1,7 @@
 # Tramo exportado de RBR Track Editor → Blender → Richard Burns Rally
 
+**Rápido:** doble clic en `EXPORTAR_A_RBR.bat` (con el .zip descomprimido). Importa, exporta y deja el tramo en la carpeta Maps del juego sin abrir Blender. Necesita Blender 5.2 y el addon RBR Track Exporter.
+
 Esta carpeta la generó RBR Track Editor. Contiene el terreno y todo lo necesario para
 continuar en Blender y después exportar con el addon **RBR Track Exporter**.
 

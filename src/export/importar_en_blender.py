@@ -25,6 +25,9 @@ except Exception:  # pragma: no cover
 # Si el script no encuentra la carpeta sola, escribí acá la ruta de la carpeta descomprimida.
 CARPETA = ""
 
+# Pasos que no se pudieron completar (los muestra la exportación automática).
+FALLAS = []
+
 
 def carpeta():
     """Busca la carpeta que contiene stage.json (junto al script, junto al .blend o en CARPETA)."""
@@ -269,8 +272,8 @@ def _bvh_suelo(col):
 def construir_arboles(d, J, col):
     """Arboles reales: tronco + copa de bajo poliedro, agrupados por celda de 100 m, con material RBR
     (OBJECT_BLOCK), colision TREE (arboles) o BUSH (arbustos)."""
-    nombre = J.get("treesFile")
-    if not nombre:
+    archivos = [J[k] for k in ("treesFile", "vegetacionPintada") if J.get(k)]
+    if not archivos:
         return []
     from mathutils import Vector
     import numpy as np
@@ -278,21 +281,24 @@ def construir_arboles(d, J, col):
     bv = _bvh_suelo(col)
     alturas = {0: 12.0, 1: 9.0, 2: 10.0, 3: 2.0}
     celdas = {}
-    with open(os.path.join(d, nombre), "r", encoding="utf-8") as f:
-        next(f, None)
-        for linea in f:
-            p = linea.strip().split(",")
-            if len(p) < 5:
-                continue
-            x, y, z, s, kind = float(p[0]), float(p[1]), float(p[2]), float(p[3]), int(float(p[4]))
-            if not (B["xMin"] - 5 <= x <= B["xMax"] + 5 and B["yMin"] - 5 <= y <= B["yMax"] + 5):
-                continue  # arboles quitados por zonas: vienen con coordenadas fuera del area
-            if bv:
-                h = bv.ray_cast(Vector((x, y, 5000.0)), Vector((0, 0, -1)))
-                if h[0] is not None:
-                    z = h[0].z - 0.1
-            arbusto = kind == 3
-            celdas.setdefault((int((x - B["xMin"]) // 100), int((y - B["yMin"]) // 100), arbusto), []).append((x, y, z, s, kind))
+    puntos = []
+    for nombre in archivos:
+        with open(os.path.join(d, nombre), "r", encoding="utf-8") as f:
+            next(f, None)
+            for linea in f:
+                p = linea.strip().split(",")
+                if len(p) < 5:
+                    continue
+                x, y, z, s, kind = float(p[0]), float(p[1]), float(p[2]), float(p[3]), int(float(p[4]))
+                if not (B["xMin"] - 5 <= x <= B["xMax"] + 5 and B["yMin"] - 5 <= y <= B["yMax"] + 5):
+                    continue  # arboles quitados por zonas: vienen con coordenadas fuera del area
+                if bv:
+                    h = bv.ray_cast(Vector((x, y, 5000.0)), Vector((0, 0, -1)))
+                    if h[0] is not None:
+                        z = h[0].z - 0.1
+                arbusto = kind == 3
+                celdas.setdefault((int((x - B["xMin"]) // 100), int((y - B["yMin"]) // 100), arbusto), []).append((x, y, z, s, kind))
+                puntos.append((x, y, z, s, kind))
     # textura: corteza (arriba) y hojas (abajo)
     rng = np.random.default_rng(7)
     px = np.zeros((64, 64, 4), np.float32)
@@ -346,12 +352,9 @@ def construir_arboles(d, J, col):
         ob = bpy.data.objects.new(me.name, me)
         col.objects.link(ob)
         ob["rbr_tipo"] = "arboles"
-        if hasattr(ob, "rbr_object_settings"):  # solo con el addon instalado
-            cp = ob.rbr_object_settings.collision_physics
-            cp.physics = "BUSH" if arbusto else "TREE"
-            cp.size = "MEDIUM"
         objs.append(ob)
-    print("Arboles reales: %d objetos, %d arboles/arbustos" % (len(objs), sum(len(v) for v in celdas.values())))
+    print("Arboles reales: %d objetos, %d arboles/arbustos" % (len(objs), len(puntos)))
+    colisiones_arboles(J, col, puntos)
     return objs
 
 
@@ -393,9 +396,11 @@ def material_arboles(objs):
 def construir_piedras(d, J, col, mat):
     """Piedras como geometría real (icosaedros irregulares, aplastados y semienterrados). Comparten el
     material del suelo, así que el addon RBR las exporta con colisión junto con el terreno."""
-    nombre = J.get("rocksFile")
-    if not nombre or not os.path.exists(os.path.join(d, nombre)):
-        return None
+    archivos = [J[k] for k in ("rocksFile", "piedrasPintadas") if J.get(k)]
+    if not archivos:
+        return []
+    from mathutils import Vector
+    bv = _bvh_suelo(col)
     t = (1.0 + math.sqrt(5.0)) / 2.0
     base = [(-1, t, 0), (1, t, 0), (-1, -t, 0), (1, -t, 0), (0, -1, t), (0, 1, t), (0, -1, -t), (0, 1, -t),
             (t, 0, -1), (t, 0, 1), (-t, 0, -1), (-t, 0, 1)]
@@ -404,31 +409,400 @@ def construir_piedras(d, J, col, mat):
     tri = [(0, 11, 5), (0, 5, 1), (0, 1, 7), (0, 7, 10), (0, 10, 11), (1, 5, 9), (5, 11, 4), (11, 10, 2), (10, 7, 6),
            (7, 1, 8), (3, 9, 4), (3, 4, 2), (3, 2, 6), (3, 6, 8), (3, 8, 9), (4, 9, 5), (2, 4, 11), (6, 2, 10),
            (8, 6, 7), (9, 8, 1)]
-    verts, faces = [], []
-    with open(os.path.join(d, nombre), "r", encoding="utf-8") as f:
-        next(f, None)
-        for linea in f:
-            p = linea.strip().split(",")
-            if len(p) < 8:
-                continue
-            x, y, z, s, giro, apl, hund, var = float(p[0]), float(p[1]), float(p[2]), float(p[3]), float(p[4]), float(p[5]), float(p[6]), int(float(p[7]))
-            k = len(verts)
-            cg, sg = math.cos(giro), math.sin(giro)
-            for i, (a, b, c) in enumerate(base):
-                r = s * (0.78 + 0.34 * (((i * 7 + var * 13 + 5) * 2654435761) % 1000) / 1000.0)
-                lx, ly, lz = a * r, b * r * 0.85, c * r * apl
-                verts.append((x + lx * cg - ly * sg, y + lx * sg + ly * cg, z + lz + s * apl * (0.5 - hund) * 0.6))
-            for a, b, c in tri:
-                faces.append((k + a, k + b, k + c))
-    if not verts:
-        return None
-    me = bpy.data.meshes.new("piedras")
+    G = {1: ([], []), 0: ([], [])}   # con colisión / decorativas
+    for nombre in archivos:
+        with open(os.path.join(d, nombre), "r", encoding="utf-8") as f:
+            next(f, None)
+            for linea in f:
+                p = linea.strip().split(",")
+                if len(p) < 8:
+                    continue
+                x, y, z, s, giro, apl, hund = [float(q) for q in p[:7]]
+                var = int(float(p[7]))
+                verts, faces = G[int(p[8]) if len(p) > 8 else 1]
+                h = bv.ray_cast(Vector((x, y, 5000.0)), Vector((0, 0, -1))) if bv else (None,)
+                if h[0] is not None:
+                    z = h[0].z
+                k = len(verts)
+                cg, sg = math.cos(giro), math.sin(giro)
+                for i, (a, b, c) in enumerate(base):
+                    r = s * (0.78 + 0.34 * (((i * 7 + var * 13 + 5) * 2654435761) % 1000) / 1000.0)
+                    lx, ly, lz = a * r, b * r * 0.85, c * r * apl
+                    verts.append((x + lx * cg - ly * sg, y + lx * sg + ly * cg, z + lz + s * apl * (1 - 2 * hund)))
+                for a, b, c in tri:
+                    faces.append((k + a, k + b, k + c))
+    obs = []
+    for choca, (verts, faces) in G.items():
+        if not verts:
+            continue
+        nom = "piedras" if choca else "piedras_decorativas"
+        me = bpy.data.meshes.new(nom)
+        me.from_pydata(verts, [], faces)
+        ob = crear_objeto(nom, me, col, mat, suave=False)
+        asignar_uv(me, J)
+        ob["rbr_tipo"] = "piedras"
+        ob["rbr_choca"] = choca
+        obs.append(ob)
+        print("Piedras%s: %d" % ("" if choca else " decorativas", len(faces) // 20))
+    return obs
+
+
+# ---------------------------------------------------------------- editor 3D: texturas, piedras y objetos propios
+def _colision(nombre, verts, faces, fisica, tam="MEDIUM"):
+    """Malla de colisión de RBR (Static Shape Collision): cerrada, simple, hasta 30 vértices. Se comparte entre copias."""
+    me = bpy.data.meshes.new(nombre)
     me.from_pydata(verts, [], faces)
-    ob = crear_objeto("piedras", me, col, mat, suave=False)
-    asignar_uv(me, J)
-    ob["rbr_tipo"] = "piedras"
-    print("Piedras:", len(faces) // 20)
-    return ob
+    me.update()
+    if hasattr(me, "rbr_mesh_settings"):
+        s = me.rbr_mesh_settings
+        s.mesh_type = "STATIC_SHAPE_COLLISION"
+        s.collision_physics.physics = fisica
+        s.collision_physics.size = tam
+    return me
+
+
+def _prisma(r, z0, z1, n=6):
+    v = [(r * math.cos(a * 2 * math.pi / n), r * math.sin(a * 2 * math.pi / n), z) for z in (z0, z1) for a in range(n)]
+    f = [tuple(range(n - 1, -1, -1)), tuple(range(n, 2 * n))]
+    f += [(a, (a + 1) % n, n + (a + 1) % n, n + a) for a in range(n)]
+    return v, f
+
+
+def _caja(dx, dy, z0, z1):
+    x, y = dx / 2, dy / 2
+    v = [(-x, -y, z0), (x, -y, z0), (x, y, z0), (-x, y, z0), (-x, -y, z1), (x, -y, z1), (x, y, z1), (-x, y, z1)]
+    return v, [(3, 2, 1, 0), (4, 5, 6, 7), (0, 1, 5, 4), (1, 2, 6, 5), (2, 3, 7, 6), (3, 0, 4, 7)]
+
+
+def _oculta(ob):
+    """Las colisiones se exportan pero molestan a la vista: se dibujan en alambre."""
+    ob.display_type = "WIRE"
+    ob["rbr_tipo"] = "colision"
+
+
+def _imagen(d, archivo, nombre):
+    img = bpy.data.images.load(os.path.join(d, archivo), check_existing=True)
+    img.name = nombre
+    w, h = img.size
+    p = [max(16, min(2048, 2 ** round(math.log2(max(16, q))))) for q in (w, h)]
+    if tuple(p) != (w, h):
+        img.scale(*p)
+    return img
+
+
+def _limpio(t):
+    import re
+    import unicodedata
+    t = unicodedata.normalize("NFKD", t).encode("ascii", "ignore").decode()
+    return re.sub(r"[^A-Za-z0-9_]+", "_", t)[:32].strip("_") or "sin_nombre"
+
+
+FISICO = {"GRAVEL": "GRAVEL_MEDIUM_SHALLOW", "DIRT": "DIRT_MEDIUM", "GRASS": "GRASS_MEDIUM", "FOREST": "GRASS_SOFT",
+          "ASPHALT": "TARMAC_MEDIUM_CLEAN", "MUD": "DIRT_SOFT", "SAND": "DIRT_SOFT", "ROCK": "ROUGH_VERYROUGH"}
+
+
+def _arbol_textura(nombre, img, suelo=None, camino=False, formato="DXT1"):
+    """Textura RBR (grupo de nodos del addon) con una sola imagen y, si es suelo, su material físico."""
+    tmod = _rbr_modulo("shaders.texture")
+    tree = tmod.setup_texture_node_tree(bpy.context, nombre, camino, texture_format=formato)
+    for n in tree.nodes:
+        if n.bl_idname == "ShaderNodeTexImage":
+            n.image = img
+    if suelo:
+        MID = _rbr_modulo("types").MaterialId
+        g = [getattr(MID, FISICO[suelo] + "_" + h).value for h in ("DRY", "DAMP", "WET")]
+        _rbr_modulo("ffi").set_material_maps(tree, {p: [[g[p // 3]] * 16 for _ in range(16)] for p in range(9)})
+    return tree
+
+
+def _material(nombre, tree=None, color=None, tipo="GEOM_BLOCK", colision=False, uv="UVMap", capa="NEAR"):
+    m = bpy.data.materials.new(nombre)
+    m.use_nodes = True
+    nt = m.node_tree
+    for n in list(nt.nodes):
+        nt.nodes.remove(n)
+    sh = nt.nodes.new("ShaderNodeRBR")
+    sh.mesh_type = tipo
+    if tipo == "GEOM_BLOCK":
+        sh.geom_block_type = capa
+        sh.is_geom_block_collision = colision
+        k = ("Texture 1", "Texture 1 Alpha")
+    else:
+        sh.object_block_type = "BOTH"
+        k = ("Texture", "Texture Alpha")
+    if tree is not None:
+        tx = nt.nodes.new("ShaderNodeRBRTexture")
+        tx.name = "RBR Texture"
+        tx.node_tree = tree
+        tx.location = (-450, 0)
+        u = nt.nodes.new("ShaderNodeUVMap")
+        u.uv_map = uv
+        u.location = (-700, 0)
+        nt.links.new(u.outputs["UV"], tx.inputs["UV"])
+        nt.links.new(tx.outputs["RBR Texture Color"], sh.inputs[k[0]])
+        nt.links.new(tx.outputs["RBR Texture Alpha"], sh.inputs[k[1]])
+    if color is not None:
+        sh.inputs["Color"].default_value = (color[0], color[1], color[2], 1.0)
+    out = nt.nodes.new("ShaderNodeOutputMaterial")
+    out.location = (350, 0)
+    nt.links.new(sh.outputs["Surface"], out.inputs["Surface"])
+    return m
+
+
+def _peso_zona(P, X, Y):
+    """Peso 0..1 dentro del polígono con borde suave de 4 m (igual que en el editor)."""
+    ins = np.zeros(X.shape, bool)
+    d2 = np.full(X.shape, 1e18)
+    for i in range(len(P)):
+        ax, ay = P[i]
+        bx, by = P[i - 1]
+        with np.errstate(divide="ignore", invalid="ignore"):
+            cr = ((ay > Y) != (by > Y)) & (X < (bx - ax) * (Y - ay) / ((by - ay) or 1e-12) + ax)
+        ins ^= cr
+        ux, uy = bx - ax, by - ay
+        t = np.clip(((X - ax) * ux + (Y - ay) * uy) / ((ux * ux + uy * uy) or 1.0), 0, 1)
+        d2 = np.minimum(d2, (ax + ux * t - X) ** 2 + (ay + uy * t - Y) ** 2)
+    s = np.clip((np.where(ins, 1, -1) * np.sqrt(d2) + 2) / 4, 0, 1)
+    return s * s * (3 - 2 * s)
+
+
+def aplicar_texturas(d, J, bloques, camino, piedras):
+    """Texturas cargadas en el editor: pista, piedras y zonas de terreno (mezcladas con la foto satelital)."""
+    T = J.get("texturas") or {}
+    if _rbr_modulo("ffi") is None or np is None:
+        return
+    p = T.get("pista")
+    if p and camino is not None:
+        R = cargar_json(d, J["roadMesh"]["file"])
+        me = camino.data
+        vi = np.empty(len(me.loops), np.int32)
+        me.loops.foreach_get("vertex_index", vi)
+        uvv = np.array(R["uv"], np.float32).reshape(-1, 2) / p["metros"]
+        lay = me.uv_layers.new(name="UVpista")
+        lay.data.foreach_set("uv", uvv[vi].ravel())
+        n = "pista_" + _limpio(p["nombre"])
+        m = _material("rbr_" + n, _arbol_textura(n, _imagen(d, p["file"], n), p["suelo"], camino=True), colision=True, uv="UVpista")
+        me.materials.clear()
+        me.materials.append(m)
+        print("Textura de la pista:", p["nombre"])
+    p = T.get("piedras")
+    if p:
+        n = "piedras_" + _limpio(p["nombre"])
+        tree = _arbol_textura(n, _imagen(d, p["file"], n), p["suelo"])
+        for ob in piedras:
+            me = ob.data
+            choca = ob.get("rbr_choca", 1)
+            co = np.empty(len(me.vertices) * 3, np.float32)
+            me.vertices.foreach_get("co", co)
+            co = co.reshape(-1, 3)
+            vi = np.empty(len(me.loops), np.int32)
+            me.loops.foreach_get("vertex_index", vi)
+            tri = co[vi].reshape(-1, 3, 3)
+            nor = np.abs(np.cross(tri[:, 1] - tri[:, 0], tri[:, 2] - tri[:, 0]))
+            eje = nor.argmax(1)
+            a, b = np.array([1, 0, 0])[eje], np.array([2, 2, 1])[eje]
+            k = np.arange(len(tri))
+            uv = np.stack([tri[k[:, None], np.arange(3)[None], a[:, None]], tri[k[:, None], np.arange(3)[None], b[:, None]]], -1) / p["metros"]
+            lay = me.uv_layers.new(name="UVpiedra")
+            lay.data.foreach_set("uv", uv.astype(np.float32).ravel())
+            me.materials.clear()
+            me.materials.append(_material("rbr_" + n + ("" if choca else "_deco"), tree, colision=bool(choca), uv="UVpiedra"))
+        print("Textura de las piedras:", p["nombre"])
+    zonas = T.get("zonas") or []
+    if zonas and bloques and bloques[0].data.materials:
+        base = bloques[0].data.materials[0]
+        mats = []
+        for z in zonas:
+            n = "zona_" + _limpio(z["zona"] + "_" + z["nombre"])
+            m = base.copy()
+            m.name = "rbr_" + n
+            nt = m.node_tree
+            sh = next(q for q in nt.nodes if q.bl_idname == "ShaderNodeRBR")
+            tx = nt.nodes.new("ShaderNodeRBRTexture")
+            tx.name = "RBR Texture 2"
+            tx.node_tree = _arbol_textura(n, _imagen(d, z["file"], "img_" + n), z["suelo"])
+            tx.location = (-450, -350)
+            u = nt.nodes.new("ShaderNodeUVMap")
+            u.uv_map = "UVzona"
+            u.location = (-700, -350)
+            at = nt.nodes.new("ShaderNodeAttribute")
+            at.attribute_type = "GEOMETRY"
+            at.attribute_name = "mezcla"
+            at.location = (-450, -650)
+            nt.links.new(u.outputs["UV"], tx.inputs["UV"])
+            nt.links.new(tx.outputs["RBR Texture Color"], sh.inputs["Texture 2"])
+            nt.links.new(tx.outputs["RBR Texture Alpha"], sh.inputs["Texture 2 Alpha"])
+            nt.links.new(at.outputs["Alpha"], sh.inputs["Blend"])
+            mats.append(m)
+        nb = 0
+        for ob in bloques:
+            me = ob.data
+            co = np.empty(len(me.vertices) * 3, np.float32)
+            me.vertices.foreach_get("co", co)
+            co = co.reshape(-1, 3)
+            W = np.stack([_peso_zona(z["poly"], co[:, 0], co[:, 1]) for z in zonas])
+            if not (W > 0).any():
+                continue
+            vi = np.empty(len(me.loops), np.int32)
+            me.loops.foreach_get("vertex_index", vi)
+            q = vi.reshape(-1, 4)
+            fw = W[:, q].sum(-1)
+            # si dos zonas se pisan, manda la última de la lista (como en el editor)
+            gana = np.where((fw > 2).any(0), len(zonas) - 1 - (fw[::-1] > 2).argmax(0), fw.argmax(0))
+            hay = fw.max(0) > 0
+            idx = np.where(hay, gana + 1, 0)
+            zl = np.repeat(gana, 4)
+            met = np.array([z["metros"] for z in zonas], np.float32)[zl]
+            me.uv_layers.new(name="UVzona").data.foreach_set("uv", (co[vi, :2] / met[:, None]).astype(np.float32).ravel())
+            c = np.ones((len(vi), 4), np.float32)
+            c[:, 3] = np.where(np.repeat(hay, 4), W[zl, vi], 0)
+            me.color_attributes.new(name="mezcla", type="FLOAT_COLOR", domain="CORNER").data.foreach_set("color", c.ravel())
+            for m in mats:
+                me.materials.append(m)
+            me.polygons.foreach_set("material_index", idx.astype(np.int32))
+            me.update()
+            nb += 1
+        print("Zonas con textura propia: %d en %d bloques" % (len(zonas), nb))
+
+
+def colisiones_arboles(J, col, puntos):
+    """Tronco invisible para cada árbol y zona blanda para cada arbusto."""
+    me = None
+    na = 0
+    for (x, y, z, s, kind) in puntos:
+        if kind == 3:
+            ob = bpy.data.objects.new("blando_arbusto", None)
+            ob.empty_display_type = "SPHERE"
+            ob.empty_display_size = 1.0
+            ob.scale = (0.8 * s, 0.8 * s, 0.9 * s)
+            ob.location = (x, y, z + 0.8 * s)
+            if hasattr(ob, "rbr_object_settings"):
+                ob.rbr_object_settings.soft_collision = True
+                ob.rbr_object_settings.collision_physics.physics = "BUSH"
+        else:
+            if me is None:
+                me = _colision("col_tronco", *_prisma(0.22, -0.3, 4.0), "TREE")
+            ob = bpy.data.objects.new("col_tronco", me)
+            ob.location = (x, y, z)
+            ob.scale = (s, s, s)
+        col.objects.link(ob)
+        _oculta(ob)
+        na += 1
+    print("Colisiones de vegetación:", na)
+
+
+def construir_objetos(d, J, col):
+    """Objetos cargados en el editor 3D: malla + material RBR + colisión, una copia enlazada por instancia."""
+    if not J.get("objetos") or np is None:
+        return
+    from mathutils import Vector
+    D = cargar_json(d, J["objetos"])
+    rbr = _rbr_modulo("shaders.texture") is not None
+    bv = _bvh_suelo(col)
+    modelos = []
+    for O in D["objetos"]:
+        with open(os.path.join(d, O["bin"]), "rb") as f:
+            b = f.read()
+        F = np.frombuffer(b, "<f4", O["nv"] * 8).reshape(-1, 8)
+        I = np.frombuffer(b, "<u4", O["ni"], O["nv"] * 32)
+        nom = _limpio(O["nombre"])
+        mats = []
+        for k, M in enumerate(O["mats"]):
+            n = "%s_%d" % (nom, k)
+            if M["tex"]:
+                img = _imagen(d, M["tex"], n)
+            else:
+                img = bpy.data.images.new(n, 16, 16)
+                img.pixels.foreach_set(np.tile(np.array(M["color"] + [M["op"]], np.float32), 256))
+                img.filepath_raw = os.path.join(d, "objetos", n + ".png")
+                img.file_format = "PNG"
+                img.save()
+            if rbr:
+                alfa = M["alfa"] or M["op"] < 0.99
+                exacta = O["colision"] == "edificio"
+                tr = _arbol_textura(n, img, "ROCK" if exacta and not alfa else None, formato="DXT5" if alfa else "DXT1")
+                mats.append(_material("rbr_" + n, tr, color=M["color"] if M["tex"] else None, tipo="OBJECT_BLOCK" if alfa else "GEOM_BLOCK",
+                                      colision=exacta and not alfa, capa="NEAR" if exacta else "ANY"))
+            else:
+                m = bpy.data.materials.new(n)
+                m.use_nodes = True
+                ti = m.node_tree.nodes.new("ShaderNodeTexImage")
+                ti.image = img
+                m.node_tree.links.new(ti.outputs["Color"], m.node_tree.nodes["Principled BSDF"].inputs["Base Color"])
+                mats.append(m)
+        fcs, mi = [], []
+        for P in O["partes"]:
+            q = I[P["i0"]:P["i0"] + P["ni"]].reshape(-1, 3).astype(np.int64) + P["v0"]
+            q = q[(q[:, 0] != q[:, 1]) & (q[:, 1] != q[:, 2]) & (q[:, 0] != q[:, 2])]
+            fcs.append(q)
+            mi.append(np.full(len(q), P["mat"], np.int32))
+        q = np.concatenate(fcs)
+        mi = np.concatenate(mi)
+        me = bpy.data.meshes.new(nom)
+        me.vertices.add(len(F))
+        me.vertices.foreach_set("co", F[:, :3].astype(np.float32).ravel())
+        me.loops.add(len(q) * 3)
+        me.loops.foreach_set("vertex_index", q.astype(np.int32).ravel())
+        me.polygons.add(len(q))
+        me.polygons.foreach_set("loop_start", np.arange(len(q), dtype=np.int32) * 3)
+        for m in mats:
+            me.materials.append(m)
+        me.polygons.foreach_set("material_index", mi)
+        me.uv_layers.new(name="UVMap").data.foreach_set("uv", F[q.ravel(), 6:8].astype(np.float32).ravel())
+        me.update(calc_edges=True)
+        me.normals_split_custom_set_from_vertices(F[:, 3:6].tolist())
+        if O["maxTris"] and len(q) > O["maxTris"]:
+            tmp = bpy.data.objects.new("tmp", me)
+            col.objects.link(tmp)
+            md = tmp.modifiers.new("liviano", "DECIMATE")
+            md.ratio = O["maxTris"] / len(q)
+            me2 = bpy.data.meshes.new_from_object(tmp.evaluated_get(bpy.context.evaluated_depsgraph_get()))
+            bpy.data.objects.remove(tmp)
+            bpy.data.meshes.remove(me)
+            me2.name = nom
+            me = me2
+            print("%s: %d -> %d triángulos" % (O["nombre"], len(q), len(me.polygons)))
+        dx, alto, dy = O["dim"]
+        c, cm = O["colision"], None
+        if c in ("arbol", "poste"):
+            cm = _colision("col_" + nom, *_prisma(max(0.05, O["radio"]), -0.3, min(alto, 6.0)), "TREE" if c == "arbol" else "METAL_POLE")
+        elif c in ("roca", "barrera"):
+            cm = _colision("col_" + nom, *_caja(dx * (0.85 if c == "roca" else 1), dy * (0.85 if c == "roca" else 1), -0.3, alto * (0.9 if c == "roca" else 1)), "ROCK" if c == "roca" else "METAL_BARRIER", "LARGE" if c == "roca" and max(dx, dy) > 1.5 else "MEDIUM")
+        modelos.append((O, me, cm))
+    n = nc = 0
+    for (k, x, y, dz, giro, s, z) in D["instancias"]:
+        O, me, cm = modelos[k]
+        h = bv.ray_cast(Vector((x, y, 5000.0)), Vector((0, 0, -1))) if bv else (None,)
+        z = (h[0].z if h[0] is not None else z) + dz
+        for m, q in ((me, False), (cm, True)):
+            if m is None:
+                continue
+            ob = bpy.data.objects.new(m.name, m)
+            ob.location = (x, y, z)
+            ob.rotation_euler = (0, 0, giro)
+            ob.scale = (s, s, s)
+            col.objects.link(ob)
+            if q:
+                _oculta(ob)
+                nc += 1
+            else:
+                ob["rbr_tipo"] = "objeto"
+        if O["colision"] == "arbusto":
+            dx, alto, dy = O["dim"]
+            ob = bpy.data.objects.new("blando_" + me.name, None)
+            ob.empty_display_type = "SPHERE"
+            ob.empty_display_size = 1.0
+            ob.scale = (dx * s / 2, dy * s / 2, alto * s / 2)
+            ob.location = (x, y, z + alto * s / 2)
+            ob.rotation_euler = (0, 0, giro)
+            if hasattr(ob, "rbr_object_settings"):
+                ob.rbr_object_settings.soft_collision = True
+                ob.rbr_object_settings.collision_physics.physics = "BUSH"
+            col.objects.link(ob)
+            _oculta(ob)
+            nc += 1
+        n += 1
+    print("Objetos del editor: %d (%d modelos), %d colisiones" % (n, len(modelos), nc))
 
 
 def configurar_rbr(J, bloques, camino, img, extras=()):
@@ -470,6 +844,16 @@ def configurar_rbr(J, bloques, camino, img, extras=()):
         for o in list(bloques) + ([camino] if camino else []) + [e for e in extras if e]:
             o.data.materials.clear()
             o.data.materials.append(m)
+        deco = [e for e in extras if not e.get("rbr_choca", 1)]
+        if deco:
+            m0 = m.copy()
+            m0.name = "rbr_suelo_deco"
+            for n in m0.node_tree.nodes:
+                if n.bl_idname == "ShaderNodeRBR":
+                    n.is_geom_block_collision = False
+            for e in deco:
+                e.data.materials.clear()
+                e.data.materials.append(m0)
         st = bpy.context.scene.rbr_scene_settings
         # los de este tramo (si ya habia otro importado, Blender los renombra con .001)
         propios = bloques[0].users_collection[0].objects
@@ -480,6 +864,7 @@ def configurar_rbr(J, bloques, camino, img, extras=()):
         print("Addon RBR configurado: material RBR, Driveline y CarLocation asignados. Falta elegir Track ID y carpeta de exportación.")
         return True
     except Exception as e:
+        FALLAS.append("configuración del addon: %r" % e)
         print("No se pudo configurar el addon RBR automáticamente:", repr(e))
         return False
 
@@ -501,7 +886,7 @@ def configurar_superficies(d, J, camino):
         MID = importlib.import_module(base + ".types").MaterialId
         tmod = importlib.import_module(base + ".shaders.texture")
         ffi = importlib.import_module(base + ".ffi")
-        bloques = [o for o in bpy.data.objects if o.name.startswith("GeomBlock")]
+        bloques = [o for o in (camino.users_collection[0].objects if camino is not None else bpy.data.objects) if o.name.startswith("GeomBlock")]
         if not bloques or not bloques[0].data.materials:
             return False
         mat = bloques[0].data.materials[0]
@@ -534,8 +919,9 @@ def configurar_superficies(d, J, camino):
                8: mid("ROUGH_VERYROUGH_DRY", "ROUGH_VERYROUGH_DAMP", "ROUGH_VERYROUGH_WET")}
         NT = 9
         NC = NT * 16
-        idx = np.arange(NC * 16) * w // (NC * 16)
-        c2 = cls[np.ix_(idx, idx)].reshape(NC, 16, NC, 16).transpose(0, 2, 1, 3).reshape(NC, NC, 256)
+        ix = np.arange(NC * 16) * w // (NC * 16)
+        iy = np.arange(NC * 16) * h // (NC * 16)   # la imagen puede no ser cuadrada
+        c2 = cls[np.ix_(iy, ix)].reshape(NC, 16, NC, 16).transpose(0, 2, 1, 3).reshape(NC, NC, 256)
         cnt = np.stack([(c2 == k).sum(-1) for k in range(9)], -1).astype(np.float32)
         for k in (0, 4):   # el camino (6-8 m) es más fino que una celda: grava/asfalto cuentan solo si dominan la celda
             cnt[..., k] = np.where(cnt[..., k] >= 128, cnt[..., k], 0)
@@ -574,6 +960,7 @@ def configurar_superficies(d, J, camino):
         print("Superficies RBR por zona: grilla de %dx%d celdas (~%.0f m); camino aparte (grava)." % (NC, NC, (J["bounds"]["xMax"] - J["bounds"]["xMin"]) / NC))
         return True
     except Exception as e:
+        FALLAS.append("superficies: %r" % e)
         print("No se pudieron asignar las superficies por zona:", repr(e))
         return False
 
@@ -748,6 +1135,7 @@ def configurar_extras(d, J, sol=None):
     except Exception as e:
         import traceback
         traceback.print_exc()
+        FALLAS.append("eventos, notas y clima: %r" % e)
         print("No se pudieron configurar los extras RBR:", repr(e))
         return False
 
@@ -769,10 +1157,18 @@ def main():
     try:
         material_arboles(_arb)
     except Exception as e:
+        FALLAS.append('material de los árboles: %r' % e)
         print('Material de arboles no asignado:', repr(e))
     piedras = construir_piedras(d, J, col, mat)
-    configurar_rbr(J, bloques, camino, mat.node_tree.nodes["Image Texture"].image if mat.node_tree.nodes.get("Image Texture") else None, (piedras,))
+    configurar_rbr(J, bloques, camino, mat.node_tree.nodes["Image Texture"].image if mat.node_tree.nodes.get("Image Texture") else None, piedras)
     configurar_superficies(d, J, camino)
+    for paso, fn in (("texturas", lambda: aplicar_texturas(d, J, bloques, camino, piedras)), ("objetos", lambda: construir_objetos(d, J, col))):
+        try:
+            fn()
+        except Exception as e:
+            import traceback
+            traceback.print_exc()
+            FALLAS.append("%s: %r" % (paso, e))
     sol = bpy.data.objects.new("Sol", bpy.data.lights.new("Sol", "SUN"))
     sol.rotation_euler = (math.radians(50), 0.0, math.radians(120))
     col.objects.link(sol)
