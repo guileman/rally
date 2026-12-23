@@ -6,6 +6,23 @@ Editor de tramos para Richard Burns Rally, con simulador incluido, en un solo ar
 - Caja automática o manual, teclas reasignables.
 - VR: botón "Entrar en VR" (requiere abrirlo por https).
 
+## Cómo abrirlo
+
+GitHub no ejecuta el programa: descargá [`index.html`](index.html) (botón **Download raw file**, arriba a la derecha del archivo) y abrilo con Chrome o Edge.
+
+## Editar en 3D
+
+Generá un tramo con **Generar circuito y conducir** (o **Test rápido**) y, con el auto en pantalla, tocá **✏ Editar en 3D** en la columna izquierda.
+
+- **Insertar y mover** objetos propios (`.glb`, `.fbx`, `.obj`, `.stl`), con tamaño real y colisión.
+- **Brochas** de piedras y vegetación, y modo borrar.
+- **Camino:** repetir un objeto a lo largo de la pista.
+- **Texturas** propias para la pista, las piedras y cada zona de terreno.
+
+## Exportar a RBR sin abrir Blender
+
+El `.zip` exportado trae `EXPORTAR_A_RBR.bat`: descomprimilo y hacé doble clic. Necesita Blender 5.2 con el addon RBR Track Exporter.
+
 ## Exportar a Blender / Richard Burns Rally
 
 Con un tramo cargado: botón **📦 Exportar** (o en el menú de pausa). Genera un `.zip` con terreno, textura satelital,
