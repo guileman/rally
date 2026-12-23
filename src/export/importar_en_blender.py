@@ -1,6 +1,6 @@
 # -*- coding: utf-8 -*-
 """
-Importa en Blender el tramo exportado por el simulador de rally.
+Importa en Blender el tramo exportado por RBR Track Editor.
 
 Uso: abrí Blender (3.1 / 3.2 recomendado para el addon "RBR Track Exporter"),
 pestaña Scripting > Abrir este archivo > Run Script.
@@ -182,13 +182,13 @@ def construir_driveline(J, col):
     return ob
 
 
-def _altura_suelo(x, y):
+def _altura_suelo(x, y, col):
     """Altura mas alta entre terreno y camino en (x, y); evita que el auto nazca bajo el suelo."""
     from mathutils import Vector
     from mathutils.bvhtree import BVHTree
     mejor = -1e9
-    for o in bpy.data.objects:
-        if o.type != "MESH" or not (o.name.startswith("GeomBlock") or o.name == "camino"):
+    for o in col.objects:
+        if o.type != "MESH" or not o.name.startswith(("GeomBlock", "camino")):
             continue
         me = o.data
         me.calc_loop_triangles()
@@ -207,7 +207,7 @@ def construir_marcadores(J, col):
     e.empty_display_type = "ARROWS"
     e.empty_display_size = 2.0
     e.location = tuple(C["pos"])
-    e.location.z = max(e.location.z, _altura_suelo(e.location.x, e.location.y) + 0.3)
+    e.location.z = max(e.location.z, _altura_suelo(e.location.x, e.location.y, col) + 0.3)
     # el eje Y local del empty mira hacia donde arranca el auto
     e.rotation_euler = (0.0, 0.0, math.atan2(-C["dir"][0], C["dir"][1]))
     col.objects.link(e)
@@ -252,11 +252,11 @@ def construir_casas(d, J, col):
     return ob
 
 
-def _bvh_suelo():
+def _bvh_suelo(col):
     from mathutils.bvhtree import BVHTree
     V, T = [], []
-    for o in bpy.data.objects:
-        if o.type == "MESH" and (o.name.startswith("GeomBlock") or o.name == "camino"):
+    for o in col.objects:
+        if o.type == "MESH" and o.name.startswith(("GeomBlock", "camino")):
             me = o.data
             me.calc_loop_triangles()
             k = len(V)
@@ -268,14 +268,14 @@ def _bvh_suelo():
 
 def construir_arboles(d, J, col):
     """Arboles reales: tronco + copa de bajo poliedro, agrupados por celda de 100 m, con material RBR
-    (OBJECT_BLOCK), colision TREE (arboles) o BUSH (arbustos). La copa arranca a >1.8 m: el auto pasa por debajo."""
+    (OBJECT_BLOCK), colision TREE (arboles) o BUSH (arbustos)."""
     nombre = J.get("treesFile")
     if not nombre:
         return []
     from mathutils import Vector
     import numpy as np
     B = J["bounds"]
-    bv = _bvh_suelo()
+    bv = _bvh_suelo(col)
     alturas = {0: 12.0, 1: 9.0, 2: 10.0, 3: 2.0}
     celdas = {}
     with open(os.path.join(d, nombre), "r", encoding="utf-8") as f:
@@ -346,9 +346,10 @@ def construir_arboles(d, J, col):
         ob = bpy.data.objects.new(me.name, me)
         col.objects.link(ob)
         ob["rbr_tipo"] = "arboles"
-        cp = ob.rbr_object_settings.collision_physics
-        cp.physics = "BUSH" if arbusto else "TREE"
-        cp.size = "MEDIUM"
+        if hasattr(ob, "rbr_object_settings"):  # solo con el addon instalado
+            cp = ob.rbr_object_settings.collision_physics
+            cp.physics = "BUSH" if arbusto else "TREE"
+            cp.size = "MEDIUM"
         objs.append(ob)
     print("Arboles reales: %d objetos, %d arboles/arbustos" % (len(objs), sum(len(v) for v in celdas.values())))
     return objs
@@ -359,7 +360,7 @@ def material_arboles(objs):
     tmod = _rbr_modulo("shaders.texture")
     if tmod is None or not objs:
         return
-    img = bpy.data.images["arbol.png"]
+    img = next(i for i in reversed(bpy.data.images) if i.name.startswith("arbol.png"))
     tree = tmod.setup_texture_node_tree(bpy.context, "arbol", False)
     for n in tree.nodes:
         if n.bl_idname == "ShaderNodeTexImage":
@@ -470,8 +471,10 @@ def configurar_rbr(J, bloques, camino, img, extras=()):
             o.data.materials.clear()
             o.data.materials.append(m)
         st = bpy.context.scene.rbr_scene_settings
-        st.driveline = bpy.data.objects["Driveline"]
-        st.car_location = bpy.data.objects["CarLocation"]
+        # los de este tramo (si ya habia otro importado, Blender los renombra con .001)
+        propios = bloques[0].users_collection[0].objects
+        st.driveline = next(o for o in propios if o.name.startswith("Driveline"))
+        st.car_location = next(o for o in propios if o.name.startswith("CarLocation"))
         st.track_name = J["name"][:40]
         st.surface = "GRAVEL"
         print("Addon RBR configurado: material RBR, Driveline y CarLocation asignados. Falta elegir Track ID y carpeta de exportación.")
@@ -655,7 +658,7 @@ def _notas_del_copiloto(pts, acc, Id):
     return out
 
 
-def configurar_extras(d, J):
+def configurar_extras(d, J, sol=None):
     """Con el addon RBR: eventos (inicio, parciales, llegada, fin), notas del copiloto por curvatura, brake wall
     (polígono cerrado alrededor del área), zona de registro, juegos de tinte (mañana/mediodía/tarde/nublado),
     tipos de superficie seco/húmedo/mojado y un clima por cada juego de tinte."""
@@ -665,7 +668,7 @@ def configurar_extras(d, J):
     try:
         Id = _rbr_modulo("types").PacenoteId
         S = scn.rbr_scene_settings
-        dl = bpy.data.objects.get("Driveline")
+        dl = bpy.context.scene.rbr_scene_settings.driveline or bpy.data.objects.get("Driveline")
         D = J["driveline"]
         pts = D["points"]
         acc = _dist_acumulada(pts)
@@ -714,7 +717,7 @@ def configurar_extras(d, J):
         # superficies, tintes y clima
         S.surface_type_dry = S.surface_type_damp = S.surface_type_wet = True
         S.tint_set_morning = S.tint_set_noon = S.tint_set_evening = S.tint_set_overcast = True
-        sol = bpy.data.objects.get("Sol")
+        sol = sol or bpy.data.objects.get("Sol")
         climas = [("MORNING", "morning", "CLEAR"), ("NOON", "noon", "PART_CLOUD"),
                   ("EVENING", "evening", "PART_CLOUD"), ("OVERCAST", "overcast", "HEAVY_CLOUD")]
         for ts, nombre, cielo in climas:
@@ -770,10 +773,10 @@ def main():
     piedras = construir_piedras(d, J, col, mat)
     configurar_rbr(J, bloques, camino, mat.node_tree.nodes["Image Texture"].image if mat.node_tree.nodes.get("Image Texture") else None, (piedras,))
     configurar_superficies(d, J, camino)
-    configurar_extras(d, J)
     sol = bpy.data.objects.new("Sol", bpy.data.lights.new("Sol", "SUN"))
     sol.rotation_euler = (math.radians(50), 0.0, math.radians(120))
     col.objects.link(sol)
+    configurar_extras(d, J, sol)
     # Visor: planos de recorte amplios (si no, al alejarse el terreno de 2 km se corta) y encuadre de todo el tramo.
     for win in bpy.context.window_manager.windows:
         for area in win.screen.areas:

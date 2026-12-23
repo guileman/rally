@@ -14,7 +14,7 @@ Qué se verificó y qué no está al final (sección 6).
 | Archivo | Para qué |
 |---|---|
 | `exportador-circuito-rbr.html` | Solo genera y exporta. Botón **Generar y exportar**. Sin conducción. |
-| `simulador-rally-v2-*.html` | El simulador completo. Botón **📦 Exportar** (en pantalla o en la pausa) con el tramo cargado. |
+| `rbr-track-editor-*.html` | El simulador completo. Botón **📦 Exportar** (en pantalla o en la pausa) con el tramo cargado. |
 
 Se abren con doble clic en Chrome o Edge. Hace falta internet para el mapa real; hay un mapa demo sin conexión.
 

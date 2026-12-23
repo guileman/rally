@@ -14,6 +14,6 @@ s = s.replace(">Generar circuito y conducir</button>", ">Generar y exportar</but
 # ocultar lo que necesita simulación en el inicio
 css = "#btnTest,#btnGoCars,#btnGoQuality,.homeKeys,#btnGenerateExp{display:none!important}"
 s = s.replace("</style>", css + "\n</style>", 1)
-s = s.replace("<title>", "<title>Exportador de circuitos · ", 1)
+s = s.replace("<title>", "<title>Exportador · ", 1)
 open(dst, "w", encoding="utf-8").write(s)
 print("OK", dst, len(s))

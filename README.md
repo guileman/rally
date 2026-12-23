@@ -1,6 +1,6 @@
-# Simulador de rally
+# RBR Track Editor
 
-Simulador de rally 3D en un solo archivo HTML (`index.html`). Se juega en el navegador, con modo VR (WebXR) para Meta Quest.
+Editor de tramos para Richard Burns Rally, con simulador incluido, en un solo archivo HTML (`index.html`). Se juega en el navegador, con modo VR (WebXR) para Meta Quest.
 
 - Autos: Focus, Polo, Subaru y buggy diésel.
 - Caja automática o manual, teclas reasignables.

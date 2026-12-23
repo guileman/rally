@@ -1,6 +1,6 @@
-# Tramo exportado del simulador de rally → Blender → Richard Burns Rally
+# Tramo exportado de RBR Track Editor → Blender → Richard Burns Rally
 
-Esta carpeta la generó el simulador. Contiene el terreno y todo lo necesario para
+Esta carpeta la generó RBR Track Editor. Contiene el terreno y todo lo necesario para
 continuar en Blender y después exportar con el addon **RBR Track Exporter**.
 
 ## Contenido
