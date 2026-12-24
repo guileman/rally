@@ -3,10 +3,25 @@
 Uso: python3 tools/patch_edit3d.py [index.html]  (después de patch_export / zonas / fondo, idempotente)"""
 import sys, os, re
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+
+
+def leer_js():
+    """edit3d.js con los objetos incluidos (src/edit3d/objetos/*.glb) embebidos en base64."""
+    import base64, hashlib, json
+    pre = []
+    for ident, arch, nombre, col, radio in (("pre_pino", "pino_juego", "Pino", "arbol", 0.15), ("pre_casa_galeria", "casa_galeria", "Casa con galería", "edificio", 0.25),
+                                            ("pre_casa_ladrillo", "casa_ladrillo", "Casa de ladrillo", "edificio", 0.25)):
+        b = open(os.path.join(ROOT, "src/edit3d/objetos", arch + ".glb"), "rb").read()
+        pre.append({"id": ident, "nombre": nombre, "col": col, "radio": radio, "ver": hashlib.sha1(b).hexdigest()[:8], "b64": base64.b64encode(b).decode()})
+    js = open(os.path.join(ROOT, "src/edit3d/edit3d.js"), encoding="utf-8").read()
+    assert js.count("__ED3_PRE__") == 1
+    return js.replace("__ED3_PRE__", json.dumps(pre, ensure_ascii=False))
+
+
 f = sys.argv[1] if len(sys.argv) > 1 else os.path.join(ROOT, "index.html")
 s = open(f, encoding="utf-8").read()
 if "/*ED3-BEGIN*/" in s:
-    s = re.sub(r"  /\*ED3-BEGIN\*/.*?/\*ED3-END\*/\n", lambda m: "  /*ED3-BEGIN*/\n" + open(os.path.join(ROOT, "src/edit3d/edit3d.js"), encoding="utf-8").read() + "  /*ED3-END*/\n", s, flags=re.S)
+    s = re.sub(r"  /\*ED3-BEGIN\*/.*?/\*ED3-END\*/\n", lambda m: "  /*ED3-BEGIN*/\n" + leer_js() + "  /*ED3-END*/\n", s, flags=re.S)
     open(f, "w", encoding="utf-8").write(s); print("OK editor 3D (actualizado)"); sys.exit()
 
 
@@ -16,7 +31,7 @@ def rep(a, b, n=1):
     s = s.replace(a, b)
 
 
-js = open(os.path.join(ROOT, "src/edit3d/edit3d.js"), encoding="utf-8").read()
+js = leer_js()
 rep("  // src/main.js\n", "  /*ED3-BEGIN*/\n" + js + "  /*ED3-END*/\n  // src/main.js\n")
 # datos del tramo que necesita el editor (traza, marco geográfico y zonas)
 rep("if (__eo) { await expOnlyFlow(o, e); }", "o.__te = { path: i2, frame: n.frame, zonas: zonasClone(ov ? ov.zonas || null : settings.zonas) };\n      if (__eo) { await expOnlyFlow(o, e); }")

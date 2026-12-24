@@ -74,6 +74,27 @@
       return { ...t, x: a, z: b };
     }) });
   }
+  // ---- objetos incluidos con el programa: se agregan a la biblioteca una sola vez (si los borrás, no vuelven)
+  var ED3_PRE = __ED3_PRE__;
+  function ed3Pre() {
+    return ed3.pre = ed3.pre || (async () => {
+      let no = [];
+      try {
+        no = JSON.parse(localStorage.getItem("rbrte.preNo") || "[]");
+      } catch {
+      }
+      for (const p of ED3_PRE) {
+        const h = ed3.lib.get(p.id);
+        if (no.includes(p.id) || h && h.ver === p.ver) continue;
+        try {
+          const f = new File([Uint8Array.from(atob(p.b64), (c) => c.charCodeAt(0))], p.nombre + ".glb");
+          await ed3AddObj([f], { id: p.id, ver: p.ver, col: h ? h.col : p.col, radio: h ? h.radio : p.radio, esc: h ? h.esc : 1 });
+        } catch (e) {
+          console.error("objeto incluido", p.id, e);
+        }
+      }
+    })();
+  }
   /** Carga biblioteca + escena guardada para este mundo (idempotente por mundo). */
   function ed3Load(world) {
     if (ed3.world === world && ed3.loaded) return ed3.loaded;
@@ -92,6 +113,7 @@
       const [L, T, S] = await Promise.all([ed3All("lib"), ed3All("tex"), ed3All("scene")]);
       for (const o of L) ed3.lib.has(o.id) || ed3.lib.set(o.id, o);
       for (const o of T) ed3.tex.has(o.id) || ed3.tex.set(o.id, o);
+      await ed3Pre();
       const F = ed3Frame(), b = world.bounds;
       let sc = S.find((s) => s.id === ed3.key);
       if (!sc && F.geo) {
@@ -206,7 +228,7 @@
     return t;
   }
   // ---- importar un modelo 3D (glb, gltf, obj, fbx, stl, dae, 3mf, ply, 3ds) a un formato propio y simple
-  async function ed3AddObj(files) {
+  async function ed3AddObj(files, fijo) {
     const r0 = await parseCarFiles(files), root = r0;
     root.updateMatrixWorld(true);
     const parts = /* @__PURE__ */ new Map(), v = new Vector3(), nm = new Matrix3(), box = new Box3();
@@ -265,6 +287,8 @@
     o.tris = o.partes.reduce((s, p) => s + p.idx.length / 3, 0);
     if (o.tris > 8e3) o.cap = 8e3;
     ed3Center(o);
+    fijo && Object.assign(o, fijo);
+    fijo && ed3Free(o);
     o.avisos = r0.userData && r0.userData.meshcarWarnings || [];
     o.thumb = await ed3Thumb(o);
     ed3.lib.set(o.id, o);
@@ -1121,6 +1145,10 @@
         ed3Free(o);
         ed3.items = ed3.items.filter((t) => t.ref !== o.id);
         ed3.lib.delete(o.id);
+        if (ED3_PRE.some((p) => p.id === o.id)) try {
+          localStorage.setItem("rbrte.preNo", JSON.stringify([...new Set(JSON.parse(localStorage.getItem("rbrte.preNo") || "[]")).add(o.id)]));
+        } catch {
+        }
         ed3Del("lib", o.id);
         ed3.ref = null;
         ed3.sel = null;
