@@ -5,8 +5,8 @@
   var ED3_SUELOS = [["GRAVEL", "Grava"], ["DIRT", "Tierra"], ["GRASS", "Pasto"], ["FOREST", "Bosque"], ["ASPHALT", "Asfalto"], ["MUD", "Barro"], ["SAND", "Arena"], ["ROCK", "Roca"]];
   var ED3_COLS = [["ninguna", "Ninguna (se atraviesa)"], ["arbol", "Árbol (tronco)"], ["arbusto", "Arbusto (frena suave)"], ["poste", "Poste"], ["roca", "Roca"], ["barrera", "Barrera / caja"], ["edificio", "Edificio (malla exacta)"]];
   var ED3_VEG = { _arbol: { nombre: "Árbol simple", alto: 10, kind: 0 }, _arbusto: { nombre: "Arbusto simple", alto: 2, kind: 3 } };
-  var ED3_MAXR = 5000, ED3_MAXO = 5000;
-  var ed3 = { world: null, on: false, items: [], undo: [], redo: [], lib: new Map(), tex: new Map(), pista: null, piedras: null, zonas: {}, zl: [], sel: null, tool: "sel", ref: null, nid: 1, meshes: new Map(), key: null, loaded: null };
+  var ED3_RMAX = 60, ED3_MAXR = 5000, ED3_MAXO = 5000;
+  var ed3 = { world: null, on: false, items: [], undo: [], redo: [], lib: new Map(), tex: new Map(), pista: null, piedras: null, zonas: {}, bor: [], zl: [], sel: null, tool: "sel", ref: null, nid: 1, meshes: new Map(), key: null, loaded: null };
   // ---- almacenamiento
   function ed3Db() {
     if (ed3.dbp) return ed3.dbp;
@@ -69,7 +69,10 @@
     clearTimeout(ed3.st);
     ed3.dirty = false;
     const F = ed3Frame();
-    await ed3Put("scene", { id: ed3.key, geo: F.geo, at: Date.now(), pista: ed3.pista, piedras: ed3.piedras, zonas: ed3.zonas, items: ed3.items.map((t) => {
+    await ed3Put("scene", { id: ed3.key, geo: F.geo, at: Date.now(), pista: ed3.pista, piedras: ed3.piedras, zonas: ed3.zonas, bor: ed3.bor.map((c) => {
+      const [x, z] = F.to(c.x, c.z);
+      return { ...c, x, z };
+    }), items: ed3.items.map((t) => {
       const [a, b] = F.to(t.x, t.z);
       return { ...t, x: a, z: b };
     }) });
@@ -106,6 +109,7 @@
     ed3.sel = null;
     ed3.pista = ed3.piedras = null;
     ed3.zonas = {};
+    ed3.bor = [];
     ed3.rd = null;
     ed3.key = ed3Key(world);
     ed3.zl = ed3Zonas(world);
@@ -118,10 +122,10 @@
       let sc = S.find((s) => s.id === ed3.key);
       if (!sc && F.geo) {
         // la traza cambió: se busca la última escena guardada en este mismo lugar
-        const near = S.filter((s) => s.geo && s.items.length && s.items.filter((t) => {
+        const pts = (s) => s.items.concat(s.bor || []), near = S.filter((s) => s.geo && pts(s).length && pts(s).filter((t) => {
           const [x, z] = F.from(t.x, t.z);
           return x > b.xMin && x < b.xMax && z > b.zMin && z < b.zMax;
-        }).length > s.items.length * 0.6).sort((p, q) => q.at - p.at);
+        }).length > pts(s).length * 0.6).sort((p, q) => q.at - p.at);
         sc = near[0];
         if (sc) ed3.aviso = "Se recuperaron los objetos de una versión anterior de este tramo.";
       }
@@ -129,6 +133,10 @@
       ed3.pista = ed3.tex.has(sc.pista) ? sc.pista : null;
       ed3.piedras = ed3.tex.has(sc.piedras) ? sc.piedras : null;
       ed3.zonas = sc.zonas || {};
+      ed3.bor = (sc.bor || []).map((c) => {
+        const [x, z] = F.from(c.x, c.z);
+        return { ...c, x, z };
+      });
       ed3.items = sc.items.map((t) => {
         const [x, z] = F.from(t.x, t.z);
         return { ...t, x, z, i: ed3.nid++ };
@@ -570,7 +578,7 @@
     }
   }
   // ---- cambios con deshacer
-  var ed3Snap = () => JSON.stringify([ed3.items, ed3.pista, ed3.piedras, ed3.zonas]);
+  var ed3Snap = () => JSON.stringify([ed3.items, ed3.pista, ed3.piedras, ed3.zonas, ed3.bor]);
   function ed3Do(fn) {
     const a = ed3Snap();
     fn();
@@ -589,10 +597,11 @@
     const A = rev ? ed3.redo : ed3.undo, B = rev ? ed3.undo : ed3.redo;
     if (!A.length) return;
     B.push(ed3Snap());
-    [ed3.items, ed3.pista, ed3.piedras, ed3.zonas] = JSON.parse(A.pop());
+    [ed3.items, ed3.pista, ed3.piedras, ed3.zonas, ed3.bor] = JSON.parse(A.pop());
     ed3.items = ed3.items.filter((t) => t.k !== "o" || ed3.lib.has(t.ref));
     ed3Sync();
     ed3Ground();
+    ed3Auto();
     ed3Save();
     ed3Ui();
   }
@@ -655,11 +664,6 @@
   // ---- brochas
   function ed3Brush(x, z) {
     const u = ed3.br, R = u.radio;
-    if (u.borrar) {
-      ed3.items = ed3.items.filter((t) => t.k === "o" && u.que !== "todo" || (u.que === "piedras" && t.k !== "r") || (u.que === "veg" && t.k === "r") || Math.hypot(t.x - x, t.z - z) > R);
-      ed3Sync();
-      return;
-    }
     const roca = u.que === "piedras", tot = ed3.items.filter((t) => t.k === "r" === roca).length, max = roca ? ED3_MAXR : ED3_MAXO;
     const cer = ed3.items.filter((t) => t.k === "r" === roca && Math.hypot(t.x - x, t.z - z) < R + 4);
     let hay = cer.filter((t) => Math.hypot(t.x - x, t.z - z) <= R).length, obj = Math.max(1, Math.round(u.dens * Math.PI * R * R / 100));
@@ -684,6 +688,106 @@
     }
     ed3Sync();
   }
+  // ---- borrar: lo puesto a mano se quita de la lista; lo que generó el mapa se oculta con círculos guardados (ed3.bor)
+  function ed3Toca(c, x, z, w, d, yaw) {
+    // el centro cae en el círculo, o el centro del círculo cae sobre la planta del objeto
+    const dx = c.x - x, dz = c.z - z;
+    if (dx * dx + dz * dz <= c.r * c.r) return true;
+    if (!w) return false;
+    const a = Math.cos(yaw), b = -Math.sin(yaw);
+    return Math.abs(dx * a + dz * b) <= w / 2 && Math.abs(-dx * b + dz * a) <= d / 2;
+  }
+  var ed3Tipo = (t) => t.k === "r" ? "piedras" : t.k === "v" || /^arb/.test(ed3.lib.get(t.ref).col) ? "veg" : "obj";
+  var ed3Es = (c, tipo) => c.q === "todo" || c.q === tipo;
+  function ed3Quitado(tipo, x, z, w, d, yaw) {
+    return ed3.bor.some((c) => ed3Es(c, tipo) && ed3Toca(c, x, z, w, d, yaw));
+  }
+  /** Marca lo generado por el mapa que tocan los círculos L; devuelve cuántos elementos nuevos quedaron ocultos. */
+  function ed3Mask(L, todo) {
+    const w = ed3.world, V = w.v2, T = V && V.trees || w.vegetation && w.vegetation.trees || { count: 0 }, R = V && V.rocks || { count: 0 }, B = w.buildings || [];
+    let q = w.__q;
+    if (!q || todo || q.a.length !== T.count || q.p.length !== R.count) q = w.__q = { T, R, B, a: new Uint8Array(T.count), p: new Uint8Array(R.count), c: new Uint8Array(B.length) };
+    let n = 0;
+    for (const c of L) {
+      const r2 = c.r * c.r, pts = (P, m) => {
+        for (let i = 0; i < P.count; i++) if (!m[i] && (P.x[i] - c.x) ** 2 + (P.z[i] - c.z) ** 2 <= r2) m[i] = 1, n++;
+      };
+      ed3Es(c, "veg") && pts(T, q.a);
+      ed3Es(c, "piedras") && pts(R, q.p);
+      ed3Es(c, "obj") && B.forEach((b, i) => {
+        if (!q.c[i] && ed3Toca(c, b.cx, b.cz, b.w, b.d, b.yaw)) q.c[i] = 1, n++;
+      });
+    }
+    return n;
+  }
+  /** Lleva las marcas a la vista. Sin argumento recalcula todo (cargar, deshacer); con un círculo aplica solo ese. */
+  function ed3Auto(c) {
+    const w = ed3.world, S = game && game.world === w && game.scene;
+    if (!S) return;
+    if (!c && !ed3.bor.length && !w.__q) return;
+    c || ed3Mask(ed3.bor, true);
+    const T = S.trees, R = S.rocks, q = w.__q;
+    if (T && !T.ready || R && !R.ready) {
+      clearTimeout(ed3.qt);
+      ed3.qt = setTimeout(() => ed3Auto(), 400);
+      return;
+    }
+    if (T && T.sx && T.t.count === q.a.length) {
+      const o = T.__o = T.__o || { sx: T.sx.slice(), sy: T.sy.slice() };
+      for (let i = 0; i < q.a.length; i++) T.sx[i] = q.a[i] ? 0 : o.sx[i], T.sy[i] = q.a[i] ? 0 : o.sy[i];
+      if (c) {
+        if (ed3Es(c, "veg")) for (const m of T.impChunks) {
+          if (Math.hypot(m.userData.c.x - c.x, m.userData.c.z - c.z) > m.userData.r + c.r) continue;
+          const A = m.geometry.attributes.iA.array, b = m.geometry.attributes.iB;
+          for (let i = 0; i < A.length; i += 4) if ((A[i] - c.x) ** 2 + (A[i + 2] - c.z) ** 2 <= c.r * c.r) b.array[i] = b.array[i + 1] = 0;
+          b.needsUpdate = true;
+        }
+      } else {
+        for (const m of T.impChunks) m.removeFromParent(), m.geometry.dispose();
+        T._buildImpostorChunks();
+      }
+      T._last.set(1e9, 0, 0);
+    }
+    if (R && R.cy && R.r.count === q.p.length) {
+      const o = R.__o = R.__o || R.cy.slice();
+      for (let i = 0; i < q.p.length; i++) R.cy[i] = q.p[i] ? -1e5 : o[i];
+      R._last.set(1e9, 0, 0);
+    }
+    const nc = q.c.reduce((a, b) => a + b, 0), B = S.buildings;
+    if (B && nc !== (B.__nc || 0)) {
+      const N = new BuildingsRenderer({ bounds: w.bounds, buildings: w.buildings.filter((b, i) => !q.c[i]) }, B.wallMat.map, B.roofMat.map);
+      N.viewDistance = B.viewDistance;
+      N.__nc = nc;
+      B.group.parent.add(N.group);
+      B.dispose();
+      S.buildings = N;
+    }
+  }
+  function ed3Erase(x, z) {
+    const u = ed3.bo, c = { x, z, r: u.radio, q: u.que }, n = ed3.items.length;
+    ed3.items = ed3.items.filter((t) => {
+      if (!ed3Es(c, ed3Tipo(t))) return true;
+      const D = t.k === "o" ? ed3Dim(t) : [0, 0, 0];
+      return !ed3Toca(c, t.x, t.z, D[0], D[2], t.ry);
+    });
+    if (ed3.items.length !== n) ed3.sel = null, ed3Sync();
+    if (u.auto && ed3Mask([c]) > 0) ed3.bor.push(c), ed3Auto(c);
+  }
+  // rueda = tamaño de la brocha (con Ctrl sigue siendo zoom)
+  var ed3Bru = () => ed3.tool === "br" ? ed3.br : ed3.tool === "bo" ? ed3.bo : null;
+  function ed3Wheel(ev) {
+    const u = ed3.on && ed3Bru();
+    if (!u || ev.ctrlKey || ev.metaKey) return;
+    ev.preventDefault();
+    ev.stopImmediatePropagation();
+    const d = Math.max(-100, Math.min(100, (ev.deltaY || ev.deltaX) * (ev.deltaMode ? 33 : 1))) / 100;
+    if (ed3.wr == null || Math.abs(ed3.wr - u.radio) > 0.26) ed3.wr = u.radio;
+    ed3.wr = Math.max(1, Math.min(ED3_RMAX, ed3.wr - d * Math.max(0.5, ed3.wr * 0.12)));
+    u.radio = Math.round(ed3.wr * 2) / 2;
+    const i = document.querySelector("#ed3body input[aria-label=Radio]");
+    if (i) i.value = u.radio, i.nextSibling.textContent = u.radio + " m";
+    ed3Ring(ed3Hit(ed3Ray(ev)));
+  }
   function ed3Along() {
     const u = ed3.al, r = ed3.world.road, ref = ed3.ref;
     if (!ref) return ed3Msg("Elegí primero un objeto de la biblioteca.");
@@ -705,9 +809,17 @@
     const w = ed3.world;
     if (!w.obstacles || !w.obstacles.data) return;
     w.__ob0 = w.__ob0 || w.obstacles;
-    const o0 = w.__ob0, L = [];
+    const o0 = w.__ob0, L = [], fuera = /* @__PURE__ */ new Set();
+    if (ed3.bor.length) {
+      ed3Mask(ed3.bor, true);
+      const q = w.__q, f = Math.fround;
+      q.a.forEach((v, i) => v && fuera.add("0:" + f(q.T.x[i]) + ":" + f(q.T.z[i])));
+      q.p.forEach((v, i) => v && fuera.add("0:" + f(q.R.x[i]) + ":" + f(q.R.z[i])));
+      q.c.forEach((v, i) => v && fuera.add("1:" + f(q.B[i].cx) + ":" + f(q.B[i].cz)));
+    }
     for (let i = 0; i < o0.count; i++) {
       const d = o0.data, k = i * 8;
+      if (fuera.size && fuera.has(d[k] + ":" + d[k + 1] + ":" + d[k + 2])) continue;
       L.push({ type: d[k], cx: d[k + 1], cz: d[k + 2], a: d[k + 3], b: d[k + 4], yaw: d[k + 5], yBase: d[k + 6], yTop: d[k + 7] });
     }
     for (const t of ed3.items) {
@@ -831,7 +943,7 @@
     for (const o of dec(D.tex)) ed3.tex.set(o.id, o), await ed3Put("tex", o);
     const hay = new Set((await ed3All("scene")).map((s) => s.id));
     let act = false;
-    for (const s of D.scene) if (!hay.has(s.id) || s.id === ed3.key && !ed3.items.length) await ed3Put("scene", s), act = act || s.id === ed3.key;
+    for (const s of D.scene) if (!hay.has(s.id) || s.id === ed3.key && !ed3.items.length && !ed3.bor.length) await ed3Put("scene", s), act = act || s.id === ed3.key;
     if (act) {
       ed3.loaded = null;
       const w = ed3.world;
@@ -840,6 +952,7 @@
       await ed3Load(w);
       ed3Sync();
       ed3Ground();
+      ed3Auto();
     }
     ed3Ui();
     ed3Msg("Copia cargada: " + D.lib.length + " objetos y " + D.tex.length + " texturas.");
@@ -872,6 +985,7 @@
     c.updateProjectionMatrix();
     ed3.wm = {};
     cv.addEventListener("pointerdown", ed3Down, true);
+    cv.addEventListener("wheel", ed3Wheel, { capture: true, passive: false });
     window.addEventListener("pointermove", ed3Move, true);
     window.addEventListener("pointerup", ed3Up, true);
     window.addEventListener("pointercancel", ed3Up, true);
@@ -887,6 +1001,7 @@
     const cv = game && game.scene.renderer.domElement;
     if (cv) {
       cv.removeEventListener("pointerdown", ed3Down, true);
+      cv.removeEventListener("wheel", ed3Wheel, true);
       cv.style.cursor = "";
     }
     window.removeEventListener("pointermove", ed3Move, true);
@@ -938,12 +1053,12 @@
     if (ev.pointerType === "touch" && ed3.ptr != null) return;
     const ray = ed3Ray(ev), h = ed3Hit(ray);
     ed3.down = { x: ev.clientX, y: ev.clientY, mv: false };
-    if (ed3.tool === "br") {
+    if (ed3Bru()) {
       if (!h) return;
       ed3.ptr = ev.pointerId;
       ed3.a0 = ed3Snap();
       ed3.stroke = h;
-      ed3Brush(h.x, h.z);
+      ed3.tool === "bo" ? ed3Erase(h.x, h.z) : ed3Brush(h.x, h.z);
       ev.stopImmediatePropagation();
     } else if (ed3.tool === "sel") {
       const t = ed3Pick(ray);
@@ -958,14 +1073,14 @@
   function ed3Move(ev) {
     if (!ed3.on) return;
     if (ed3.down && Math.hypot(ev.clientX - ed3.down.x, ev.clientY - ed3.down.y) > 4) ed3.down.mv = true;
-    if (ed3.tool === "br") {
+    if (ed3Bru()) {
       if (ed3.ptr == null && ev.target !== game.scene.renderer.domElement) {
         ed3.ring && (ed3.ring.visible = false);
         return;
       }
       const h = ed3Hit(ed3Ray(ev));
       ed3Ring(h);
-      if (h && ed3.ptr === ev.pointerId && Math.hypot(h.x - ed3.stroke.x, h.z - ed3.stroke.z) > ed3.br.radio * 0.35) ed3.stroke = h, ed3Brush(h.x, h.z);
+      if (h && ed3.ptr === ev.pointerId && Math.hypot(h.x - ed3.stroke.x, h.z - ed3.stroke.z) > ed3Bru().radio * 0.35) ed3.stroke = h, ed3.tool === "bo" ? ed3Erase(h.x, h.z) : ed3Brush(h.x, h.z);
     } else if (ed3.ptr === ev.pointerId && ed3.drag && ed3.down.mv) {
       const h = ed3Hit(ed3Ray(ev)), t = ed3.items.find((q) => q.i === ed3.drag.t.i);
       if (h && t && ed3In(h.x + ed3.drag.dx, h.z + ed3.drag.dz)) t.x = h.x + ed3.drag.dx, t.z = h.z + ed3.drag.dz, ed3Sync();
@@ -997,9 +1112,10 @@
     if (!ed3.ring) return;
     ed3.ring.visible = !!h;
     if (!h) return;
-    const a = ed3.ring.geometry.attributes.position;
+    const a = ed3.ring.geometry.attributes.position, R = (ed3Bru() || ed3.br).radio;
+    ed3.ring.material.color.set(ed3.tool === "bo" ? 16731469 : 5030655);
     for (let i = 0; i < 64; i++) {
-      const x = h.x + ed3.br.radio * Math.cos(i / 64 * 6.2832), z = h.z + ed3.br.radio * Math.sin(i / 64 * 6.2832);
+      const x = h.x + R * Math.cos(i / 64 * 6.2832), z = h.z + R * Math.sin(i / 64 * 6.2832);
       a.setXYZ(i, x, ed3H(x, z) + 0.15, z);
     }
     a.needsUpdate = true;
@@ -1040,14 +1156,15 @@
     });
   }
   // ---- panel
-  ed3.br = { que: "piedras", borrar: false, radio: 6, dens: 12, min: 0.3, max: 1.5, hund: 0.3, vari: 1, evitar: true, colMin: 0.5 };
+  ed3.br = { que: "piedras", radio: 6, dens: 12, min: 0.3, max: 1.5, hund: 0.3, vari: 1, evitar: true, colMin: 0.5 };
+  ed3.bo = { que: "todo", radio: 6, auto: true };
   ed3.al = { lado: "der", dist: 2, paso: 10, desde: 0, hasta: 100, giro: 0, azar: false };
   function ed3Tool(t) {
     ed3.tool = t;
     if (ed3.oc) {
-      const left = t === "br" ? null : MOUSE.PAN;
+      const left = ed3Bru() ? null : MOUSE.PAN;
       ed3.oc.mouseButtons = { LEFT: left, MIDDLE: MOUSE.DOLLY, RIGHT: MOUSE.ROTATE };
-      ed3.oc.touches = { ONE: t === "br" ? null : TOUCH.PAN, TWO: TOUCH.DOLLY_ROTATE };
+      ed3.oc.touches = { ONE: ed3Bru() ? null : TOUCH.PAN, TWO: TOUCH.DOLLY_ROTATE };
     }
     ed3.ring && (ed3.ring.visible = false);
     ed3Ui();
@@ -1175,15 +1292,16 @@
         const p = q === "piedras";
         Object.assign(u, { que: q, radio: p ? 6 : 12, dens: p ? 12 : 2, min: p ? 0.3 : 0.8, max: p ? 1.5 : 1.2 });
       };
-      C.push(sel("Brocha de", [["piedras", "Piedras"], ["veg", "Vegetación / objetos"]].concat(u.borrar ? [["todo", "Todo (borrar)"]] : []), u.que, (v) => (set(v), ed3Ui())), chk("Modo borrar", u, "borrar"), num("Radio", u, "radio", 1, 40, 0.5, " m"));
-      if (!u.borrar) {
-        if (u.que === "todo") set("piedras");
-        C.push(num("Densidad", u, "dens", 0.2, u.que === "piedras" ? 60 : 15, 0.2, " /100 m²"), num("Tamaño mínimo", u, "min", 0.1, 5, 0.1, u.que === "piedras" ? " m" : "×", () => u.max = Math.max(u.max, u.min)), num("Tamaño máximo", u, "max", 0.1, 6, 0.1, u.que === "piedras" ? " m" : "×", () => u.min = Math.min(u.min, u.max)));
-        if (u.que === "piedras") C.push(num("Enterradas", u, "hund", 0, 0.7, 0.05, ""), num("Variación", u, "vari", 0, 1, 0.1, ""), num("Chocan desde", u, "colMin", 0.1, 6, 0.1, " m"));
-        C.push(chk("No pintar sobre el camino", u, "evitar"), hint(u.que === "piedras" ? "Las piedras más chicas que «Chocan desde» son decorativas. La textura se elige en la pestaña Texturas." : "Pinta el objeto elegido abajo."));
-        if (u.que === "veg") C.push(...lib(true));
-      }
-      C.push(hint("Botón izquierdo = pintar · derecho = girar · W A S D = moverse."));
+      C.push(sel("Brocha de", [["piedras", "Piedras"], ["veg", "Vegetación / objetos"]], u.que, (v) => (set(v), ed3Ui())), num("Radio", u, "radio", 1, ED3_RMAX, 0.5, " m"));
+      C.push(num("Densidad", u, "dens", 0.2, u.que === "piedras" ? 60 : 15, 0.2, " /100 m²"), num("Tamaño mínimo", u, "min", 0.1, 5, 0.1, u.que === "piedras" ? " m" : "×", () => u.max = Math.max(u.max, u.min)), num("Tamaño máximo", u, "max", 0.1, 6, 0.1, u.que === "piedras" ? " m" : "×", () => u.min = Math.min(u.min, u.max)));
+      if (u.que === "piedras") C.push(num("Enterradas", u, "hund", 0, 0.7, 0.05, ""), num("Variación", u, "vari", 0, 1, 0.1, ""), num("Chocan desde", u, "colMin", 0.1, 6, 0.1, " m"));
+      C.push(chk("No pintar sobre el camino", u, "evitar"), hint(u.que === "piedras" ? "Las piedras más chicas que «Chocan desde» son decorativas. La textura se elige en la pestaña Texturas." : "Pinta el objeto elegido abajo."));
+      if (u.que === "veg") C.push(...lib(true));
+      C.push(hint("Botón izquierdo = pintar · rueda = tamaño de la brocha · Ctrl + rueda = acercar · derecho = girar · W A S D = moverse."));
+    } else if (ed3.tool === "bo") {
+      const u = ed3.bo;
+      C.push(sel("Borrar", [["todo", "Todo"], ["piedras", "Piedras"], ["veg", "Árboles y arbustos"], ["obj", "Casas y objetos"]], u.que, (v) => u.que = v), num("Radio", u, "radio", 1, ED3_RMAX, 0.5, " m"), chk("Borrar también lo que generó el mapa", u, "auto"), hint("Pasá la brocha roja por la base de lo que querés quitar. Con Ctrl+Z vuelve."), hint("Botón izquierdo = borrar · rueda = tamaño de la brocha · Ctrl + rueda = acercar · derecho = girar · W A S D = moverse."));
+      if (ed3.bor.length) C.push(btn("Recuperar todo lo del mapa", () => (ed3Do(() => ed3.bor = []), ed3Auto(), ed3Ui())));
     } else if (ed3.tool === "al") {
       const u = ed3.al;
       C.push(sel("Lado", [["der", "Derecho"], ["izq", "Izquierdo"], ["ambos", "Ambos"]], u.lado, (v) => u.lado = v), num("Al borde", u, "dist", 0, 20, 0.25, " m"), num("Cada", u, "paso", 0.5, 100, 0.5, " m"), num("Desde", u, "desde", 0, 100, 1, " %"), num("Hasta", u, "hasta", 0, 100, 1, " %"), num("Giro", u, "giro", 0, 360, 5, "°"), chk("Giro al azar", u, "azar"), btn("Colocar a lo largo del camino", ed3Along, "btn small primary"), ...lib());

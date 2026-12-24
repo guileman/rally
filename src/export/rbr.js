@@ -281,10 +281,15 @@
     if (closed) warnings.push("El circuito es cerrado: en Richard Burns Rally el tramo va de punta a punta. Se exportó una sola vuelta.");
     // ---- casas
     progress(0.8, "Exportando casas y árboles…");
-    let bFile = null, nB = 0;
+    let bFile = null, nB = 0, fuera = () => false;
+    if (typeof ed3Load === "function") {
+      await ed3Load(world);
+      if (ed3.bor.length) fuera = ed3Quitado; // borrado con la brocha del editor 3D
+    }
     if (o.buildings !== false && world.buildings && world.buildings.length) {
       const arr = [];
       for (const bd of world.buildings) {
+        if (fuera("obj", bd.cx, bd.cz, bd.w, bd.d, bd.yaw)) continue;
         let fp;
         if (bd.poly && bd.poly.length >= 3) fp = bd.poly.map((p) => [p[0], p[1]]);
         else {
@@ -312,6 +317,7 @@
       const rows = ["x,y,z,escala,tipo"];
       for (let i = 0; i < tr.count; i += k) {
         if (!(tr.x[i] >= b.xMin - 5 && tr.x[i] <= b.xMax + 5 && tr.z[i] >= b.zMin - 5 && tr.z[i] <= b.zMax + 5)) continue; // árboles quitados: coordenadas fuera del área
+        if (fuera("veg", tr.x[i], tr.z[i])) continue;
         rows.push([expR3(tr.x[i]), expR3(-tr.z[i]), expR3(tr.y[i]), expR3(tr.scale[i]), tr.kind[i]].join(","));
         nT++;
       }
@@ -330,7 +336,7 @@
       }
       if (rk && rk.count) {
         const idx = [];
-        for (let i = 0; i < rk.count; i++) if (rk.size[i] >= 0.3) idx.push(i);
+        for (let i = 0; i < rk.count; i++) if (rk.size[i] >= 0.3 && !fuera("piedras", rk.x[i], rk.z[i])) idx.push(i);
         idx.sort((a, b) => rk.size[b] - rk.size[a]);
         const rows = ["x,y,z,tamano,giro,aplastada,hundida,variante"];
         for (const i of idx.slice(0, maxR)) {
