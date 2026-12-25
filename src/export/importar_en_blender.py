@@ -126,6 +126,14 @@ def construir_terreno(d, J, col, mat):
         raise RuntimeError("terreno_alturas.f32 no coincide con stage.json (%d != %d)" % (len(h), nx * nz))
     bc = max(2, int(T["blockCells"]))
     objs = []
+    # celdas finas (junto a la pista, relieve esculpido, bordes de pintura): cada una dividida en N x N
+    fino, N = {}, 1
+    if T.get("fino") and np is not None:
+        crudo = np.fromfile(os.path.join(d, T["fino"]), dtype="<i4")
+        nf, N = int(crudo[0]), int(crudo[1])
+        q = crudo[2:].reshape(nf, 1 + (N + 1) ** 2)
+        alt = q[:, 1:].copy().view("<f4").reshape(nf, N + 1, N + 1)
+        fino = {int(c): alt[k] for k, c in enumerate(q[:, 0])}
     for bj in range(0, nz - 1, bc):
         for bi in range(0, nx - 1, bc):
             i1 = min(bi + bc, nx - 1)
@@ -139,10 +147,32 @@ def construir_terreno(d, J, col, mat):
                 for i in range(bi, i1 + 1):
                     verts.append((x0 + i * dx, y, h[base + i]))
             faces = []
+            finos = {}
+
+            def vert(gi, gj, z):
+                """Vértice en la grilla fina (índices globales); los de las esquinas son los de la grilla gruesa."""
+                if gi % N == 0 and gj % N == 0:
+                    k = (gj // N - bj) * w + gi // N - bi
+                    if verts[k][2] != z:   # hundido bajo la pista: también baja la esquina
+                        verts[k] = (verts[k][0], verts[k][1], min(verts[k][2], z))
+                    return k
+                k = finos.get((gi, gj))
+                if k is None:
+                    k = finos[(gi, gj)] = len(verts)
+                    verts.append((x0 + gi / N * dx, ytop - gj / N * dy, z))
+                return k
             for j in range(hh - 1):
                 for i in range(w - 1):
                     a = j * w + i
-                    faces.append((a, a + w, a + w + 1, a + 1))
+                    A = fino.get((bj + j) * (nx - 1) + bi + i)
+                    if A is None:
+                        faces.append((a, a + w, a + w + 1, a + 1))
+                        continue
+                    A = A.tolist()
+                    K = [[vert((bi + i) * N + u, (bj + j) * N + v, A[v][u]) for u in range(N + 1)] for v in range(N + 1)]
+                    for v in range(N):
+                        for u in range(N):
+                            faces.append((K[v][u], K[v + 1][u], K[v + 1][u + 1], K[v][u + 1]))
             me = bpy.data.meshes.new("GeomBlock_%d_%d" % (bj // bc, bi // bc))
             me.from_pydata(verts, [], faces)
             asignar_uv(me, J)
@@ -611,6 +641,118 @@ def _tinte(me, c):
     a.data.foreach_set("color", np.clip(c, 0, 1).astype(np.float32).ravel())
 
 
+def _ruido(X, Y, paso, semilla):
+    """Ruido suave 0..1 con manchas de "paso" metros."""
+    fx, fy = X / paso, Y / paso
+    i, j = np.floor(fx).astype(np.int64), np.floor(fy).astype(np.int64)
+    u, v = fx - i, fy - j
+    u, v = u * u * (3 - 2 * u), v * v * (3 - 2 * v)
+
+    def h(a, b):
+        q = (a * 374761393 + b * 668265263 + semilla * 982451653) & 0xFFFFFFFF
+        q = ((q ^ (q >> 13)) * 1274126177) & 0xFFFFFFFF
+        return ((q ^ (q >> 16)) & 0xFFFF) / 65535.0
+    return (h(i, j) * (1 - u) + h(i + 1, j) * u) * (1 - v) + (h(i, j + 1) * (1 - u) + h(i + 1, j + 1) * u) * v
+
+
+def _manchas(X, Y, semilla):
+    return 0.5 * _ruido(X, Y, 23.0, semilla) + 0.3 * _ruido(X, Y, 8.0, semilla + 1) + 0.2 * _ruido(X, Y, 3.1, semilla + 2)
+
+
+def _escalon(a, b, x):
+    t = np.clip((x - a) / (b - a), 0, 1)
+    return t * t * (3 - 2 * t)
+
+
+class _Pintura:
+    """Lo pintado con la brocha: textura y peso por punto."""
+
+    def __init__(self, d, J):
+        self.P = J.get("pintura")
+        self.mats = {}
+        self.trees = {}
+        if self.P:
+            a = _pixeles(os.path.join(d, self.P["file"]))
+            self.id = np.rint(a[:, :, 0] * 255).astype(np.int32)
+            self.w = a[:, :, 1]
+            self.tex = {t["id"]: t for t in self.P["lista"]}
+            self.d = d
+
+    def ver(self, X, Y):
+        """(id del texel, peso) en cada punto; el peso se interpola entre los texeles de esa misma textura."""
+        P = self.P
+        fx, fy = (X - P["x0"]) / P["paso"] - 0.5, (-Y - P["z0"]) / P["paso"] - 0.5
+        i, j = np.floor(fx).astype(int), np.floor(fy).astype(int)
+        u, v = fx - i, fy - j
+        c = []
+        for a, b, k in ((0, 0, (1 - u) * (1 - v)), (1, 0, u * (1 - v)), (0, 1, (1 - u) * v), (1, 1, u * v)):
+            p, q = np.clip(i + a, 0, P["nx"] - 1), np.clip(j + b, 0, P["nz"] - 1)
+            c.append((self.id[q, p], self.w[q, p] * k))
+        return c
+
+    def arbol(self, k):
+        if k not in self.trees:
+            t = self.tex[k]
+            n = "pintura_" + _limpio(t["nombre"])
+            self.trees[k] = _arbol_textura(n, _imagen(self.d, t["file"], n), t["suelo"])
+        return self.trees[k]
+
+    def aplicar(self, me, co, vi, base, uv1, suf):
+        """Pone la textura pintada como segunda textura en las caras que la llevan."""
+        if not self.P or not self.tex:
+            return 0
+        C = self.ver(co[:, 0], co[:, 1])
+        ids = [k for k in self.tex if any(((q == k) & (w > 0)).any() for q, w in C)]
+        if not ids:
+            return 0
+        n4 = vi.reshape(-1, 4)
+        W = np.stack([sum(np.where(q == k, w, 0) for q, w in C) for k in ids])   # [textura, vértice]
+        fw = W[:, n4].sum(-1)
+        g = fw.argmax(0)
+        hay = fw.max(0) > 0.05
+        if not hay.any():
+            return 0
+        antes = np.empty(len(me.polygons), np.int32)
+        me.polygons.foreach_get("material_index", antes)
+        uv = np.empty(len(vi) * 2, np.float32)
+        me.uv_layers["UVsuelo2"].data.foreach_get("uv", uv)
+        c = np.empty(len(vi) * 4, np.float32)
+        me.color_attributes["suelo"].data.foreach_get("color", c)
+        uv, c, h4, g4 = uv.reshape(-1, 2), c.reshape(-1, 4), np.repeat(hay, 4), np.repeat(g, 4)
+        w = np.clip(W[g4, vi], 0, 1)
+        met = np.array([self.tex[k]["metros"] for k in ids], np.float32)[g4]
+        P = co[vi]
+        q2 = P[:, :2].copy()
+        tri = P.reshape(-1, 4, 3)
+        nor = np.abs(np.cross(tri[:, 2] - tri[:, 0], tri[:, 3] - tri[:, 1]))
+        nor /= np.maximum(np.linalg.norm(nor, axis=1, keepdims=True), 1e-9)
+        for eje in (0, 1):   # paredes de roca: proyección lateral
+            f = np.repeat((nor[:, 2] < 0.6) & (nor[:, eje] >= nor[:, 1 - eje]), 4)
+            q2[f] = P[f][:, [1 - eje, 2]]
+        uv[h4] = (q2 / met[:, None])[h4]
+        tono = (0.8 + 0.4 * _manchas(co[:, 0], co[:, 1], 40))[vi]
+        t = np.repeat(np.clip(tono, 0, 1)[:, None], 3, 1)
+        c[h4, :3] = (c[:, :3] * (1 - w[:, None]) + t * w[:, None])[h4]
+        c[h4, 3] = w[h4]
+        _capa(me, "UVsuelo2", uv)
+        _tinte(me, c)
+        idx = antes.copy()
+        for k, i in enumerate(ids):
+            f = hay & (g == k)
+            if not f.any():
+                continue
+            m = self.mats.get((suf, i))
+            if m is None:
+                m = self.mats[(suf, i)] = _material_suelo("rbr_%s_%s" % (suf, _limpio(self.tex[i]["nombre"])), base, uv1, self.arbol(i), "UVsuelo2")
+            me.materials.append(m)
+            idx[f] = len(me.materials) - 1
+        me.polygons.foreach_set("material_index", idx)
+        at = me.attributes.get("pintada") or me.attributes.new("pintada", "INT", "FACE")
+        at.data.foreach_set("value", hay.astype(np.int32))
+        me.update()
+        return int(hay.sum())
+
+
 def suelo_fino(d, J, bloques, camino):
     """Suelo y pista con texturas repetibles: el color sale de la foto satelital (por vértice) y el detalle, de
     texturas de pocos metros. Terreno: tierra de base + pasto, roca u hojarasca según la zona. Pista: ripio con
@@ -639,6 +781,8 @@ def suelo_fino(d, J, bloques, camino):
     dist = lambda P, c: (np.abs(P - leg[c]).max(-1) < 0.03)
     metros = np.array([G[q]["metros"] for q, _ in CL], np.float32)
     extra = {}
+    pint = _Pintura(d, J)
+    npin = 0
     for ob in bloques:
         me = ob.data
         co, vi = _coords(me)
@@ -658,9 +802,13 @@ def suelo_fino(d, J, bloques, camino):
         otro = np.where(np.arange(3)[None] == cl[:, None], 0, w).max(1)
         # en el límite entre dos clases la mezcla llega a 0 y se ve la tierra de base: no hay costuras
         mz = np.clip((propio - otro) * 1.5, 0, 1)
+        # manchones: la tierra asoma entre el pasto, la hojarasca y la roca, y el tono cambia de un lugar a otro
+        a, e = _manchas(co[:, 0], co[:, 1], 11), _manchas(co[:, 0], co[:, 1], 23)
+        mz = mz * (0.25 + 0.75 * _escalon(0.3, 0.52, a))[vi]
+        tono = (0.8 + 0.4 * e)[:, None] * (1 + (a[:, None] - 0.5) * np.array([0.14, 0.02, -0.12]))
         P = co[vi]
         c = np.ones((len(vi), 4), np.float32)
-        c[:, :3] = (color(co[:, 0], co[:, 1]) / claro)[vi]
+        c[:, :3] = (color(co[:, 0], co[:, 1]) / claro * tono)[vi]
         c[:, 3] = mz
         _capa(me, "UVsuelo", P[:, :2] / G["tierra"]["metros"])
         uv2 = P[:, :2].copy()
@@ -689,6 +837,7 @@ def suelo_fino(d, J, bloques, camino):
         _tinte(me, c)
         me.polygons.foreach_set("material_index", idx)
         me.update()
+        npin += pint.aplicar(me, co, vi, base, "UVsuelo", "suelo")
     if camino is not None:
         R = cargar_json(d, J["roadMesh"]["file"])
         me = camino.data
@@ -711,13 +860,21 @@ def suelo_fino(d, J, bloques, camino):
         centro = np.ones(3) * claro if propia else (np.array(G["pista"]["color"]) * 0.6 + sat * 0.4) * 0.9
         c = np.ones((len(vi), 4), np.float32)
         c[:, :3] = ((centro * (1 - b[:, None]) + sat * b[:, None]) / claro)[vi]
-        c[:, 3] = b[vi]
+        # la pista también varía: tramos con la tierra más a la vista, zonas húmedas y secas
+        s1, o1 = uv[:, 1], uv[:, 0]
+        a, e = _manchas(s1, o1 * 1.6 + 50, 5), _manchas(s1 * 0.6, o1 + 90, 9)
+        tie = _escalon(0.46, 0.68, a) * (0.0 if propia else 0.75)
+        c[:, 3] = np.maximum(b, tie)[vi]
+        c[:, :3] *= ((0.78 + 0.42 * e)[:, None] * (1 + (a[:, None] - 0.5) * np.array([0.12, 0.0, -0.12])))[vi]
         _capa(me, "UVpista", u1[vi])
         _capa(me, "UVsuelo2", co[vi, :2] / G["tierra"]["metros"])
         _tinte(me, c)
         me.materials.clear()
         me.materials.append(_material_suelo("rbr_camino", t1, "UVpista", _arbol_textura("suelo_banquina", img["tierra"], "GRAVEL"), "UVsuelo2"))
         me.update()
+        npin += pint.aplicar(me, co, vi, t1, "UVpista", "pista")
+    if pint.P:
+        print("Pintura: %d caras, texturas: %s" % (npin, ", ".join(t["nombre"] for t in pint.tex.values())))
     T = J.setdefault("texturas", {})
     if not T.get("piedras"):
         T["piedras"] = {"file": G["piedra"]["file"], "nombre": "roca", "metros": G["piedra"]["metros"], "suelo": "ROCK"}
@@ -830,6 +987,11 @@ def aplicar_texturas(d, J, bloques, camino, piedras, fino=False):
             # si dos zonas se pisan, manda la última de la lista (como en el editor)
             gana = np.where((fw > 2).any(0), len(zonas) - 1 - (fw[::-1] > 2).argmax(0), fw.argmax(0))
             hay = fw.max(0) > 0
+            at = me.attributes.get("pintada")
+            if at is not None:   # lo pintado con la brocha queda encima de las zonas
+                pin = np.empty(len(me.polygons), np.int32)
+                at.data.foreach_get("value", pin)
+                hay &= pin == 0
             idx = np.where(hay, gana + 1, 0)
             zl = np.repeat(gana, 4)
             met = np.array([z["metros"] for z in zonas], np.float32)[zl]

@@ -69,7 +69,7 @@
     clearTimeout(ed3.st);
     ed3.dirty = false;
     const F = ed3Frame();
-    await ed3Put("scene", { id: ed3.key, geo: F.geo, at: Date.now(), pista: ed3.pista, piedras: ed3.piedras, zonas: ed3.zonas, bor: ed3.bor.map((c) => {
+    await ed3Put("scene", { id: ed3.key, geo: F.geo, at: Date.now(), pista: ed3.pista, piedras: ed3.piedras, zonas: ed3.zonas, ...ed3Trz((x, z) => F.to(x, z), ed3.tz, ed3.pt), bor: ed3.bor.map((c) => {
       const [x, z] = F.to(c.x, c.z);
       return { ...c, x, z };
     }), items: ed3.items.map((t) => {
@@ -77,6 +77,10 @@
       return { ...t, x: a, z: b };
     }) });
   }
+  var ed3Trz = (fn, tz, pt) => {
+    const q = (L) => (L || []).map((T) => ({ ...T, p: T.p.map((p) => fn(p[0], p[1])) }));
+    return { tz: q(tz), pt: q(pt) };
+  };
   // ---- objetos incluidos con el programa: se agregan a la biblioteca una sola vez (si los borrás, no vuelven)
   var ED3_PRE = __ED3_PRE__;
   function ed3Pre() {
@@ -110,6 +114,9 @@
     ed3.pista = ed3.piedras = null;
     ed3.zonas = {};
     ed3.bor = [];
+    ed3.tz = [];
+    ed3.pt = [];
+    ed3.tr = null;
     ed3.rd = null;
     ed3.key = ed3Key(world);
     ed3.zl = ed3Zonas(world);
@@ -122,7 +129,7 @@
       let sc = S.find((s) => s.id === ed3.key);
       if (!sc && F.geo) {
         // la traza cambió: se busca la última escena guardada en este mismo lugar
-        const pts = (s) => s.items.concat(s.bor || []), near = S.filter((s) => s.geo && pts(s).length && pts(s).filter((t) => {
+        const pts = (s) => s.items.concat(s.bor || [], ...[...s.tz || [], ...s.pt || []].map((T) => T.p.map((p) => ({ x: p[0], z: p[1] })))), near = S.filter((s) => s.geo && pts(s).length && pts(s).filter((t) => {
           const [x, z] = F.from(t.x, t.z);
           return x > b.xMin && x < b.xMax && z > b.zMin && z < b.zMax;
         }).length > pts(s).length * 0.6).sort((p, q) => q.at - p.at);
@@ -137,6 +144,8 @@
         const [x, z] = F.from(c.x, c.z);
         return { ...c, x, z };
       });
+      Object.assign(ed3, ed3Trz((x, z) => F.from(x, z), sc.tz, sc.pt));
+      rlTodo();
       ed3.items = sc.items.map((t) => {
         const [x, z] = F.from(t.x, t.z);
         return { ...t, x, z, i: ed3.nid++ };
@@ -578,7 +587,7 @@
     }
   }
   // ---- cambios con deshacer
-  var ed3Snap = () => JSON.stringify([ed3.items, ed3.pista, ed3.piedras, ed3.zonas, ed3.bor]);
+  var ed3Snap = () => JSON.stringify([ed3.items, ed3.pista, ed3.piedras, ed3.zonas, ed3.bor, ed3.tz, ed3.pt]);
   function ed3Do(fn) {
     const a = ed3Snap();
     fn();
@@ -597,8 +606,9 @@
     const A = rev ? ed3.redo : ed3.undo, B = rev ? ed3.undo : ed3.redo;
     if (!A.length) return;
     B.push(ed3Snap());
-    [ed3.items, ed3.pista, ed3.piedras, ed3.zonas, ed3.bor] = JSON.parse(A.pop());
+    [ed3.items, ed3.pista, ed3.piedras, ed3.zonas, ed3.bor, ed3.tz, ed3.pt] = JSON.parse(A.pop());
     ed3.items = ed3.items.filter((t) => t.k !== "o" || ed3.lib.has(t.ref));
+    rlTodo();
     ed3Sync();
     ed3Ground();
     ed3Auto();
@@ -774,7 +784,7 @@
     if (u.auto && ed3Mask([c]) > 0) ed3.bor.push(c), ed3Auto(c);
   }
   // rueda = tamaño de la brocha (con Ctrl sigue siendo zoom)
-  var ed3Bru = () => ed3.tool === "br" ? ed3.br : ed3.tool === "bo" ? ed3.bo : null;
+  var ed3Bru = () => ({ br: ed3.br, bo: ed3.bo, re: ed3.re, pi: ed3.pi })[ed3.tool] || null;
   function ed3Wheel(ev) {
     const u = ed3.on && ed3Bru();
     if (!u || ev.ctrlKey || ev.metaKey) return;
@@ -818,9 +828,9 @@
       q.c.forEach((v, i) => v && fuera.add("1:" + f(q.B[i].cx) + ":" + f(q.B[i].cz)));
     }
     for (let i = 0; i < o0.count; i++) {
-      const d = o0.data, k = i * 8;
+      const d = o0.data, k = i * 8, dy = ed3Delta(d[k + 1], d[k + 2]);
       if (fuera.size && fuera.has(d[k] + ":" + d[k + 1] + ":" + d[k + 2])) continue;
-      L.push({ type: d[k], cx: d[k + 1], cz: d[k + 2], a: d[k + 3], b: d[k + 4], yaw: d[k + 5], yBase: d[k + 6], yTop: d[k + 7] });
+      L.push({ type: d[k], cx: d[k + 1], cz: d[k + 2], a: d[k + 3], b: d[k + 4], yaw: d[k + 5], yBase: d[k + 6] + dy, yTop: d[k + 7] + dy });
     }
     for (const t of ed3.items) {
       const D = ed3Dim(t), y = ed3H(t.x, t.z);
@@ -851,6 +861,7 @@
       q && T.zonas.push({ ...q, zona: Z.nombre, poly: Z.poly.map((p) => [R(p[0]), R(-p[1])]) });
     }
     J.texturas = T;
+    info.pintadas = await ptExport(files, J, tx);
     const rk = ed3.items.filter((t) => t.k === "r"), vg = ed3.items.filter((t) => t.k === "v"), ob = ed3.items.filter((t) => t.k === "o");
     if (rk.length) {
       info.piedras = rk.length;
@@ -943,7 +954,7 @@
     for (const o of dec(D.tex)) ed3.tex.set(o.id, o), await ed3Put("tex", o);
     const hay = new Set((await ed3All("scene")).map((s) => s.id));
     let act = false;
-    for (const s of D.scene) if (!hay.has(s.id) || s.id === ed3.key && !ed3.items.length && !ed3.bor.length) await ed3Put("scene", s), act = act || s.id === ed3.key;
+    for (const s of D.scene) if (!hay.has(s.id) || s.id === ed3.key && !ed3.items.length && !ed3.bor.length && !ed3.tz.length && !ed3.pt.length) await ed3Put("scene", s), act = act || s.id === ed3.key;
     if (act) {
       ed3.loaded = null;
       const w = ed3.world;
@@ -964,6 +975,7 @@
     await ed3Load(g.world);
     if (game !== g) return;
     ed3.on = true;
+    ptMinis();
     g.edit3d = true;
     for (const k in keys) keys[k] = false;
     try {
@@ -1058,7 +1070,7 @@
       ed3.ptr = ev.pointerId;
       ed3.a0 = ed3Snap();
       ed3.stroke = h;
-      ed3.tool === "bo" ? ed3Erase(h.x, h.z) : ed3Brush(h.x, h.z);
+      ed3.tool === "bo" ? ed3Erase(h.x, h.z) : ed3.tool === "br" ? ed3Brush(h.x, h.z) : ed3TrazoIni(h);
       ev.stopImmediatePropagation();
     } else if (ed3.tool === "sel") {
       const t = ed3Pick(ray);
@@ -1080,7 +1092,8 @@
       }
       const h = ed3Hit(ed3Ray(ev));
       ed3Ring(h);
-      if (h && ed3.ptr === ev.pointerId && Math.hypot(h.x - ed3.stroke.x, h.z - ed3.stroke.z) > ed3Bru().radio * 0.35) ed3.stroke = h, ed3.tool === "bo" ? ed3Erase(h.x, h.z) : ed3Brush(h.x, h.z);
+      if (h && ed3.ptr === ev.pointerId && ed3.tr) ed3TrazoMover(h);
+      else if (h && ed3.ptr === ev.pointerId && Math.hypot(h.x - ed3.stroke.x, h.z - ed3.stroke.z) > ed3Bru().radio * 0.35) ed3.stroke = h, ed3.tool === "bo" ? ed3Erase(h.x, h.z) : ed3Brush(h.x, h.z);
     } else if (ed3.ptr === ev.pointerId && ed3.drag && ed3.down.mv) {
       const h = ed3Hit(ed3Ray(ev)), t = ed3.items.find((q) => q.i === ed3.drag.t.i);
       if (h && t && ed3In(h.x + ed3.drag.dx, h.z + ed3.drag.dz)) t.x = h.x + ed3.drag.dx, t.z = h.z + ed3.drag.dz, ed3Sync();
@@ -1094,6 +1107,7 @@
     if (ed3.ptr === ev.pointerId) {
       ed3.ptr = null;
       ed3.drag = null;
+      ed3TrazoFin();
       ed3Commit(ed3.a0);
       return;
     }
@@ -1113,7 +1127,7 @@
     ed3.ring.visible = !!h;
     if (!h) return;
     const a = ed3.ring.geometry.attributes.position, R = (ed3Bru() || ed3.br).radio;
-    ed3.ring.material.color.set(ed3.tool === "bo" ? 16731469 : 5030655);
+    ed3.ring.material.color.set({ bo: 16731469, re: 16757560, pi: 9031574 }[ed3.tool] || 5030655);
     for (let i = 0; i < 64; i++) {
       const x = h.x + R * Math.cos(i / 64 * 6.2832), z = h.z + R * Math.sin(i / 64 * 6.2832);
       a.setXYZ(i, x, ed3H(x, z) + 0.15, z);
@@ -1302,6 +1316,20 @@
       const u = ed3.bo;
       C.push(sel("Borrar", [["todo", "Todo"], ["piedras", "Piedras"], ["veg", "Árboles y arbustos"], ["obj", "Casas y objetos"]], u.que, (v) => u.que = v), num("Radio", u, "radio", 1, ED3_RMAX, 0.5, " m"), chk("Borrar también lo que generó el mapa", u, "auto"), hint("Pasá la brocha roja por la base de lo que querés quitar. Con Ctrl+Z vuelve."), hint("Botón izquierdo = borrar · rueda = tamaño de la brocha · Ctrl + rueda = acercar · derecho = girar · W A S D = moverse."));
       if (ed3.bor.length) C.push(btn("Recuperar todo lo del mapa", () => (ed3Do(() => ed3.bor = []), ed3Auto(), ed3Ui())));
+    } else if (ed3.tool === "re") {
+      const u = ed3.re, sb = u.o === "s" || u.o === "b", ro = ED3_ROCAS.has(u.f);
+      C.push(sel("Acción", [["s", "Subir"], ["b", "Bajar / excavar"], ["a", "Aplanar"], ["u", "Suavizar"]], u.o, (v) => (u.o = v, ed3Ui())), sel("Mueve", [["t", "Solo el terreno"], ["p", "La pista (todo el ancho)"], ["a", "Terreno y pista juntos"]], u.d, (v) => (u.d = v, ed3Ui())));
+      if (sb) C.push(sel("Forma", Object.entries(ED3_FORMAS), u.f, (v) => (u.f = v, ed3Ui())), num(u.o === "s" ? "Altura" : "Profundidad", u, "h", 0.1, 25, 0.1, " m"));
+      C.push(num("Radio", u, "radio", 1, ED3_RMAX, 0.5, " m"));
+      if (u.o === "s" && ro) C.push(chk("Pintar textura de roca", u, "roca"));
+      C.push(hint({ t: "El nivel de la pista no cambia: el relieve empieza en la banquina.", p: "La pista sube o baja pareja en todo su ancho, con taludes a los costados. Sirve para lomos, saltos y vados.", a: "Mueve todo lo que toca la brocha, incluida la pista." }[u.d]), hint(u.o === "a" ? "Lleva todo a la altura del punto donde empezás." : ro && sb && u.f !== "escarpa" ? "Un clic = una roca. Arrastrando, cada golpe deja una distinta." : "Dentro de un mismo trazo la altura no se acumula; para subir más, pasá otra vez."), hint("Rueda = tamaño · Ctrl + rueda = acercar · derecho = girar · Ctrl+Z deshace."));
+    } else if (ed3.tool === "pi") {
+      const u = ed3.pi, g = E("div", { className: "ed3g" }), b1 = (id, n, im) => g.append(E("button", { className: u.q === id ? "on" : "", title: n, onclick: () => (u.q = id, ed3Ui()) }, im ? E("img", { src: im, alt: "" }) : E("i", { textContent: id === "baches" ? "🕳" : id === "borrar" ? "🧽" : "…" }), E("span", { textContent: n })));
+      for (const k in ED3_PAL) b1(k, ED3_PAL[k].nombre, ed3.mini && ed3.mini[k]);
+      b1("baches", "Baches");
+      for (const t of ed3.tex.values()) b1(t.id, t.nombre, t.thumb);
+      b1("borrar", "Quitar pintura");
+      C.push(sel("Pinta", [["p", "Solo la pista"], ["t", "Solo el terreno"], ["a", "Todo"]], u.d, (v) => u.d = v), num("Radio", u, "radio", 1, ED3_RMAX, 0.5, " m"), u.q === "baches" ? num("Cantidad", u, "dens", 0.1, 1, 0.05, "") : num("Intensidad", u, "op", 0.2, 1, 0.05, ""), H("Textura"), g, hint(u.q === "baches" ? "Hace pozos de verdad, de hasta 11 cm, con barro adentro." : "Las tuyas se cargan en la pestaña Texturas y aparecen acá. Cada una lleva su agarre."), hint("Rueda = tamaño · Ctrl + rueda = acercar · derecho = girar · Ctrl+Z deshace."));
     } else if (ed3.tool === "al") {
       const u = ed3.al;
       C.push(sel("Lado", [["der", "Derecho"], ["izq", "Izquierdo"], ["ambos", "Ambos"]], u.lado, (v) => u.lado = v), num("Al borde", u, "dist", 0, 20, 0.25, " m"), num("Cada", u, "paso", 0.5, 100, 0.5, " m"), num("Desde", u, "desde", 0, 100, 1, " %"), num("Hasta", u, "hasta", 0, 100, 1, " %"), num("Giro", u, "giro", 0, 360, 5, "°"), chk("Giro al azar", u, "azar"), btn("Colocar a lo largo del camino", ed3Along, "btn small primary"), ...lib());
@@ -1320,6 +1348,8 @@
         if (ed3.delId !== t.id) return ed3.delId = t.id, ed3Msg("Tocá de nuevo para eliminarla (no se puede deshacer).");
         if (ed3.pista === t.id) ed3.pista = null;
         if (ed3.piedras === t.id) ed3.piedras = null;
+        ed3.pt = ed3.pt.filter((T) => T.q !== t.id);
+        rlTodo();
         for (const k in ed3.zonas) ed3.zonas[k] === t.id && delete ed3.zonas[k];
         ed3.tex.delete(t.id);
         ed3Del("tex", t.id);

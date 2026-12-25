@@ -114,6 +114,29 @@
   }
   var expR3 = (v) => Math.round(v * 1e3) / 1e3;
   // Exporta el mundo. Devuelve { blob, filename, stats }.
+  /** Capa del simulador con luz rasante y oclusión pintadas (RBR no usa mapas de normales). */
+  async function expCapa(kind, seed, S) {
+    const r = await texJob("makeGroundTexture", kind, S, seed), a = r.albedo.data, nm = r.normal.data, orh = r.orh.data, F = new Float32Array(S * S * 3), H = new Float32Array(S * S);
+    for (let p = 0; p < S * S; p++) {
+      const q = p * 4, lz = Math.max(0.35, 1 + 0.55 * (nm[q] / 127.5 - 1) + 0.45 * (nm[q + 1] / 127.5 - 1)) * (0.55 + 0.45 * orh[q] / 255);
+      H[p] = orh[q + 2] / 255;
+      for (let c = 0; c < 3; c++) F[p * 3 + c] = a[q + c] * lz;
+    }
+    // se emparejan las manchas grandes: son las que delatan la repetición de lejos
+    const K = 8, B = new Float32Array(K * K), q = S / K;
+    let tot = 0;
+    for (let p = 0; p < S * S; p++) {
+      const l = F[p * 3] + F[p * 3 + 1] + F[p * 3 + 2];
+      B[((p / S | 0) / q | 0) * K + ((p % S) / q | 0)] += l / (q * q);
+      tot += l / (S * S);
+    }
+    for (let y = 0; y < S; y++) for (let x = 0; x < S; x++) {
+      const fx = x / q - 0.5 + K, fy = y / q - 0.5 + K, i = fx | 0, j = fy | 0, u = fx - i, v = fy - j, b = (a2, b2) => B[(b2 % K) * K + a2 % K];
+      const l = (b(i, j) * (1 - u) + b(i + 1, j) * u) * (1 - v) + (b(i, j + 1) * (1 - u) + b(i + 1, j + 1) * u) * v, k = 1 + 0.85 * (tot / l - 1), p = (y * S + x) * 3;
+      F[p] *= k, F[p + 1] *= k, F[p + 2] *= k;
+    }
+    return { F, H, S, m: r.metersPerTile || 2 };
+  }
   /** Texturas repetibles (las mismas del simulador), con el relieve pintado, y el mapa de mezcla pasto/roca/bosque. */
   async function expSuelo(world, files) {
     const v2 = world.v2 && world.v2.splat ? world.v2 : ensureV2(world), sp = v2.splat, n = sp.nx * sp.nz, dry = v2.dry, rk = v2.rockiness && (v2.rockiness.c || v2.rockiness);
@@ -130,29 +153,7 @@
     const out = { mezcla: { file: "texturas/mezcla_suelo.png", nx: sp.nx, nz: sp.nz, paso: sp.dx, x0: sp.x0, z0: sp.z0 }, claro: 0.62 };
     files.push({ name: out.mezcla.file, data: await expRgbaToPng(px, sp.nx, sp.nz) });
     const tierra = world.options && world.options.roadSurface === SURF.DIRT, S = 1024;
-    // capa del simulador con luz rasante y oclusión pintadas (RBR no usa mapas de normales)
-    const capa = async (kind, seed) => {
-      const r = await texJob("makeGroundTexture", kind, S, seed), a = r.albedo.data, nm = r.normal.data, orh = r.orh.data, F = new Float32Array(S * S * 3), H = new Float32Array(S * S);
-      for (let p = 0; p < S * S; p++) {
-        const q = p * 4, lz = Math.max(0.35, 1 + 0.55 * (nm[q] / 127.5 - 1) + 0.45 * (nm[q + 1] / 127.5 - 1)) * (0.55 + 0.45 * orh[q] / 255);
-        H[p] = orh[q + 2] / 255;
-        for (let c = 0; c < 3; c++) F[p * 3 + c] = a[q + c] * lz;
-      }
-      // se emparejan las manchas grandes: son las que delatan la repetición de lejos
-      const K = 8, B = new Float32Array(K * K), q = S / K;
-      let tot = 0;
-      for (let p = 0; p < S * S; p++) {
-        const l = F[p * 3] + F[p * 3 + 1] + F[p * 3 + 2];
-        B[((p / S | 0) / q | 0) * K + ((p % S) / q | 0)] += l / (q * q);
-        tot += l / (S * S);
-      }
-      for (let y = 0; y < S; y++) for (let x = 0; x < S; x++) {
-        const fx = x / q - 0.5 + K, fy = y / q - 0.5 + K, i = fx | 0, j = fy | 0, u = fx - i, v = fy - j, b = (a2, b2) => B[(b2 % K) * K + a2 % K];
-        const l = (b(i, j) * (1 - u) + b(i + 1, j) * u) * (1 - v) + (b(i, j + 1) * (1 - u) + b(i + 1, j + 1) * u) * v, k = 1 + 0.85 * (tot / l - 1), p = (y * S + x) * 3;
-        F[p] *= k, F[p + 1] *= k, F[p + 2] *= k;
-      }
-      return { F, H, S, m: r.metersPerTile || 2 };
-    }, media = (F) => {
+    const capa = (kind, seed) => expCapa(kind, seed, S), media = (F) => {
       const m = [0, 0, 0];
       for (let p = 0; p < F.length; p++) m[p % 3] += F[p];
       return m.map((x) => x / (F.length / 3));
@@ -202,6 +203,7 @@
   async function exportWorldRBR(world, o = {}, progress = () => {
   }) {
     const name = (o.name || "tramo").replace(/[^A-Za-z0-9_-]+/g, "_") || "tramo";
+    if (typeof ed3Load === "function" && o.editor !== false) await ed3Load(world);
     const b = world.bounds, road = world.road;
     const hf = typeof world.heightNoMicro === "function" ? world.heightNoMicro : world.height;
     const spanX = b.xMax - b.xMin, spanZ = b.zMax - b.zMin;
@@ -227,49 +229,113 @@
     // ---- terreno
     progress(0.02, "Muestreando el terreno…");
     const H = new Float32Array(nx * nz);
-    // índice espacial de la traza para hundir un poco el terreno bajo el camino de alta resolución
-    // El terreno se adapta a la forma del camino: dentro del ancho (+banquina) queda a la altura del camino y
-    // se funde con el terreno natural en "roadBlend" metros (suavizado cosenoidal). 0 = sin adaptación.
-    const blend = o.roadMesh === false ? 0 : (o.roadBlend != null ? Math.max(0, +o.roadBlend) : 12);
-    const flat = blend > 0 ? Math.max(dx, dz) * 1.5 : 0, R = E + flat + blend, cell = Math.max(8, R), bucket = /* @__PURE__ */ new Map();
-    const bk = (i, j) => i * 73856093 ^ j * 19349663;
-    const stride = Math.max(1, Math.round(1 / road.ds));
+    // El terreno usa la altura verdadera del simulador (bombeo, peralte, cunetas, taludes y lo esculpido). Donde hace
+    // falta detalle (junto a la pista, relieve esculpido, bordes de pintura) cada celda se divide en n x n.
+    const cinta = o.roadMesh === false ? 0 : 1, W2 = hw + 1.4, puentes = world.bridges || [];
+    const cell = 24, bucket = /* @__PURE__ */ new Map(), stride = Math.max(1, Math.round(0.5 / road.ds));
     for (let k = 0; k < road.n; k += stride) {
-      const key = bk(Math.floor(road.x[k] / cell), Math.floor(road.z[k] / cell));
+      const key = Math.floor(road.x[k] / cell) * 65536 + Math.floor(road.z[k] / cell);
       let a = bucket.get(key);
       a || bucket.set(key, a = []);
       a.push(k);
     }
-    const sink = o.roadMesh === false ? 0 : 0.2, R2 = (R + Math.max(dx, dz) * 0.5) ** 2;
+    const cerca = (x, z) => {
+      const ci = Math.floor(x / cell), cj = Math.floor(z / cell);
+      let bd = 576;
+      for (let a = -1; a <= 1; a++) for (let c = -1; c <= 1; c++) {
+        const L2 = bucket.get((ci + a) * 65536 + cj + c);
+        if (L2) for (const k of L2) {
+          const d = (road.x[k] - x) ** 2 + (road.z[k] - z) ** 2;
+          if (d < bd) bd = d;
+        }
+      }
+      return Math.sqrt(bd);
+    };
     let sunk = 0;
     for (let j = 0; j < nz; j++) {
       const z = b.zMin + j * dz;
-      for (let i = 0; i < nx; i++) {
-        const x = b.xMin + i * dx;
-        let h = hf(x, z);
-        if (sink) {
-          const ci = Math.floor(x / cell), cj = Math.floor(z / cell);
-          let best = -1, bd = R2;
-          for (let a = -1; a <= 1; a++) for (let c = -1; c <= 1; c++) {
-            const arr = bucket.get(bk(ci + a, cj + c));
-            if (arr) for (const k of arr) {
-              const ex = road.x[k] - x, ez = road.z[k] - z, d2 = ex * ex + ez * ez;
-              if (d2 < bd) { bd = d2; best = k; }
+      for (let i = 0; i < nx; i++) H[j * nx + i] = hf(b.xMin + i * dx, z);
+      if ((j & 15) === 0) {
+        progress(0.02 + 0.2 * j / nz);
+        await expYield();
+      }
+    }
+    // qué celdas se refinan
+    const fino = new Uint8Array((nx - 1) * (nz - 1)), Zc = E + 2.5, pin = typeof ptVer === "function" ? ptVer : () => null, dl = typeof ed3Delta === "function" && ed3.world === world ? ed3Delta : () => 0;
+    let nf = 0;
+    for (let j = 0; j < nz - 1; j++) {
+      for (let i = 0; i < nx - 1; i++) {
+        const x = b.xMin + (i + 0.5) * dx, z = b.zMin + (j + 0.5) * dz;
+        let f = cinta && cerca(x, z) < Zc + 0.7 * Math.max(dx, dz) ? 1 : 0;
+        if (!f) {
+          // relieve esculpido que la malla gruesa no copia, o borde de pintura
+          const D = [], P0 = pin(x, z), id0 = P0 ? P0[0] : 0, w0 = P0 ? P0[1] : 0;
+          for (let v = 0; v < 5 && !f; v++) for (let u = 0; u < 5; u++) {
+            const fx = u / 4, fz = v / 4, px = b.xMin + (i + fx) * dx, pz = b.zMin + (j + fz) * dz;
+            D[v * 5 + u] = dl(px, pz);
+            const q = pin(px, pz);
+            if ((q ? q[0] : 0) !== id0 || Math.abs((q ? q[1] : 0) - w0) > 0.15) {
+              f = 1;
+              break;
             }
           }
-          if (best >= 0) {
-            const d = Math.sqrt(bd), ry = road.y[best] - sink;
-            let w = 1;
-            if (d > E + flat) w = blend > 0 ? 0.5 + 0.5 * Math.cos(Math.PI * Math.min(1, (d - E - flat) / blend)) : 0;
-            h = blend > 0 ? h + (ry - h) * w : (d <= E ? h - sink : h);
-            sunk++;
+          for (let v = 0; v < 5 && !f; v++) for (let u = 0; u < 5; u++) {
+            const fx = u / 4, fz = v / 4, l = (D[0] * (1 - fx) + D[4] * fx) * (1 - fz) + (D[20] * (1 - fx) + D[24] * fx) * fz;
+            if (Math.abs(D[v * 5 + u] - l) > 0.06) {
+              f = 1;
+              break;
+            }
           }
         }
-        H[j * nx + i] = h;
+        if (f) fino[j * (nx - 1) + i] = 1, nf++;
       }
-      await expYield();
-      if ((j & 15) === 0) progress(0.02 + 0.3 * j / nz, "Muestreando el terreno…");
+      if ((j & 15) === 0) {
+        progress(0.22 + 0.2 * j / nz);
+        await expYield();
+      }
     }
+    const cabe = Math.sqrt(3e5 / Math.max(1, nf)), N = Math.max(2, Math.min(Math.round(Math.max(dx, dz) / 0.7), Math.floor(cabe)));
+    const esF = (i, j) => i >= 0 && j >= 0 && i < nx - 1 && j < nz - 1 && fino[j * (nx - 1) + i] === 1, V1 = N + 1;
+    const FB = new ArrayBuffer(8 + nf * (4 + V1 * V1 * 4)), FI = new Int32Array(FB), FF = new Float32Array(FB), finoEn = /* @__PURE__ */ new Map();
+    FI[0] = nf, FI[1] = N;
+    let fo = 2;
+    const W1 = cinta ? W2 - 1 : 0;
+    for (let j = 0; j < nz - 1; j++) {
+      for (let i = 0; i < nx - 1; i++) {
+        if (!fino[j * (nx - 1) + i]) continue;
+        finoEn.set(j * (nx - 1) + i, fo + 1);
+        FI[fo++] = j * (nx - 1) + i;
+        const h00 = H[j * nx + i], h10 = H[j * nx + i + 1], h01 = H[(j + 1) * nx + i], h11 = H[(j + 1) * nx + i + 1];
+        for (let v = 0; v <= N; v++) for (let u = 0; u <= N; u++) {
+          const fx = u / N, fz = v / N, x = b.xMin + (i + fx) * dx, z = b.zMin + (j + fz) * dz;
+          let h;
+          // bordes contra celdas gruesas: exactamente sobre la recta, sin grietas
+          if (u === 0 && !esF(i - 1, j)) h = h00 + (h01 - h00) * fz;
+          else if (u === N && !esF(i + 1, j)) h = h10 + (h11 - h10) * fz;
+          else if (v === 0 && !esF(i, j - 1)) h = h00 + (h10 - h00) * fx;
+          else if (v === N && !esF(i, j + 1)) h = h01 + (h11 - h01) * fx;
+          else {
+            h = hf(x, z);
+            // debajo de la cinta de la pista el terreno se hunde para no asomar
+            if (W1 > 0 && cerca(x, z) < W1) h -= 0.3, sunk++;
+          }
+          FF[fo++] = h;
+        }
+      }
+      if ((j & 15) === 0) {
+        progress(0.42 + 0.15 * j / nz);
+        await expYield();
+      }
+    }
+    files.push({ name: "terreno_fino.bin", data: new Uint8Array(FB) });
+    // altura de la malla exportada en un punto
+    const malla = (x, z) => {
+      const fx = Math.min(nx - 1.0001, Math.max(0, (x - b.xMin) / dx)), fz = Math.min(nz - 1.0001, Math.max(0, (z - b.zMin) / dz)), i = Math.floor(fx), j = Math.floor(fz), o2 = finoEn.get(j * (nx - 1) + i);
+      const bi = (a, c, d, e, u, v) => (a * (1 - u) + c * u) * (1 - v) + (d * (1 - u) + e * u) * v;
+      if (o2 == null) return bi(H[j * nx + i], H[j * nx + i + 1], H[(j + 1) * nx + i], H[(j + 1) * nx + i + 1], fx - i, fz - j);
+      const gx = (fx - i) * N, gz = (fz - j) * N, p = Math.min(N - 1, Math.floor(gx)), q = Math.min(N - 1, Math.floor(gz)), k = o2 + q * V1 + p;
+      return bi(FF[k], FF[k + 1], FF[k + V1], FF[k + V1 + 1], gx - p, gz - q);
+    };
     files.push({ name: "terreno_alturas.f32", data: new Uint8Array(H.buffer) });
     // ---- textura
     progress(0.34, "Preparando la textura satelital…");
@@ -308,19 +374,36 @@
     progress(0.62, "Construyendo el camino…");
     let roadMesh = null;
     if (o.roadMesh !== false) {
-      const M = 9, ns = Math.max(2, Math.ceil(L / 2) + 1), v = [], f = [], uvm = [];
+      // sección real: cada columna copia la altura del simulador; el borde se clava en el terreno
+      const lado = Math.max(4, Math.round(W2 / 0.62)), M = 2 * lado + 1, ds = Math.max(0.75, L * M * 2 / 26e4), ns = Math.max(2, Math.ceil(L / ds) + 1), v = [], f = [], uvm = [];
+      const mic = typeof world.groundHeight === "function" ? (x, z) => {
+        let a = 0;
+        for (const [p, q] of [[0, 0], [0.3, 0], [-0.3, 0], [0, 0.3], [0, -0.3]]) a += world.groundHeight(x + p, z + q) - hf(x + p, z + q);
+        return Math.max(-0.08, Math.min(0.08, a / 5));
+      } : () => 0;
       for (let k = 0; k < ns; k++) {
-        const s = Math.min(L, k * L / (ns - 1)), p = at(s), t = tang(s), nxv = -t[1], nzv = t[0];
+        const s = Math.min(L, k * L / (ns - 1)), p = at(s), t = tang(s), nxv = -t[1], nzv = t[0], ri = Math.min(road.n - 1, Math.round(s / road.ds));
+        const pu = puentes.length && puentes.some((q) => ri >= q.i0 && ri <= q.i1), t2 = tang(Math.min(L, s + 2)), t1 = tang(Math.max(0, s - 2)), giro = Math.asin(Math.max(-1, Math.min(1, t1[0] * t2[1] - t1[1] * t2[0]))) / 4, Rm = Math.abs(giro) > 1e-3 ? 0.9 / Math.abs(giro) : 1e9;
         for (let m = 0; m < M; m++) {
-          const off = -E + 2 * E * m / (M - 1), x = p.x + nxv * off, z = p.z + nzv * off;
-          v.push(expR3(x), expR3(-z), expR3((blend > 0 ? p.y : hf(x, z)) + 0.02));
-          uvm.push(expR3(off), expR3(s));
+          let off = -W2 + 2 * W2 * m / (M - 1);
+          const o1 = off, a = Math.abs(off);
+          if (a > Rm && off * giro > 0) off = Math.sign(off) * Rm;
+          const x = p.x + nxv * off, z = p.z + nzv * off;
+          let y;
+          if (pu) y = p.y - 0.035 * a + 0.02;
+          else if (m === 0 || m === M - 1) y = malla(x, z) - 0.05;
+          else {
+            y = hf(x, z) + 0.025 + (a < hw ? mic(x, z) : 0);
+            if (a > W1 - 0.3) y = Math.max(y, malla(x, z) + 0.02);
+          }
+          v.push(expR3(x), expR3(-z), expR3(y));
+          uvm.push(expR3(o1), expR3(s));
         }
         if (k > 0) for (let m = 0; m < M - 1; m++) {
           const a = (k - 1) * M + m, c = k * M + m;
           f.push(a, a + 1, c + 1, c);
         }
-        if ((k & 255) === 0) await expYield();
+        if ((k & 127) === 0) await expYield();
       }
       roadMesh = { file: "camino.json", vertices: v.length / 3, quads: f.length / 4 };
       files.push({ name: "camino.json", data: new TextEncoder().encode(JSON.stringify({ v, f, uv: uvm })) });
@@ -453,7 +536,7 @@
       generado: (/* @__PURE__ */ new Date()).toISOString(),
       coordinates: "Blender: X este, Y norte (= -z del simulador), Z arriba; metros",
       bounds: { xMin: expR3(b.xMin), xMax: expR3(b.xMax), yMin: expR3(-b.zMax), yMax: expR3(-b.zMin) },
-      terrain: { file: "terreno_alturas.f32", dtype: "float32 little-endian", nx, nz, dx: expR3(dx), dy: expR3(dz), xMin: expR3(b.xMin), yMax: expR3(-b.zMin), rowOrder: "fila 0 = norte", blockCells, minZ: expR3(H.reduce((a, c) => Math.min(a, c), 1 / 0)), maxZ: expR3(H.reduce((a, c) => Math.max(a, c), -1 / 0)) },
+      terrain: { file: "terreno_alturas.f32", fino: "terreno_fino.bin", celdasFinas: nf, division: N, dtype: "float32 little-endian", nx, nz, dx: expR3(dx), dy: expR3(dz), xMin: expR3(b.xMin), yMax: expR3(-b.zMin), rowOrder: "fila 0 = norte", blockCells, minZ: expR3(H.reduce((a, c) => Math.min(a, c), 1 / 0)), maxZ: expR3(H.reduce((a, c) => Math.max(a, c), -1 / 0)) },
       texture: texInfo,
       surfaceMap: { file: "superficies_color.png", width: sw, height: sh, legend: EXP_SURF.map((s, i) => ({ id: i, name: s[0], nombre: s[1], rgb: s[2] })) },
       road: { length: expR3(L), halfWidth: hw, shoulder, closed, tipo: world.options && world.options.roadSurface === SURF.DIRT ? "DIRT" : "GRAVEL" },
@@ -586,7 +669,6 @@
           maxTrees: +$("#expTrees").value,
           maxRocks: +$("#expRocks").value,
           roadMesh: $("#expRoad").checked,
-          roadBlend: +$("#expRoadW").value,
           buildings: $("#expHouses").checked
         }, (f, m) => {
           info.textContent = Math.round(f * 100) + " % · " + m;

@@ -14,6 +14,7 @@ def leer_js():
         b = open(os.path.join(ROOT, "src/edit3d/objetos", arch + ".glb"), "rb").read()
         pre.append({"id": ident, "nombre": nombre, "col": col, "radio": radio, "ver": hashlib.sha1(b).hexdigest()[:8], "b64": base64.b64encode(b).decode()})
     js = open(os.path.join(ROOT, "src/edit3d/edit3d.js"), encoding="utf-8").read()
+    js += open(os.path.join(ROOT, "src/edit3d/relieve.js"), encoding="utf-8").read()
     assert js.count("__ED3_PRE__") == 1
     return js.replace("__ED3_PRE__", json.dumps(pre, ensure_ascii=False))
 
@@ -42,9 +43,41 @@ rep("if (!game || ev.button !== 0) return;\n      last =", "if (!game || game.ed
 rep("  function stopGame() {\n    if (game) {\n", "  function stopGame() {\n    if (game) {\n      ed3Exit();\n")
 # al empezar: cargar lo que ya estaba puesto en este tramo
 rep("bindLookMouse(game.scene.renderer.domElement), initPace()", "ed3Load(i2).then(() => game && game.world === i2 && (ed3Sync(), ed3Ground(), ed3Auto(), ed3Obst())).catch((x2) => console.error(x2)), bindLookMouse(game.scene.renderer.domElement), initPace()")
-css = """#ed3{position:absolute;right:0;top:0;bottom:0;width:min(330px,88vw);z-index:40;background:#0f151cf2;border-left:1px solid var(--line);display:none;flex-direction:column;font-size:13px}
+# relieve: la altura del mundo suma lo esculpido
+rep("    function Et(F, $, it, ot) {\n", "    const __esc = { f: null };\n    function Et(F, $, it, ot) {\n      return __esc.f ? Et0(F, $, it, ot) + __esc.f(F, $) : Et0(F, $, it, ot);\n    }\n    function Et0(F, $, it, ot) {\n")
+rep("      heightNoMicro: Gt,\n", "      heightNoMicro: Gt,\n      __esc,\n")
+rep("        if (near) continue;\n        const y = w.height(x2, z);", "        if (near || w.__noPasto && w.__noPasto(x2, z)) continue;\n        const y = w.height(x2, z);")
+# pintura en el sombreador del terreno
+rep("      tLayB: { value: texs.layB },\n", "      tLayB: { value: texs.layB },\n      tPint: { value: ED3_T0() },\n      tPLay: { value: ED3_T1() },\n      uPint: { value: new Vector4() },\n      uPSc: { value: new Array(16).fill(0.3) },\n")
+rep("  function makeCoarseSampler(c) {\n", "  var ED3_T0 = () => { const t = new DataTexture(new Uint8Array(2), 1, 1, RGFormat); t.needsUpdate = true; return t; }, ED3_T1 = () => { const t = new DataArrayTexture(new Uint8Array(4), 1, 1, 1); t.needsUpdate = true; return t; };\n  function makeCoarseSampler(c) {\n")
+rep("uniform sampler2D tAlb, tSplat, tAux;\nuniform highp sampler2DArray tLayA, tLayB;\n", "uniform sampler2D tAlb, tSplat, tAux;\nuniform highp sampler2DArray tLayA, tLayB, tPLay;\nuniform highp sampler2D tPint;\nuniform vec4 uPint;\nuniform float uPSc[16];\n")
+rep("  diffuseColor.rgb = col;\n  tRough = mix(0.92", """  float pinK = 0.0;
+  if (uPint.w > 0.5) {
+    vec2 pu = (xz - uPint.xy) / uPint.z - 0.5; ivec2 pb = ivec2(floor(pu)), ps = textureSize(tPint, 0); vec2 pf = fract(pu);
+    vec3 an = abs(Ng); vec2 q = xz, qx = pdx, qy = pdy;
+    if (an.y < 0.6) { if (an.x > an.z) { q = wp.zy; qx = vec2(pdx.y, wyx); qy = vec2(pdy.y, wyy); } else { q = wp.xy; qx = vec2(pdx.x, wyx); qy = vec2(pdy.x, wyy); } }
+    vec3 pc = vec3(0.0); float pw = 0.0;
+    for (int i = 0; i < 4; i++) {
+      ivec2 o = ivec2(i & 1, i >> 1), e = pb + o;
+      if (e.x < 0 || e.y < 0 || e.x >= ps.x || e.y >= ps.y) continue;
+      vec2 t = texelFetch(tPint, e, 0).rg;
+      float w = t.g * (o.x == 1 ? pf.x : 1.0 - pf.x) * (o.y == 1 ? pf.y : 1.0 - pf.y);
+      if (w > 0.002) { int id = int(t.r * 255.0 + 0.5); float s = uPSc[id]; pc += w * textureGrad(tPLay, vec3(q * s, float(id)), qx * s, qy * s).rgb; pw += w; }
+    }
+    if (pw > 0.0) {
+      pc /= pw;
+      pinK = smoothstep(0.12, 0.88, pw + (tlum(pc) * 2.0 - 0.5) * 0.25 * pw * (1.0 - pw) * 4.0);
+      col = mix(col, pc * (0.8 + 0.25 * tvn(xz * 0.19) + 0.15 * tvn(xz * 0.63)), pinK);
+    }
+  }
+  diffuseColor.rgb = col;
+  tRough = mix(0.92""")
+rep("  vec2 nxy = dN * nrmF * max(k, roadAll * detF);\n", "  vec2 nxy = dN * nrmF * max(k, roadAll * detF) * (1.0 - pinK * 0.8);\n")
+# línea fantasma: donde la distancia al eje salta de la banda izquierda (-) a "lejos" (+) pasaba por 0 y dibujaba un camino finito
+rep("  float off = vRoad.x, a = abs(off), sR = vRoad.y;\n", "  float off = length(gOff) < 2.5 ? vRoad.x : 50.0, a = abs(off), sR = vRoad.y;\n")
+css = """#ed3{user-select:none;position:absolute;right:0;top:0;bottom:0;width:min(330px,88vw);z-index:40;background:#0f151cf2;border-left:1px solid var(--line);display:none;flex-direction:column;font-size:13px}
 .ed3on #ed3{display:flex}.ed3on .hud{display:none!important}#ed3 h4{margin:12px 0 6px;font-size:13px}#ed3 header{display:flex;gap:6px;align-items:center;padding:8px 10px;border-bottom:1px solid var(--line)}#ed3 header b{flex:1}
-#ed3tabs{display:grid;grid-template-columns:repeat(6,1fr);border-bottom:1px solid var(--line)}#ed3tabs button{background:none;border:0;color:inherit;padding:9px 1px;font-size:12px;cursor:pointer;border-bottom:2px solid transparent}#ed3tabs button.on{border-color:var(--accent,#4cc2ff);background:#1a2530}
+#ed3tabs{display:grid;grid-template-columns:repeat(4,1fr);border-bottom:1px solid var(--line)}#ed3tabs button{background:none;border:0;color:inherit;padding:9px 1px;font-size:12px;cursor:pointer;border-bottom:2px solid transparent}#ed3tabs button.on{border-color:var(--accent,#4cc2ff);background:#1a2530}
 #ed3body{flex:1;overflow:auto;padding:10px;display:flex;flex-direction:column;gap:7px}#ed3body>*{flex:none}#ed3 footer{padding:7px 10px;border-top:1px solid var(--line);font-size:12px}#ed3msg{color:var(--warn,#ffa24c);min-height:0}
 .ed3r{display:grid;grid-template-columns:104px 1fr auto;gap:8px;align-items:center}.ed3r input,.ed3r select{min-width:0;width:100%;box-sizing:border-box}.ed3r output{min-width:52px;text-align:right;font-variant-numeric:tabular-nums}.ed3r select,.ed3r input[type=text],.ed3r input[type=number]{grid-column:2/4}.ed3c{display:flex;gap:8px;align-items:center}
 .ed3g{display:grid;grid-template-columns:repeat(4,1fr);gap:6px}.ed3g button{background:#18212b;border:1px solid var(--line);border-radius:7px;color:inherit;padding:3px;cursor:pointer;min-width:0}.ed3g button.on{border-color:var(--accent,#4cc2ff);background:#1d3345}.ed3g img,.ed3g i{display:block;width:100%;aspect-ratio:1;object-fit:contain;font-size:30px;font-style:normal;line-height:1.9}.ed3g span{display:block;font-size:10.5px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
@@ -55,7 +88,7 @@ i = s.index("</style>")
 s = s[:i] + css + s[i:]
 rep('  <button class="hud panel" id="btnExport"', """  <button class="hud panel" id="btnEdit3d" title="Insertar y mover objetos, pintar piedras y vegetación, cambiar texturas" style="top:224px;left:14px;padding:4px 10px;font-size:12px;pointer-events:auto;cursor:pointer;color:inherit">✏ Editar en 3D</button>
   <div id="ed3"><header><b>Editar en 3D</b><button class="btn small" id="ed3undo" title="Deshacer (Ctrl+Z)" aria-label="Deshacer">↶</button><button class="btn small" id="ed3redo" title="Rehacer (Ctrl+Y)" aria-label="Rehacer">↷</button><button class="btn small" id="ed3exp">📦 Exportar</button><button class="btn small primary" id="ed3out">Listo</button><button class="btn small" id="ed3min" aria-label="Achicar panel">▾</button></header>
-    <div id="ed3tabs"><button data-t="sel">Mover</button><button data-t="ins">Insertar</button><button data-t="br">Brocha</button><button data-t="bo">Borrar</button><button data-t="al">Camino</button><button data-t="tex">Texturas</button></div>
+    <div id="ed3tabs"><button data-t="sel">Mover</button><button data-t="ins">Insertar</button><button data-t="br">Brocha</button><button data-t="bo">Borrar</button><button data-t="re">Relieve</button><button data-t="pi">Pintar</button><button data-t="al">Camino</button><button data-t="tex">Texturas</button></div>
     <div id="ed3body"></div><footer><div id="ed3msg" role="status"></div><div id="ed3cnt"></div></footer></div>
   <button class="hud panel" id="btnExport\"""")
 # exportación automática: Track ID en el diálogo

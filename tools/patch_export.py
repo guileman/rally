@@ -38,7 +38,6 @@ html = """<!--EXP-HTML-BEGIN-->
     <label>Textura <select id="expTex"><option value="4096" selected>hasta 4096 px</option><option value="2048">hasta 2048 px</option><option value="1024">hasta 1024 px</option></select></label>
     <label>Árboles de referencia <select id="expTrees"><option value="0">ninguno</option><option value="500">500</option><option value="1500" selected>1500</option><option value="4000">4000</option></select></label>
     <label>Piedras (geometría) <select id="expRocks"><option value="0">ninguna</option><option value="300">300</option><option value="800" selected>800</option><option value="2000">2000</option></select></label>
-    <label>Peso del camino en el terreno <select id="expRoadW"><option value="0">ninguno (terreno natural)</option><option value="6">medio (6 m de transición)</option><option value="12" selected>alto (12 m)</option><option value="24">muy alto (24 m, terraplén suave)</option></select></label>
     <label class="chk"><input type="checkbox" id="expRoad" checked> Camino de alta resolución (cinta)</label>
     <label class="chk"><input type="checkbox" id="expHouses" checked> Casas (cajas de referencia)</label>
     <div id="expInfo"></div>

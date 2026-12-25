@@ -1,0 +1,496 @@
+  // src/edit3d/relieve.js
+  // Relieve y pintura con brochas. Se guardan los TRAZOS (no el resultado): ed3.tz (relieve) y ed3.pt (pintura). El
+  // relieve se evalúa en una grilla dispersa de 0,5 m que se suma a la altura del mundo (world.__esc.f); la pintura, en un
+  // mapa (textura, peso) que usa el sombreador del terreno. Así deshacer, guardar y exportar parten siempre de lo mismo.
+  var RL_D = 0.5, RL_N = 32;
+  var ED3_FORMAS = { loma: "Loma suave", meseta: "Meseta (cima plana)", pico: "Pico", escarpa: "Cerro rocoso", redonda: "Roca redondeada", angulosa: "Roca angulosa", capas: "Roca en capas" };
+  var ED3_ROCAS = /* @__PURE__ */ new Set(["escarpa", "redonda", "angulosa", "capas"]);
+  var ED3_PAL = {
+    p_asfalto: { nombre: "Asfalto", kind: "asphalt", suelo: "ASPHALT", surf: 4, metros: 1.6 },
+    p_roto: { nombre: "Asfalto roto", kind: "roto", suelo: "ASPHALT", surf: 4, metros: 5 },
+    p_ripio: { nombre: "Ripio", kind: "gravel", suelo: "GRAVEL", surf: 0, metros: 1.8 },
+    p_tierra: { nombre: "Tierra", kind: "dirt", suelo: "DIRT", surf: 1, metros: 3 },
+    p_barro: { nombre: "Barro", kind: "mud", suelo: "MUD", surf: 5, metros: 3, croma: 0.55, luz: 0.8 },
+    p_arena: { nombre: "Arena", kind: "sand", suelo: "SAND", surf: 7, metros: 3 },
+    p_pasto: { nombre: "Pasto", kind: "grass", suelo: "GRASS", surf: 2, metros: 2.4 },
+    p_seco: { nombre: "Pasto seco", kind: "dryGrass", suelo: "GRASS", surf: 2, metros: 2.4 },
+    p_hojas: { nombre: "Hojarasca", kind: "forestFloor", suelo: "FOREST", surf: 3, metros: 3 },
+    p_roca: { nombre: "Roca", kind: "rock", suelo: "ROCK", surf: 8, metros: 6 }
+  };
+  ed3.tz = [];
+  ed3.pt = [];
+  ed3.re = { o: "s", d: "t", f: "loma", radio: 8, h: 2, roca: true };
+  ed3.pi = { q: "p_asfalto", d: "p", radio: 4, op: 1, dens: 0.5 };
+  var rlSS = (a, b, x) => (x = Math.max(0, Math.min(1, (x - a) / (b - a))), x * x * (3 - 2 * x));
+  var rlHash = (a, b, c) => {
+    let h = Math.imul(a | 0, 374761393) ^ Math.imul(b | 0, 668265263) ^ Math.imul(c | 0, 2147483647 - 58);
+    h = Math.imul(h ^ h >>> 13, 1274126177);
+    return ((h ^ h >>> 16) >>> 0) / 4294967296;
+  };
+  var rlRuido = (x, z, s) => {
+    const i = Math.floor(x), j = Math.floor(z), u = x - i, v = z - j, a = u * u * (3 - 2 * u), b = v * v * (3 - 2 * v);
+    return (rlHash(i, j, s) * (1 - a) + rlHash(i + 1, j, s) * a) * (1 - b) + (rlHash(i, j + 1, s) * (1 - a) + rlHash(i + 1, j + 1, s) * a) * b;
+  };
+  var rlFbm = (x, z, s) => rlRuido(x, z, s) * 0.55 + rlRuido(x * 2.1, z * 2.1, s + 7) * 0.3 + rlRuido(x * 4.3, z * 4.3, s + 13) * 0.15;
+  /** Punto del eje más cercano (hasta 24 m): {k, d} o null. */
+  function ed3Cerca(x, z) {
+    ed3Road(x, z);
+    const r = ed3.world.road, a = Math.floor(x / 24), c = Math.floor(z / 24);
+    if (!r || !ed3.rd) return null;
+    let bd = 576, bk = -1;
+    for (let i = -1; i < 2; i++) for (let j = -1; j < 2; j++) for (const k of ed3.rd.get(a + i + ":" + (c + j)) || []) {
+      const d = (r.x[k] - x) ** 2 + (r.z[k] - z) ** 2;
+      if (d < bd) bd = d, bk = k;
+    }
+    return bk < 0 ? null : { k: bk, d: Math.sqrt(bd) };
+  }
+  // ---- grilla de relieve
+  function rlCelda(G, i, j) {
+    const c = G.get((i >> 5) * 65536 + (j >> 5));
+    return c ? c[(j & 31) * RL_N + (i & 31)] : 0;
+  }
+  function rlSuma(G, i, j, v) {
+    const k = (i >> 5) * 65536 + (j >> 5);
+    let c = G.get(k);
+    c || G.set(k, c = new Float32Array(RL_N * RL_N));
+    c[(j & 31) * RL_N + (i & 31)] += v;
+  }
+  function ed3Delta(x, z) {
+    const G = ed3.world && ed3.world.__rl;
+    if (!G || !G.size) return 0;
+    const b = ed3.world.bounds, fx = (x - b.xMin) / RL_D, fz = (z - b.zMin) / RL_D, i = Math.floor(fx), j = Math.floor(fz);
+    if (i < 0 || j < 0) return 0;
+    const u = fx - i, v = fz - j, c = G.get((i >> 5) * 65536 + (j >> 5)), p = i & 31, q = j & 31;
+    if (p < 31 && q < 31) {
+      if (!c) return 0;
+      const o = q * RL_N + p;
+      return (c[o] * (1 - u) + c[o + 1] * u) * (1 - v) + (c[o + RL_N] * (1 - u) + c[o + RL_N + 1] * u) * v;
+    }
+    return (rlCelda(G, i, j) * (1 - u) + rlCelda(G, i + 1, j) * u) * (1 - v) + (rlCelda(G, i, j + 1) * (1 - u) + rlCelda(G, i + 1, j + 1) * u) * v;
+  }
+  /** Altura 0..1 de una forma; dx,dz en radios. s = semilla del golpe. */
+  function rlForma(f, dx, dz, s) {
+    const u = Math.hypot(dx, dz);
+    if (u >= 1.25) return 0;
+    if (f === "meseta") return 1 - rlSS(0.62, 1, u);
+    if (f === "pico") return u < 1 ? Math.pow(1 - u, 1.35) : 0;
+    if (f === "redonda") {
+      const q = u * (0.86 + 0.42 * rlRuido(dx * 1.6 + 9, dz * 1.6 + 5, s));
+      return q < 1 ? Math.pow(1 - q * q, 0.55) * (0.9 + 0.2 * rlFbm(dx * 3 + 3, dz * 3, s + 3)) : 0;
+    }
+    if (f === "angulosa") {
+      // intersección de planos inclinados: caras rectas y aristas vivas
+      let h = 1 + 0.35 * (rlHash(s, 1, 5) - 0.5) * dx + 0.35 * (rlHash(s, 2, 5) - 0.5) * dz;
+      const n = 6 + (rlHash(s, 3, 5) * 3 | 0), g = rlHash(s, 4, 5) * 6.28;
+      for (let i = 0; i < n; i++) {
+        const a = g + (i + 0.55 * rlHash(s, i, 7)) / n * 6.2832, lim = 0.62 + 0.36 * rlHash(s, i, 9), m = 1.3 + 3.2 * rlHash(s, i, 11);
+        h = Math.min(h, (lim - (dx * Math.cos(a) + dz * Math.sin(a))) * m);
+      }
+      return Math.max(0, h);
+    }
+    if (f === "capas") {
+      const q = 1 - u * (0.8 + 0.45 * rlRuido(dx * 1.7 + 4, dz * 1.7 + 8, s));
+      if (q <= 0) return 0;
+      const t = Math.min(0.999, Math.pow(q, 0.6)) * 4, e = Math.floor(t);
+      return (e + rlSS(0, 0.3, t - e)) / 4;
+    }
+    const w = u < 1 ? (1 + Math.cos(Math.PI * u)) / 2 : 0;
+    return w;
+  }
+  /** Baches: red irregular fija en el mundo, así el hueco (relieve) y la mancha (pintura) coinciden. 0..1 */
+  function rlBache(x, z, dens) {
+    let m = 0;
+    const C = 1.9, i0 = Math.floor(x / C), j0 = Math.floor(z / C);
+    for (let i = i0 - 1; i <= i0 + 1; i++) for (let j = j0 - 1; j <= j0 + 1; j++) {
+      if (rlHash(i, j, 71) > dens) continue;
+      const r = 0.5 + 0.55 * rlHash(i, j, 72), cx = (i + 0.2 + 0.6 * rlHash(i, j, 73)) * C, cz = (j + 0.2 + 0.6 * rlHash(i, j, 74)) * C;
+      const u = Math.hypot(x - cx, z - cz) / r;
+      if (u < 1) m = Math.max(m, (1 - rlSS(0.35, 1, u)) * (0.6 + 0.4 * rlHash(i, j, 75)));
+    }
+    return m;
+  }
+  /** Aplica un punto de un trazo de relieve. st guarda lo ya aplicado en el trazo (dentro de un trazo no se acumula). */
+  function rlPunto(T, st, x, z, n) {
+    const w = ed3.world, b = w.bounds, G = w.__rl, rd = w.road, hw = rd ? rd.halfWidth : 0, E = hw + (rd ? rd.shoulder || 0 : 0), pista = T.d === "p" && T.f !== "baches";
+    let cx = x, cz = z, R = T.r * 1.25;
+    if (pista) {
+      const c = ed3Cerca(x, z);
+      if (!c || c.d > E + T.r) return null;
+      cx = rd.x[c.k], cz = rd.z[c.k], R = T.r + E + 7;
+    }
+    const s = (T.s | 0) + n * 101, esc = ED3_ROCAS.has(T.f) && T.f !== "escarpa" ? 0.75 + 0.45 * rlHash(s, 5, 5) : 1, g = rlHash(s, 6, 5) * 6.2832, co = Math.cos(g), si = Math.sin(g);
+    const i0 = Math.max(1, Math.floor((cx - R - b.xMin) / RL_D)), i1 = Math.min((b.xMax - b.xMin) / RL_D - 1, Math.ceil((cx + R - b.xMin) / RL_D)), j0 = Math.max(1, Math.floor((cz - R - b.zMin) / RL_D)), j1 = Math.min((b.zMax - b.zMin) / RL_D - 1, Math.ceil((cz + R - b.zMin) / RL_D));
+    const base = w.heightNoMicro, cam = T.o === "u" ? [] : null, sg = T.o === "b" ? -1 : 1;
+    for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) {
+      const px = b.xMin + i * RL_D, pz = b.zMin + j * RL_D;
+      let dx = (px - cx) / T.r, dz = (pz - cz) / T.r, m = 1;
+      if (T.d !== "a" && rd) {
+        const c = ed3Cerca(px, pz);
+        if (T.d === "t") {
+          if (c) m = rlSS(hw + 1.2, hw + 4.5, c.d);
+        } else if (!c) continue;
+        else if (pista) {
+          // todo el ancho de la pista sube parejo: cuenta la distancia a lo largo, no al costado
+          m = 1 - rlSS(E, E + 6.5, c.d);
+          dx = (rd.x[c.k] - cx) / T.r, dz = (rd.z[c.k] - cz) / T.r;
+        } else m = 1 - rlSS(hw - 0.2, hw + 0.5, c.d);
+      }
+      if (m <= 0) continue;
+      const k = j * 65536 + i;
+      if (T.o === "a" || T.o === "u") {
+        const q = rlForma("meseta", dx, dz, 0) * m;
+        if (q <= 0) continue;
+        if (cam) {
+          const D = Math.max(1, T.r * 0.22), av = (base(px + D, pz) + base(px - D, pz) + base(px, pz + D) + base(px, pz - D)) / 4;
+          cam.push(i, j, (av - base(px, pz)) * q * 0.55);
+        } else {
+          const o = st.get(k) || 0;
+          if (q > o) st.set(k, q), rlSuma(G, i, j, (T.y - base(px, pz)) * (q - o) / (1 - o));
+        }
+        continue;
+      }
+      let q;
+      if (T.f === "baches") q = Math.hypot(dx, dz) < 1 ? rlBache(px, pz, T.n) : 0;
+      else {
+        if (esc !== 1 || ED3_ROCAS.has(T.f)) {
+          const a = (dx * co - dz * si) / esc, c = (dx * si + dz * co) / esc;
+          dx = a, dz = c;
+        }
+        q = rlForma(T.f, dx, dz, s) * (T.f === "escarpa" || esc === 1 ? 1 : esc);
+        if (T.f === "escarpa" && q > 0) {
+          const e = 1 - Math.abs(2 * rlFbm(px * 0.16, pz * 0.16, T.s) - 1);
+          q *= 0.35 + 0.75 * e * e + 0.16 * (rlRuido(px * 0.9, pz * 0.9, T.s + 5) - 0.5);
+        }
+      }
+      q *= m;
+      const o = st.get(k) || 0;
+      if (q > o) st.set(k, q), rlSuma(G, i, j, sg * T.h * (q - o));
+    }
+    if (cam) for (let c = 0; c < cam.length; c += 3) rlSuma(G, cam[c], cam[c + 1], cam[c + 2]);
+    return [cx - R, cx + R, cz - R, cz + R];
+  }
+  // ---- pintura
+  function ptMapa() {
+    const w = ed3.world, b = w.bounds;
+    if (w.__pt) return w.__pt;
+    const c = Math.max(0.5, Math.max(b.xMax - b.xMin, b.zMax - b.zMin) / 2048), nx = Math.ceil((b.xMax - b.xMin) / c), nz = Math.ceil((b.zMax - b.zMin) / c);
+    return w.__pt = { c, nx, nz, x0: b.xMin, z0: b.zMin, a: new Uint8Array(nx * nz * 2), refs: [null] };
+  }
+  function ptId(ref) {
+    const M = ptMapa();
+    let i = M.refs.indexOf(ref);
+    if (i < 0) {
+      if (M.refs.length > 15) return ed3Msg("Hasta 15 texturas pintadas por tramo."), 0;
+      i = M.refs.push(ref) - 1;
+    }
+    return i;
+  }
+  function ptPunto(T, x, z) {
+    const M = ptMapa(), rd = ed3.world.road, hw = rd ? rd.halfWidth : 0, R = T.r * 1.2, id = T.q ? ptId(T.q) : 0;
+    if (T.q && !id) return null;
+    const i0 = Math.max(0, Math.floor((x - R - M.x0) / M.c)), i1 = Math.min(M.nx - 1, Math.ceil((x + R - M.x0) / M.c)), j0 = Math.max(0, Math.floor((z - R - M.z0) / M.c)), j1 = Math.min(M.nz - 1, Math.ceil((z + R - M.z0) / M.c));
+    for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) {
+      const px = M.x0 + (i + 0.5) * M.c, pz = M.z0 + (j + 0.5) * M.c, u = Math.hypot(px - x, pz - z) / T.r;
+      let v;
+      if (T.f === "baches") v = u < 1 ? Math.min(1, rlBache(px, pz, T.n) * 1.5) : 0;
+      else if (ED3_ROCAS.has(T.f)) v = 1 - rlSS(0.6, 0.95, u + (rlFbm(px * 0.5, pz * 0.5, 31) - 0.5) * 0.7);
+      else v = 1 - rlSS(0.66, 1, u + (rlFbm(px * 0.8, pz * 0.8, 17) - 0.5) * 0.45);
+      if (v > 0 && T.d !== "a" && rd) {
+        const c = ed3Cerca(px, pz), d = c ? c.d : 99;
+        v *= T.d === "p" ? 1 - rlSS(hw - 0.1, hw + 0.7, d) : rlSS(hw + 0.3, hw + 1.6, d);
+      }
+      v = Math.round(v * (T.a == null ? 1 : T.a) * 255);
+      if (v <= 0) continue;
+      const o = (j * M.nx + i) * 2, w0 = M.a[o + 1];
+      if (!id) M.a[o + 1] = Math.min(w0, 255 - v);
+      else if (!w0 || M.a[o] === id) M.a[o] = id, M.a[o + 1] = Math.max(w0, v);
+      else if (v >= 128) M.a[o] = id, M.a[o + 1] = Math.max(w0, v);
+    }
+    return true;
+  }
+  function ptVer(x, z) {
+    // [id, peso 0..1] en un punto
+    const M = ed3.world && ed3.world.__pt;
+    if (!M) return null;
+    const i = Math.floor((x - M.x0) / M.c), j = Math.floor((z - M.z0) / M.c);
+    if (i < 0 || j < 0 || i >= M.nx || j >= M.nz) return null;
+    const o = (j * M.nx + i) * 2;
+    return M.a[o + 1] ? [M.a[o], M.a[o + 1] / 255] : null;
+  }
+  /** Imagen repetible de una textura de la paleta (o de la biblioteca), como lienzo de S px. */
+  async function ptLienzo(ref, S) {
+    const cv = document.createElement("canvas"), P = ED3_PAL[ref], cx = (cv.width = cv.height = S, cv.getContext("2d"));
+    if (!P) {
+      const t = ed3.tex.get(ref);
+      if (t) {
+        const im = await createImageBitmap(t.blob);
+        cx.drawImage(im, 0, 0, S, S);
+      } else cx.fillStyle = "#888", cx.fillRect(0, 0, S, S);
+      return cv;
+    }
+    const im = cx.createImageData(S, S);
+    if (P.kind === "roto") {
+      const A = await expCapa("asphalt", 2, S), R = await expCapa("gravel", 4, S), per = (x, y, f, s) => {
+        // ruido periódico
+        const X = x * f, Y = y * f, i = Math.floor(X), j = Math.floor(Y), u = X - i, v = Y - j, a = u * u * (3 - 2 * u), b = v * v * (3 - 2 * v), H = (p, q) => rlHash((p % f + f) % f, (q % f + f) % f, s);
+        return (H(i, j) * (1 - a) + H(i + 1, j) * a) * (1 - b) + (H(i, j + 1) * (1 - a) + H(i + 1, j + 1) * a) * b;
+      };
+      for (let y = 0; y < S; y++) for (let x = 0; x < S; x++) {
+        const u = x / S, v = y / S, n = per(u, v, 4, 3) * 0.5 + per(u, v, 9, 4) * 0.3 + per(u, v, 27, 5) * 0.2, k = rlSS(0.52, 0.56, n), bo = 1 - 0.45 * Math.max(0, 1 - Math.abs(n - 0.53) / 0.025), gr = 1 - 0.5 * Math.max(0, 1 - Math.abs(per(u, v, 7, 9) - 0.5) / 0.012);
+        const a = (((y * 3) % S) * S + (x * 3) % S) * 3, r = (((y * 4) % S) * S + (x * 4) % S) * 3, p = (y * S + x) * 4;
+        for (let c = 0; c < 3; c++) im.data[p + c] = (A.F[a + c] * (1 - k) * gr + R.F[r + c] * k) * bo;
+        im.data[p + 3] = 255;
+      }
+    } else {
+      const C = await expCapa(P.kind, 4, S), cr = P.croma || 1, lu = P.luz || 1;
+      for (let p = 0; p < S * S; p++) {
+        const l = (C.F[p * 3] + C.F[p * 3 + 1] + C.F[p * 3 + 2]) / 3;
+        for (let c = 0; c < 3; c++) im.data[p * 4 + c] = (l + (C.F[p * 3 + c] - l) * cr) * lu;
+        im.data[p * 4 + 3] = 255;
+      }
+    }
+    cx.putImageData(im, 0, 0);
+    return cv;
+  }
+  var ptMetros = (ref) => ED3_PAL[ref] ? ED3_PAL[ref].metros : (ed3.tex.get(ref) || { metros: 3 }).metros;
+  /** Miniaturas de la paleta (una sola vez). */
+  function ptMinis() {
+    return ed3.minis = ed3.minis || (async () => {
+      ed3.mini = {};
+      for (const k in ED3_PAL) ed3.mini[k] = (await ptLienzo(k, 256)).toDataURL("image/jpeg", 0.8), ed3.on && ed3.tool === "pi" && ed3Ui();
+    })();
+  }
+  // ---- vista: terreno del simulador
+  function ed3Mat3D() {
+    const S = game && game.world === ed3.world && game.scene;
+    return S && S.groundMat ? S.groundMat.userData.uniforms : null;
+  }
+  async function ptVista() {
+    const U = ed3Mat3D(), M = ed3.world && ed3.world.__pt;
+    if (!U || !U.uPint) return;
+    if (!M || !ed3.pt.length) return void (U.uPint.value.w = 0);
+    if (!M.tx) {
+      const t = M.tx = new DataTexture(M.a, M.nx, M.nz, RGFormat, UnsignedByteType);
+      t.minFilter = t.magFilter = NearestFilter;
+      t.generateMipmaps = false;
+      t.unpackAlignment = 1;
+    }
+    M.tx.needsUpdate = true;
+    const S = 512;
+    if (!ed3.pl) {
+      const t = new DataArrayTexture(new Uint8Array(S * S * 4 * 16).fill(128), S, S, 16);
+      t.colorSpace = SRGBColorSpace;
+      t.wrapS = t.wrapT = RepeatWrapping;
+      t.generateMipmaps = true;
+      t.minFilter = LinearMipmapLinearFilter;
+      t.magFilter = LinearFilter;
+      t.anisotropy = 8;
+      ed3.pl = { t, r: [] };
+    }
+    for (let i = 1; i < M.refs.length; i++) {
+      const m = ptMetros(M.refs[i]);
+      U.uPSc.value[i] = 1 / m;
+      if (ed3.pl.r[i] === M.refs[i]) continue;
+      const ref = ed3.pl.r[i] = M.refs[i], cv = await ptLienzo(ref, S);
+      ed3.pl.t.image.data.set(cv.getContext("2d").getImageData(0, 0, S, S).data, i * S * S * 4);
+      ed3.pl.t.needsUpdate = true;
+    }
+    if (ed3.world.__pt !== M) return;
+    U.tPint.value = M.tx;
+    U.tPLay.value = ed3.pl.t;
+    U.uPint.value.set(M.x0, M.z0, M.c, 1);
+  }
+  /** Rehace las mallas del terreno que toca la caja q=[x0,x1,z0,z1] (null = todo). */
+  function rlVista(q) {
+    const w = ed3.world, c = w.coarse;
+    w.__c0 = w.__c0 || Float32Array.from(c.h);
+    const b = q || [w.bounds.xMin, w.bounds.xMax, w.bounds.zMin, w.bounds.zMax];
+    const i0 = Math.max(0, Math.floor((b[0] - c.x0) / c.dx)), i1 = Math.min(c.nx - 1, Math.ceil((b[1] - c.x0) / c.dx)), j0 = Math.max(0, Math.floor((b[2] - c.z0) / c.dx)), j1 = Math.min(c.nz - 1, Math.ceil((b[3] - c.z0) / c.dx));
+    for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) c.h[j * c.nx + i] = w.__c0[j * c.nx + i] + ed3Delta(c.x0 + i * c.dx, c.z0 + j * c.dx);
+    const S = game && game.world === w && game.scene, T = S && S.terrain;
+    if (!T) return;
+    const vis = new Set(T._vis.slice(0, T._visN)), toca = (t) => t.x0 < b[1] + 1 && t.x0 + t.size > b[0] - 1 && t.z0 < b[3] + 1 && t.z0 + t.size > b[2] - 1;
+    for (const [k, m] of T._proxy) m.removeFromParent(), T._proxy.delete(k);
+    for (const t of [...T.tiles.values()]) {
+      if (!toca(t)) continue;
+      T._freeTile(t);
+      T.tiles.delete(T._key(t.L, t.ix, t.iz));
+      if (t === T.root) T.root = T._buildTile(t.L, t.ix, t.iz);
+      else if (vis.has(t)) T._buildTile(t.L, t.ix, t.iz);
+    }
+    T._visN = 0;
+  }
+  /** Lo que se apoya en el suelo sigue al relieve: eje del camino, árboles, piedras, casas, pasto y objetos. */
+  function rlApoyos() {
+    const w = ed3.world, r = w.road, V = w.v2;
+    if (r) {
+      w.__ry0 = w.__ry0 || Float32Array.from(r.y);
+      for (let k = 0; k < r.n; k++) r.y[k] = w.__ry0[k] + ed3Delta(r.x[k], r.z[k]);
+    }
+    for (const P of [V && V.trees, V && V.rocks, w.vegetation && w.vegetation.trees]) if (P && P.count && P.y) {
+      P.__y0 = P.__y0 || Float32Array.from(P.y);
+      for (let i = 0; i < P.count; i++) P.y[i] = P.__y0[i] + ed3Delta(P.x[i], P.z[i]);
+    }
+    let cs = false;
+    for (const h of w.buildings || []) {
+      if (h.y == null) continue;
+      h.__y0 = h.__y0 == null ? h.y : h.__y0;
+      const y = h.__y0 + ed3Delta(h.cx, h.cz);
+      if (y !== h.y) h.y = y, cs = true;
+    }
+    const S = game && game.world === w && game.scene;
+    if (!S) return;
+    if (S.trees && S.trees.ready && S.trees.impChunks) {
+      for (const m of S.trees.impChunks) m.removeFromParent(), m.geometry.dispose();
+      S.trees._buildImpostorChunks();
+      S.trees._last.set(1e9, 0, 0);
+    }
+    const R = S.rocks;
+    if (R && R.cy && R.r.y) {
+      const q = w.__q, o = new Float32Array(R.r.count);
+      for (let i = 0; i < o.length; i++) o[i] = R.r.y[i] + R.hy[i] * (1 - 2 * (R.r.sink ? R.r.sink[i] : 0.3)), R.cy[i] = q && q.p[i] ? -1e5 : o[i];
+      R.__o = o;
+      R._last.set(1e9, 0, 0);
+    }
+    if (cs && S.buildings) S.buildings.__nc = -1, ed3Mask([]), ed3Auto({ q: "nada", x: 0, z: 0, r: 0 });
+    if (S.grass && S.grass.cells) S.grass.cells.clear(), S.grass._last.set(1e9, 0, 0);
+  }
+  /** Rehace relieve y pintura desde los trazos (cargar, deshacer). */
+  function rlTodo() {
+    const w = ed3.world;
+    if (!w.__esc) return;
+    const jz = JSON.stringify(ed3.tz), jp = JSON.stringify(ed3.pt);
+    if (jz !== (w.__jz || "[]")) {
+      w.__jz = jz;
+      w.__rl = /* @__PURE__ */ new Map();
+      w.__esc.f = ed3Delta;
+      for (const T of ed3.tz) {
+        const st = /* @__PURE__ */ new Map();
+        T.p.forEach((p, n) => rlPunto(T, st, p[0], p[1], n));
+      }
+      rlVista(null);
+      rlApoyos();
+    }
+    if (jp !== (w.__jp || "[]")) {
+      w.__jp = jp;
+      if (w.__pt) w.__pt.a.fill(0);
+      for (const T of ed3.pt) for (const p of T.p) ptPunto(T, p[0], p[1]);
+      rlSuperficie();
+      const S = game && game.world === w && game.scene;
+      if (S && S.grass && S.grass.cells) S.grass.cells.clear(), S.grass._last.set(1e9, 0, 0);
+    }
+    ptVista();
+  }
+  /** El agarre del simulador sigue a la pintura. */
+  function rlSuperficie() {
+    const w = ed3.world;
+    if (!w.__s0 && typeof w.surface === "function") {
+      w.__s0 = w.surface;
+      const N = { GRAVEL: 0, DIRT: 1, GRASS: 2, FOREST: 3, ASPHALT: 4, MUD: 5, SAND: 7, ROCK: 8 };
+      w.surface = (x, z) => {
+        const q = ed3.world === w && ptVer(x, z);
+        if (q && q[1] > 0.5) {
+          const r = w.__pt.refs[q[0]], P = ED3_PAL[r] || ed3.tex.get(r);
+          if (P) return P.surf != null ? P.surf : N[P.suelo] ?? 0;
+        }
+        return w.__s0(x, z);
+      };
+      w.__noPasto = (x, z) => {
+        const q = ed3.world === w && ptVer(x, z), r = q && w.__pt.refs[q[0]];
+        return q && q[1] > 0.4 && !/pasto|seco|hojas/.test(r);
+      };
+    }
+  }
+  // ---- trazo en curso
+  var rlPaso = (T) => T.f === "baches" ? 0.5 : ED3_ROCAS.has(T.f) && T.f !== "escarpa" ? 0.85 : 0.25;
+  function ed3TrazoIni(h) {
+    if (!ed3.world.__esc) return ed3Msg("El relieve y la pintura funcionan en tramos generados desde el mapa.");
+    const P = [[+h.x.toFixed(2), +h.z.toFixed(2)]], s = Math.random() * 1e6 | 0;
+    ed3.tr = { st: /* @__PURE__ */ new Map(), L: [], n: 0, caja: null, t: 0 };
+    ed3.world.__rl = ed3.world.__rl || /* @__PURE__ */ new Map();
+    ed3.world.__esc.f = ed3Delta;
+    rlSuperficie();
+    if (ed3.tool === "re") {
+      const u = ed3.re, T = { o: u.o, d: u.d, f: u.o === "s" || u.o === "b" ? u.f : "meseta", r: u.radio, h: u.h, s, p: P };
+      if (u.o === "a") T.y = +ed3.world.heightNoMicro(h.x, h.z).toFixed(3);
+      ed3.tz.push(T), ed3.tr.re = T;
+      if (u.o === "s" && ED3_ROCAS.has(T.f) && u.roca) ed3.pt.push(ed3.tr.pi = { q: "p_roca", d: u.d === "a" ? "a" : u.d, f: T.f, r: +(T.r * 1.08).toFixed(2), p: P });
+    } else {
+      const u = ed3.pi, ba = u.q === "baches";
+      if (ba) ed3.tz.push(ed3.tr.re = { o: "b", d: u.d, f: "baches", n: u.dens, r: u.radio, h: 0.11, s, p: P });
+      ed3.pt.push(ed3.tr.pi = { q: ba ? "p_barro" : u.q === "borrar" ? null : u.q, d: u.d, r: u.radio, p: P, a: u.op, ...ba ? { f: "baches", n: u.dens } : {} });
+    }
+    ed3TrazoPunto(P[0]);
+  }
+  function ed3TrazoPunto(p) {
+    const t = ed3.tr;
+    if (t.re) {
+      const c = rlPunto(t.re, t.st, p[0], p[1], t.n);
+      if (c) t.caja = t.caja ? [Math.min(t.caja[0], c[0]), Math.max(t.caja[1], c[1]), Math.min(t.caja[2], c[2]), Math.max(t.caja[3], c[3])] : c;
+      else if (!t.n) ed3Msg("Para mover la pista, pasá la brocha sobre el camino.");
+    }
+    t.pi && ptPunto(t.pi, p[0], p[1]);
+    t.n++;
+    if (performance.now() - t.t > 90) ed3TrazoVer();
+    else t.pend = t.pend || setTimeout(ed3TrazoVer, 100);
+  }
+  function ed3TrazoVer() {
+    const t = ed3.tr;
+    if (!t) return;
+    clearTimeout(t.pend);
+    t.pend = 0;
+    if (t.caja) rlVista(t.caja), t.caja = null;
+    t.pi && ptVista();
+    t.t = performance.now();
+  }
+  function ed3TrazoMover(h) {
+    const t = ed3.tr, T = t && (t.re || t.pi);
+    if (!T) return;
+    const u = T.p[T.p.length - 1], paso = Math.max(0.4, T.r * rlPaso(T));
+    let d = Math.hypot(h.x - u[0], h.z - u[1]), x = u[0], z = u[1];
+    for (let n = 0; d >= paso && n < 60; n++) {
+      x += (h.x - x) * paso / d, z += (h.z - z) * paso / d;
+      const p = [+x.toFixed(2), +z.toFixed(2)];
+      T.p.push(p);
+      ed3TrazoPunto(p);
+      d = Math.hypot(h.x - x, h.z - z);
+    }
+  }
+  function ed3TrazoFin() {
+    const t = ed3.tr;
+    if (!t) return;
+    ed3TrazoVer();
+    ed3.tr = null;
+    const w = ed3.world;
+    w.__jz = JSON.stringify(ed3.tz);
+    w.__jp = JSON.stringify(ed3.pt);
+    if (t.re) rlApoyos(), ed3Ground();
+    else {
+      const S = game && game.scene;
+      if (S && S.grass && S.grass.cells) S.grass.cells.clear(), S.grass._last.set(1e9, 0, 0);
+    }
+  }
+  /** Mapa de pintura para el .zip */
+  async function ptExport(files, J, tx) {
+    const M = ed3.world.__pt;
+    if (!M || !ed3.pt.length) return 0;
+    const us = new Set();
+    for (let i = 0; i < M.a.length; i += 2) M.a[i + 1] > 8 && us.add(M.a[i]);
+    if (!us.size) return 0;
+    const px = new Uint8ClampedArray(M.nx * M.nz * 4), lista = [];
+    for (let i = 0; i < M.nx * M.nz; i++) px[i * 4] = M.a[i * 2 + 1] > 8 ? M.a[i * 2] : 0, px[i * 4 + 1] = M.a[i * 2 + 1] > 8 ? M.a[i * 2 + 1] : 0, px[i * 4 + 3] = 255;
+    files.push({ name: "pintura.png", data: await expRgbaToPng(px, M.nx, M.nz) });
+    for (const i of us) {
+      const ref = M.refs[i], P = ED3_PAL[ref];
+      if (P) {
+        const b = await new Promise(async (ok) => (await ptLienzo(ref, 1024)).toBlob(ok, "image/jpeg", 0.92)), f = "texturas/pintura_" + ref.slice(2) + ".jpg";
+        files.push({ name: f, data: new Uint8Array(await b.arrayBuffer()) });
+        lista.push({ id: i, nombre: ref.slice(2), file: f, metros: P.metros, suelo: P.suelo });
+      } else {
+        const t = await tx(ref);
+        t && lista.push({ id: i, ...t });
+      }
+    }
+    J.pintura = { file: "pintura.png", nx: M.nx, nz: M.nz, paso: M.c, x0: M.x0, z0: M.z0, lista };
+    return lista.length;
+  }
