@@ -861,7 +861,8 @@ def configurar_rbr(J, bloques, camino, img, extras=()):
         st.car_location = next(o for o in propios if o.name.startswith("CarLocation"))
         st.track_name = J["name"][:40]
         st.surface = "GRAVEL"
-        print("Addon RBR configurado: material RBR, Driveline y CarLocation asignados. Falta elegir Track ID y carpeta de exportación.")
+        st.track_id = id_libre(J)
+        print("Addon RBR configurado: material RBR, Driveline, CarLocation y Track ID %d asignados. Falta elegir la carpeta de exportación." % st.track_id)
         return True
     except Exception as e:
         FALLAS.append("configuración del addon: %r" % e)
@@ -1138,6 +1139,27 @@ def configurar_extras(d, J, sol=None):
         FALLAS.append("eventos, notas y clima: %r" % e)
         print("No se pudieron configurar los extras RBR:", repr(e))
         return False
+
+
+
+def id_libre(J):
+    """Track ID del tramo. Nunca 0: con 0 el juego no carga el tramo y se cierra al largar. Evita los que usa otro tramo."""
+    import re
+    import zlib
+    usados = {}
+    for clave in bpy.context.preferences.addons.keys():
+        if clave.split(".")[-1] != "rbr_track_exporter":
+            continue
+        for x in bpy.context.preferences.addons[clave].preferences.export_directories:
+            c = bpy.path.abspath(x.directory) if x.directory else ""
+            for n in os.listdir(c) if c and os.path.isdir(c) else []:
+                m = re.match(r"(?:track-)?(\d+)[-_]", n, re.I)
+                if m:
+                    usados.setdefault(int(m.group(1)), set()).add(n.lower())
+    tid = int(J.get("trackId") or 0) or 5001 + zlib.crc32(J["name"].encode("utf-8")) % 900
+    while usados.get(tid, set()) - {("%d-%s" % (tid, J["name"][:40])).lower()}:
+        tid = tid + 1 if tid < 9999 else 5001
+    return tid
 
 
 def main():

@@ -80,7 +80,7 @@ crea el material RBR. Si no lo detecta, deja un material común y lo avisa en la
 
 ### 5.1 En el panel **RBR Scene Settings** (pestaña **Scene** del editor de Propiedades; no está en la barra lateral N)
 
-- **Track ID**: un número que no choque con otro tramo instalado. Es obligatorio.
+- **Track ID**: el script lo completa con uno libre. **Nunca uses 0**: el juego se cierra justo antes de largar.
 - **Track name**, **Author**, **Country code**.
 - **Surface**: TARMAC, GRAVEL o SNOW (superficie general del tramo).
 - **Tint sets** (mañana, mediodía, tarde, nublado) y **surface types** (seco, húmedo, mojado): activá los que vayas a ofrecer.

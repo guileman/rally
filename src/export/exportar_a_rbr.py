@@ -63,17 +63,26 @@ def main():
 
     # ---- Track ID
     tid = argumento("--id", args) or J.get("trackId") or preguntar("Track ID (número del tramo en RBR, por ejemplo 1967):")
-    if not re.fullmatch(r"[1-9]\d{0,3}", str(tid)):
-        decir("Track ID no válido:", tid)
-        terminar(1)
+    while not re.fullmatch(r"[1-9]\d{0,3}", str(tid)):
+        decir("Track ID no válido:", tid or "(vacío)", "- tiene que ser de 1 a 9999; con 0 el juego se cierra al largar.")
+        tid = preguntar("Track ID:")
+        if not tid:
+            terminar(1)
     tid = int(tid)
+    hay = os.listdir(maps)
+
+    def ajenos(n):
+        return [x for x in hay if re.match(r"%d-" % n, x) and x.lower() != ("%d-%s" % (n, J["name"][:40])).lower()] + [x for x in hay if re.match(r"track-%d_" % n, x, re.I)][:1]
+
+    if ajenos(tid):
+        decir("El Track ID %d ya lo usa otro tramo: %s." % (tid, ", ".join(ajenos(tid))))
+        if argumento("--id", args):
+            terminar(1)
+        while ajenos(tid):
+            tid = tid + 1 if tid < 9999 else 5001
+        decir("Uso el siguiente libre:", tid)
     propia = "%d-%s" % (tid, J["name"][:40])
-    otras = [x for x in os.listdir(maps) if re.match(r"%d-" % tid, x) and x.lower() != propia.lower()]
-    otras += [x for x in os.listdir(maps) if re.match(r"track-%d_" % tid, x, re.I)][:1]
     decir("Tramo:", J["name"], "| Track ID:", tid, "| Maps:", maps)
-    if otras:
-        decir("OJO: el Track ID %d ya lo usa otro tramo: %s. Elegí otro número." % (tid, ", ".join(otras)))
-        terminar(1)
     if os.path.isdir(os.path.join(maps, propia)) and "--si" not in args:
         if preguntar("Ya existe %s. ¿Lo reemplazo? (s/n)" % propia).lower() not in ("s", "si", "sí", "y"):
             decir("Cancelado: no se cambió nada.")

@@ -441,6 +441,16 @@
       });
     }
     let busy = false, wasPaused = false;
+    // Track ID: vacío = uno fijo según el nombre (nunca 0: RBR no carga el tramo 0 y se cierra al largar)
+    const idAuto = () => {
+      let h = 2166136261;
+      for (const c of ($("#expName").value || "tramo").trim()) h = Math.imul(h ^ c.codePointAt(0), 16777619) >>> 0;
+      return 5001 + h % 900;
+    }, idDe = () => {
+      const v = Math.round(+$("#expId").value);
+      return v >= 1 && v <= 9999 ? v : idAuto();
+    }, idVer = () => $("#expId").placeholder = "automático: " + idAuto();
+    if ($("#expId")) $("#expName").addEventListener("input", idVer), idVer();
     const open = () => {
       const g = window.__rally && window.__rally.game;
       if (!g || !g.world) return;
@@ -473,7 +483,7 @@
       try {
         const res = await exportWorldRBR(g.world, {
           name: ($("#expName").value || "tramo").trim(),
-          trackId: +$("#expId").value || 0,
+          trackId: idDe(),
           step: +$("#expStep").value || 0,
           texSize: +$("#expTex").value || 4096,
           maxTrees: +$("#expTrees").value,
