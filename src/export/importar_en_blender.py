@@ -498,7 +498,7 @@ def _limpio(t):
 
 
 FISICO = {"GRAVEL": "GRAVEL_MEDIUM_SHALLOW", "DIRT": "DIRT_MEDIUM", "GRASS": "GRASS_MEDIUM", "FOREST": "GRASS_SOFT",
-          "ASPHALT": "TARMAC_MEDIUM_CLEAN", "MUD": "DIRT_SOFT", "SAND": "DIRT_SOFT", "ROCK": "ROUGH_VERYROUGH"}
+          "ASPHALT": "TARMAC_MEDIUM_CLEAN", "WATER": "WATER_SURFACE", "MUD": "DIRT_SOFT", "SAND": "DIRT_SOFT", "ROCK": "ROUGH_VERYROUGH"}
 
 
 def _arbol_textura(nombre, img, suelo=None, camino=False, formato="DXT1"):
@@ -510,7 +510,7 @@ def _arbol_textura(nombre, img, suelo=None, camino=False, formato="DXT1"):
             n.image = img
     if suelo:
         MID = _rbr_modulo("types").MaterialId
-        g = [getattr(MID, FISICO[suelo] + "_" + h).value for h in ("DRY", "DAMP", "WET")]
+        g = [getattr(MID, FISICO[suelo] if suelo == "WATER" else FISICO[suelo] + "_" + h).value for h in ("DRY", "DAMP", "WET")]
         _rbr_modulo("ffi").set_material_maps(tree, {p: [[g[p // 3]] * 16 for _ in range(16)] for p in range(9)})
     return tree
 
@@ -549,6 +549,182 @@ def _material(nombre, tree=None, color=None, tipo="GEOM_BLOCK", colision=False, 
     return m
 
 
+def _material_suelo(nombre, t1, uv1, t2=None, uv2=None):
+    """GEOM_BLOCK con color por vértice (atributo "suelo": rgb = tinte, alfa = cuánto se ve la segunda textura)."""
+    m = _material(nombre, t1, colision=True, uv=uv1)
+    nt = m.node_tree
+    sh = next(q for q in nt.nodes if q.bl_idname == "ShaderNodeRBR")
+    at = nt.nodes.new("ShaderNodeAttribute")
+    at.attribute_type = "GEOMETRY"
+    at.attribute_name = "suelo"
+    at.location = (-450, -650)
+    nt.links.new(at.outputs["Color"], sh.inputs["Color"])
+    if t2 is not None:
+        tx = nt.nodes.new("ShaderNodeRBRTexture")
+        tx.name = "RBR Texture 2"
+        tx.node_tree = t2
+        tx.location = (-450, -350)
+        u = nt.nodes.new("ShaderNodeUVMap")
+        u.uv_map = uv2
+        u.location = (-700, -350)
+        nt.links.new(u.outputs["UV"], tx.inputs["UV"])
+        nt.links.new(tx.outputs["RBR Texture Color"], sh.inputs["Texture 2"])
+        nt.links.new(tx.outputs["RBR Texture Alpha"], sh.inputs["Texture 2 Alpha"])
+        nt.links.new(at.outputs["Alpha"], sh.inputs["Blend"])
+    return m
+
+
+def _pixeles(ruta):
+    """Imagen como matriz [fila desde el NORTE, columna, rgb] 0..1 en sRGB."""
+    im = bpy.data.images.load(ruta, check_existing=False)
+    w, h = im.size
+    a = np.empty(w * h * 4, np.float32)
+    im.pixels.foreach_get(a)
+    bpy.data.images.remove(im)
+    return a.reshape(h, w, 4)[::-1, :, :3].copy()
+
+
+def _bilineal(A, fx, fy):
+    h, w = A.shape[:2]
+    fx = np.clip(fx, 0, w - 1.001)
+    fy = np.clip(fy, 0, h - 1.001)
+    i, j = fx.astype(int), fy.astype(int)
+    u, v = (fx - i)[:, None], (fy - j)[:, None]
+    i1, j1 = np.minimum(i + 1, w - 1), np.minimum(j + 1, h - 1)
+    return (A[j, i] * (1 - u) + A[j, i1] * u) * (1 - v) + (A[j1, i] * (1 - u) + A[j1, i1] * u) * v
+
+
+def _coords(me):
+    co = np.empty(len(me.vertices) * 3, np.float32)
+    me.vertices.foreach_get("co", co)
+    vi = np.empty(len(me.loops), np.int32)
+    me.loops.foreach_get("vertex_index", vi)
+    return co.reshape(-1, 3), vi
+
+
+def _capa(me, nombre, uv):
+    (me.uv_layers.get(nombre) or me.uv_layers.new(name=nombre)).data.foreach_set("uv", uv.astype(np.float32).ravel())
+
+
+def _tinte(me, c):
+    a = me.color_attributes.get("suelo") or me.color_attributes.new(name="suelo", type="FLOAT_COLOR", domain="CORNER")
+    a.data.foreach_set("color", np.clip(c, 0, 1).astype(np.float32).ravel())
+
+
+def suelo_fino(d, J, bloques, camino):
+    """Suelo y pista con texturas repetibles: el color sale de la foto satelital (por vértice) y el detalle, de
+    texturas de pocos metros. Terreno: tierra de base + pasto, roca u hojarasca según la zona. Pista: ripio con
+    huellas que se funde en tierra en la banquina."""
+    G = J.get("sueloFino")
+    if not G or np is None or _rbr_modulo("ffi") is None:
+        return False
+    B, claro = J["bounds"], G["claro"]
+    foto = _pixeles(os.path.join(d, J["texture"]["file"]))
+    # promedio en celdas de ~1,5 m para que cada vértice represente su entorno
+    k = max(1, int(round(1.5 / J["texture"]["mPerPx"])))
+    fh, fw = foto.shape[0] // k, foto.shape[1] // k
+    foto = foto[:fh * k, :fw * k].reshape(fh, k, fw, k, 3).mean((1, 3))
+    color = lambda X, Y: _bilineal(foto, (X - B["xMin"]) / (B["xMax"] - B["xMin"]) * fw - 0.5, (B["yMax"] - Y) / (B["yMax"] - B["yMin"]) * fh - 0.5)
+    M = G["mezcla"]
+    mez = _pixeles(os.path.join(d, M["file"]))
+    img = {q: _imagen(d, G[q]["file"], "fino_" + q) for q in ("tierra", "pasto", "bosque", "roca", "pista")}
+    CL = (("pasto", "GRASS"), ("roca", "ROCK"), ("bosque", "FOREST"))
+    base = _arbol_textura("suelo_tierra", img["tierra"], "DIRT")
+    mats = [_material_suelo("rbr_suelo_" + q, base, "UVsuelo", _arbol_textura("suelo_" + q, img[q], f), "UVsuelo2") for q, f in CL]
+    # clases con física propia (agua, asfalto, barro, arena): misma tierra, otro agarre
+    sm = J["surfaceMap"]
+    sup = _pixeles(os.path.join(d, sm["file"]))
+    leg = {c["name"]: np.array(c["rgb"], np.float32) / 255 for c in sm["legend"]}
+    esp = [c for c in ("WATER", "ASPHALT", "MUD", "SAND") if c in leg]
+    dist = lambda P, c: (np.abs(P - leg[c]).max(-1) < 0.03)
+    metros = np.array([G[q]["metros"] for q, _ in CL], np.float32)
+    extra = {}
+    for ob in bloques:
+        me = ob.data
+        co, vi = _coords(me)
+        n4 = vi.reshape(-1, 4)
+        W = _bilineal(mez, (co[:, 0] - M["x0"]) / M["paso"], (-co[:, 1] - M["z0"]) / M["paso"])
+        # las laderas empinadas son roca
+        nor = np.empty(len(me.vertices) * 3, np.float32)
+        me.vertex_normals.foreach_get("vector", nor)
+        nor = nor.reshape(-1, 3)
+        emp = np.clip((0.82 - nor[:, 2]) / 0.2, 0, 1)
+        W = W * (1 - emp)[:, None]
+        W[:, 1] += emp
+        cara = W[n4].sum(1).argmax(-1)
+        cl = np.repeat(cara, 4)
+        w = W[vi]
+        propio = w[np.arange(len(vi)), cl]
+        otro = np.where(np.arange(3)[None] == cl[:, None], 0, w).max(1)
+        # en el límite entre dos clases la mezcla llega a 0 y se ve la tierra de base: no hay costuras
+        mz = np.clip((propio - otro) * 1.5, 0, 1)
+        P = co[vi]
+        c = np.ones((len(vi), 4), np.float32)
+        c[:, :3] = (color(co[:, 0], co[:, 1]) / claro)[vi]
+        c[:, 3] = mz
+        _capa(me, "UVsuelo", P[:, :2] / G["tierra"]["metros"])
+        uv2 = P[:, :2].copy()
+        nc = np.abs(nor[n4].mean(1))
+        for eje in (0, 1):   # paredes: proyección lateral para que la roca no se estire
+            f = np.repeat((nc[:, 2] < 0.6) & (nc[:, eje] >= nc[:, 1 - eje]) & (cara == 1), 4)
+            uv2[f] = P[f][:, [1 - eje, 2]]
+        _capa(me, "UVsuelo2", uv2 / metros[cl][:, None])
+        _tinte(me, c)
+        cen = co[n4].mean(1)
+        fx = np.clip(((cen[:, 0] - B["xMin"]) / (B["xMax"] - B["xMin"]) * sup.shape[1]).astype(int), 0, sup.shape[1] - 1)
+        fy = np.clip(((B["yMax"] - cen[:, 1]) / (B["yMax"] - B["yMin"]) * sup.shape[0]).astype(int), 0, sup.shape[0] - 1)
+        q = sup[fy, fx]
+        idx = cara.astype(np.int32)
+        me.materials.clear()
+        for m in mats:
+            me.materials.append(m)
+        for e in esp:
+            h = dist(q, e)
+            if h.any():
+                if e not in extra:
+                    extra[e] = _material_suelo("rbr_suelo_" + e.lower(), _arbol_textura("suelo_" + e.lower(), img["tierra"], e), "UVsuelo")
+                me.materials.append(extra[e])
+                idx[h] = len(me.materials) - 1
+                c[np.repeat(h, 4), 3] = 1
+        _tinte(me, c)
+        me.polygons.foreach_set("material_index", idx)
+        me.update()
+    if camino is not None:
+        R = cargar_json(d, J["roadMesh"]["file"])
+        me = camino.data
+        co, vi = _coords(me)
+        uv = np.array(R["uv"], np.float32).reshape(-1, 2)
+        hw = J["road"]["halfWidth"]
+        propia = (J.get("texturas") or {}).get("pista")
+        if propia:
+            n = "pista_" + _limpio(propia["nombre"])
+            t1 = _arbol_textura(n, _imagen(d, propia["file"], n), propia["suelo"], camino=True)
+            u1 = uv / propia["metros"]
+        else:
+            g = "DIRT" if J["road"].get("tipo") == "DIRT" else "GRAVEL"
+            t1 = _arbol_textura("suelo_camino", img["pista"], g, camino=True)
+            u1 = np.stack([0.5 + uv[:, 0] / (2 * hw), uv[:, 1] / (2 * hw)], 1)
+        ab = np.abs(uv[:, 0])
+        E = max(float(ab.max()), hw + 0.1)
+        b = np.clip((ab - hw) / (0.75 * (E - hw)), 0, 1)
+        sat = color(co[:, 0], co[:, 1])
+        centro = np.ones(3) * claro if propia else (np.array(G["pista"]["color"]) * 0.6 + sat * 0.4) * 0.9
+        c = np.ones((len(vi), 4), np.float32)
+        c[:, :3] = ((centro * (1 - b[:, None]) + sat * b[:, None]) / claro)[vi]
+        c[:, 3] = b[vi]
+        _capa(me, "UVpista", u1[vi])
+        _capa(me, "UVsuelo2", co[vi, :2] / G["tierra"]["metros"])
+        _tinte(me, c)
+        me.materials.clear()
+        me.materials.append(_material_suelo("rbr_camino", t1, "UVpista", _arbol_textura("suelo_banquina", img["tierra"], "GRAVEL"), "UVsuelo2"))
+        me.update()
+    T = J.setdefault("texturas", {})
+    if not T.get("piedras"):
+        T["piedras"] = {"file": G["piedra"]["file"], "nombre": "roca", "metros": G["piedra"]["metros"], "suelo": "ROCK"}
+    print("Suelo fino: foto satelital como color y texturas de %.1f a %.1f m (%s)." % (min(metros.min(), G["tierra"]["metros"]), 2 * J["road"]["halfWidth"], "pista propia" if (J.get("texturas") or {}).get("pista") else "pista de ripio"))
+    return True
+
+
 def _peso_zona(P, X, Y):
     """Peso 0..1 dentro del polígono con borde suave de 4 m (igual que en el editor)."""
     ins = np.zeros(X.shape, bool)
@@ -566,13 +742,13 @@ def _peso_zona(P, X, Y):
     return s * s * (3 - 2 * s)
 
 
-def aplicar_texturas(d, J, bloques, camino, piedras):
+def aplicar_texturas(d, J, bloques, camino, piedras, fino=False):
     """Texturas cargadas en el editor: pista, piedras y zonas de terreno (mezcladas con la foto satelital)."""
     T = J.get("texturas") or {}
     if _rbr_modulo("ffi") is None or np is None:
         return
     p = T.get("pista")
-    if p and camino is not None:
+    if p and camino is not None and not fino:
         R = cargar_json(d, J["roadMesh"]["file"])
         me = camino.data
         vi = np.empty(len(me.loops), np.int32)
@@ -614,6 +790,10 @@ def aplicar_texturas(d, J, bloques, camino, piedras):
         mats = []
         for z in zonas:
             n = "zona_" + _limpio(z["zona"] + "_" + z["nombre"])
+            if fino:
+                t1 = next(q for q in base.node_tree.nodes if q.name == "RBR Texture").node_tree
+                mats.append(_material_suelo("rbr_" + n, t1, "UVsuelo", _arbol_textura(n, _imagen(d, z["file"], "img_" + n), z["suelo"]), "UVsuelo2"))
+                continue
             m = base.copy()
             m.name = "rbr_" + n
             nt = m.node_tree
@@ -653,6 +833,27 @@ def aplicar_texturas(d, J, bloques, camino, piedras):
             idx = np.where(hay, gana + 1, 0)
             zl = np.repeat(gana, 4)
             met = np.array([z["metros"] for z in zonas], np.float32)[zl]
+            if fino:
+                antes = np.empty(len(me.polygons), np.int32)
+                me.polygons.foreach_get("material_index", antes)
+                uv = np.empty(len(vi) * 2, np.float32)
+                me.uv_layers["UVsuelo2"].data.foreach_get("uv", uv)
+                c = np.empty(len(vi) * 4, np.float32)
+                me.color_attributes["suelo"].data.foreach_get("color", c)
+                uv, c, h4 = uv.reshape(-1, 2), c.reshape(-1, 4), np.repeat(hay, 4)
+                w = W[zl, vi][h4]
+                uv[h4] = (co[vi, :2] / met[:, None])[h4]
+                c[h4, :3] = c[h4, :3] * (1 - w[:, None]) + w[:, None]
+                c[h4, 3] = w
+                _capa(me, "UVsuelo2", uv)
+                _tinte(me, c)
+                k0 = len(me.materials)
+                for m in mats:
+                    me.materials.append(m)
+                me.polygons.foreach_set("material_index", np.where(hay, k0 + gana, antes).astype(np.int32))
+                me.update()
+                nb += 1
+                continue
             me.uv_layers.new(name="UVzona").data.foreach_set("uv", (co[vi, :2] / met[:, None]).astype(np.float32).ravel())
             c = np.ones((len(vi), 4), np.float32)
             c[:, 3] = np.where(np.repeat(hay, 4), W[zl, vi], 0)
@@ -1183,8 +1384,16 @@ def main():
         print('Material de arboles no asignado:', repr(e))
     piedras = construir_piedras(d, J, col, mat)
     configurar_rbr(J, bloques, camino, mat.node_tree.nodes["Image Texture"].image if mat.node_tree.nodes.get("Image Texture") else None, piedras)
-    configurar_superficies(d, J, camino)
-    for paso, fn in (("texturas", lambda: aplicar_texturas(d, J, bloques, camino, piedras)), ("objetos", lambda: construir_objetos(d, J, col))):
+    fino = False
+    try:
+        fino = suelo_fino(d, J, bloques, camino)
+    except Exception as e:
+        import traceback
+        traceback.print_exc()
+        FALLAS.append("suelo fino: %r" % e)
+    if not fino:
+        configurar_superficies(d, J, camino)
+    for paso, fn in (("texturas", lambda: aplicar_texturas(d, J, bloques, camino, piedras, fino)), ("objetos", lambda: construir_objetos(d, J, col))):
         try:
             fn()
         except Exception as e:

@@ -354,7 +354,7 @@ figure.shot{margin:12px 0;padding:0}figure.shot img{display:block;max-width:100%
 </ul>
 <h4>Lo que el script ya hace por vos</h4>
 <ul>
-  <li><b>Superficies por zona:</b> arma los mapas de material físico del addon a partir de <code>superficies_color.png</code> (celdas de unos 14 m; seco, húmedo y mojado). El camino lleva una textura propia, toda de grava.</li>
+  <li><b>Suelo y pista con detalle:</b> la foto satelital da el color y encima van texturas finas que se repiten: tierra, pasto, roca u hojarasca según la zona, y ripio con huellas en la pista. Cada una lleva su agarre (seco, húmedo y mojado). Si cargás una textura propia para la pista, las piedras o una zona, se usa la tuya.</li>
   <li><b>Eventos:</b> inicio, dos parciales, llegada y fin del tramo, en la driveline.</li>
   <li><b>Notas del copiloto:</b> detecta las curvas por su radio (hairpin, 90, K, medium, fast, easy) y las coloca 30 m antes de cada una.</li>
   <li><b>Brake wall</b> (polígono cerrado a 10 m del borde del terreno) y <b>zona de registro</b> (esfera de 25 m en la largada).</li>
@@ -399,7 +399,7 @@ figure.shot{margin:12px 0;padding:0}figure.shot img{display:block;max-width:100%
 <tr><td><i>No export directory</i></td><td>Agregá una <i>Export Directory</i> en las preferencias del addon y elegila en <i>Export to</i>.</td></tr>
 <tr><td><i>No collision geometry</i></td><td>Algún bloque no tiene el material RBR con colisión: volvé a correr el script.</td></tr>
 <tr><td>Blender lento o muchos vértices</td><td>Exportá con malla de 4 a 8 m o con un área menor.</td></tr>
-<tr><td>Textura borrosa de cerca</td><td>Es la resolución de la foto satelital (≈ 0,3 a 0,6 m por píxel).</td></tr>
+<tr><td>Textura borrosa de cerca</td><td>El tramo se exportó con una versión anterior a la «ae», que usaba solo la foto satelital. Volvé a exportarlo.</td></tr>
 </table>
 
 </main>

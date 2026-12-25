@@ -114,6 +114,91 @@
   }
   var expR3 = (v) => Math.round(v * 1e3) / 1e3;
   // Exporta el mundo. Devuelve { blob, filename, stats }.
+  /** Texturas repetibles (las mismas del simulador), con el relieve pintado, y el mapa de mezcla pasto/roca/bosque. */
+  async function expSuelo(world, files) {
+    const v2 = world.v2 && world.v2.splat ? world.v2 : ensureV2(world), sp = v2.splat, n = sp.nx * sp.nz, dry = v2.dry, rk = v2.rockiness && (v2.rockiness.c || v2.rockiness);
+    let sd = 0, sg = 0;
+    const px = new Uint8ClampedArray(n * 4);
+    for (let q = 0; q < n; q++) {
+      const g = sp.w[q * 4], r = sp.w[q * 4 + 2], f = sp.w[q * 4 + 3], t = rk && rk.length === n ? Math.max(0, Math.min(1, (rk[q] / 255 - 0.25) / 0.5)) : 0;
+      if (dry) sd += g * dry[q], sg += g * 255;
+      px[q * 4] = g * (1 - 0.85 * t);
+      px[q * 4 + 1] = Math.max(r * 0.8, 230 * t);
+      px[q * 4 + 2] = f * (1 - 0.85 * t);
+      px[q * 4 + 3] = 255;
+    }
+    const out = { mezcla: { file: "texturas/mezcla_suelo.png", nx: sp.nx, nz: sp.nz, paso: sp.dx, x0: sp.x0, z0: sp.z0 }, claro: 0.62 };
+    files.push({ name: out.mezcla.file, data: await expRgbaToPng(px, sp.nx, sp.nz) });
+    const tierra = world.options && world.options.roadSurface === SURF.DIRT, S = 1024;
+    // capa del simulador con luz rasante y oclusión pintadas (RBR no usa mapas de normales)
+    const capa = async (kind, seed) => {
+      const r = await texJob("makeGroundTexture", kind, S, seed), a = r.albedo.data, nm = r.normal.data, orh = r.orh.data, F = new Float32Array(S * S * 3), H = new Float32Array(S * S);
+      for (let p = 0; p < S * S; p++) {
+        const q = p * 4, lz = Math.max(0.35, 1 + 0.55 * (nm[q] / 127.5 - 1) + 0.45 * (nm[q + 1] / 127.5 - 1)) * (0.55 + 0.45 * orh[q] / 255);
+        H[p] = orh[q + 2] / 255;
+        for (let c = 0; c < 3; c++) F[p * 3 + c] = a[q + c] * lz;
+      }
+      // se emparejan las manchas grandes: son las que delatan la repetición de lejos
+      const K = 8, B = new Float32Array(K * K), q = S / K;
+      let tot = 0;
+      for (let p = 0; p < S * S; p++) {
+        const l = F[p * 3] + F[p * 3 + 1] + F[p * 3 + 2];
+        B[((p / S | 0) / q | 0) * K + ((p % S) / q | 0)] += l / (q * q);
+        tot += l / (S * S);
+      }
+      for (let y = 0; y < S; y++) for (let x = 0; x < S; x++) {
+        const fx = x / q - 0.5 + K, fy = y / q - 0.5 + K, i = fx | 0, j = fy | 0, u = fx - i, v = fy - j, b = (a2, b2) => B[(b2 % K) * K + a2 % K];
+        const l = (b(i, j) * (1 - u) + b(i + 1, j) * u) * (1 - v) + (b(i, j + 1) * (1 - u) + b(i + 1, j + 1) * u) * v, k = 1 + 0.85 * (tot / l - 1), p = (y * S + x) * 3;
+        F[p] *= k, F[p + 1] *= k, F[p + 2] *= k;
+      }
+      return { F, H, S, m: r.metersPerTile || 2 };
+    }, media = (F) => {
+      const m = [0, 0, 0];
+      for (let p = 0; p < F.length; p++) m[p % 3] += F[p];
+      return m.map((x) => x / (F.length / 3));
+    }, pinta = async (nombre, F, N, k, croma) => {
+      // k: factor por canal; croma: cuánta variación de color se conserva (el resto queda solo como claro/oscuro)
+      const cv = document.createElement("canvas");
+      cv.width = cv.height = N;
+      const cx = cv.getContext("2d"), im = cx.createImageData(N, N);
+      for (let p = 0; p < N * N; p++) {
+        const r = F[p * 3] * k[0], g = F[p * 3 + 1] * k[1], b = F[p * 3 + 2] * k[2], l = (r + g + b) / 3;
+        im.data[p * 4] = l + (r - l) * croma;
+        im.data[p * 4 + 1] = l + (g - l) * croma;
+        im.data[p * 4 + 2] = l + (b - l) * croma;
+        im.data[p * 4 + 3] = 255;
+      }
+      cx.putImageData(im, 0, 0);
+      const b = await new Promise((ok) => cv.toBlob(ok, "image/jpeg", 0.92));
+      files.push({ name: nombre, data: new Uint8Array(await b.arrayBuffer()) });
+      return nombre;
+    }, G = 255 * out.claro, neutro = (m) => m.map((x) => G / x), frac = (m) => m.map((x) => +(x / 255).toFixed(4));
+    let suelta = null;
+    for (const [id, kind, seed, croma] of [["tierra", "dirt", 3, 0.8], ["pasto", sg && sd / sg > 0.5 ? "dryGrass" : "grass", 1, 0.3], ["bosque", "forestFloor", 5, 0.6], ["roca", "rock", 6, 0.7]]) {
+      const C = await capa(kind, seed), m = media(C.F), l = (m[0] + m[1] + m[2]) / 3;
+      if (id === "tierra") suelta = C;
+      out[id] = { file: await pinta("texturas/fino_" + id + ".jpg", C.F, S, neutro(m), croma), metros: +(C.m * 1.5).toFixed(2), color: frac(m) };
+      if (id === "roca") out.piedra = { file: await pinta("texturas/fino_piedra.jpg", C.F, S, [112 / l, 112 / l, 112 / l], 0.8), metros: out.roca.metros };
+      await expYield();
+    }
+    // pista: un cuadrado del ancho del camino, con ripio a escala real y dos huellas compactadas donde asoma la tierra
+    const N = 2048, an = 2 * world.road.halfWidth, R = await capa("gravel", 4), nr = Math.max(1, Math.round(an / R.m)), nt = Math.max(1, Math.round(an / 3)), F = new Float32Array(N * N * 3);
+    const mt = media(suelta.F), mr = media(R.F), kt = mr.map((x, c) => (tierra ? 0.55 : 0.75) * x / mt[c] + (tierra ? 0.45 : 0.25)), T2 = Math.PI * 2, ss = (a, b, x) => (x = Math.max(0, Math.min(1, (x - a) / (b - a))), x * x * (3 - 2 * x));
+    for (let y = 0; y < N; y++) {
+      const v = y / N, w1 = 0.1 * Math.sin(T2 * (v + 0.13)) + 0.05 * Math.sin(T2 * (3 * v + 0.4)), w2 = 0.09 * Math.sin(T2 * (v + 0.3)) + 0.05 * Math.sin(T2 * (2 * v + 0.7));
+      for (let x = 0; x < N; x++) {
+        const off = (x / N - 0.5) * an, d = Math.min(Math.abs(off + 0.8 + w1), Math.abs(off - 0.8 + w2)), hu = 1 - ss(0.2, 0.62, d), p = (y * N + x) * 3;
+        const ir = ((y * nr / N * S | 0) % S) * S + (x * nr / N * S | 0) % S, it = ((y * nt / N * S | 0) % S) * S + (x * nt / N * S | 0) % S;
+        // en la huella solo asoman las piedras más altas
+        const t = ss(-0.12, 0.12, (tierra ? 0.35 : 0.05) + hu * (tierra ? 0.8 : 0.75) - R.H[ir]), borde = 1 - 0.14 * ss(an * 0.36, an * 0.5, Math.abs(off)), lz = borde * (1 + 0.07 * hu);
+        for (let c = 0; c < 3; c++) F[p + c] = (R.F[ir * 3 + c] * (1 - t) + suelta.F[it * 3 + c] * kt[c] * t) * lz;
+      }
+      if ((y & 127) === 0) await expYield();
+    }
+    const mp = media(F);
+    out.pista = { file: await pinta("texturas/fino_pista.jpg", F, N, neutro(mp), 0.8), metros: an, color: frac(mp) };
+    return out;
+  }
   async function exportWorldRBR(world, o = {}, progress = () => {
   }) {
     const name = (o.name || "tramo").replace(/[^A-Za-z0-9_-]+/g, "_") || "tramo";
@@ -349,6 +434,17 @@
       }
     }
     if (world.bridges && world.bridges.length) warnings.push("Hay " + world.bridges.length + " puente(s): el terreno exportado no incluye el tablero; modelalos aparte.");
+    // ---- texturas finas del suelo: la foto satelital da el color (por vértice en Blender) y estas dan el detalle
+    let suelo = null;
+    if (o.detailTex !== false) {
+      progress(0.87, "Texturas finas del suelo y de la pista…");
+      await expYield();
+      try {
+        suelo = await expSuelo(world, files);
+      } catch (err) {
+        warnings.push("No se pudieron generar las texturas finas: " + err.message);
+      }
+    }
     // ---- stage.json
     const blockCells = Math.max(8, Math.round(200 / Math.max(dx, dz)));
     const J = {
@@ -360,8 +456,9 @@
       terrain: { file: "terreno_alturas.f32", dtype: "float32 little-endian", nx, nz, dx: expR3(dx), dy: expR3(dz), xMin: expR3(b.xMin), yMax: expR3(-b.zMin), rowOrder: "fila 0 = norte", blockCells, minZ: expR3(H.reduce((a, c) => Math.min(a, c), 1 / 0)), maxZ: expR3(H.reduce((a, c) => Math.max(a, c), -1 / 0)) },
       texture: texInfo,
       surfaceMap: { file: "superficies_color.png", width: sw, height: sh, legend: EXP_SURF.map((s, i) => ({ id: i, name: s[0], nombre: s[1], rgb: s[2] })) },
-      road: { length: expR3(L), halfWidth: hw, shoulder, closed },
+      road: { length: expR3(L), halfWidth: hw, shoulder, closed, tipo: world.options && world.options.roadSurface === SURF.DIRT ? "DIRT" : "GRAVEL" },
       roadMesh,
+      sueloFino: suelo,
       driveline: { points: pts, spacing: DS, extensionBefore: PRE, extensionAfter: POST, events },
       carLocation: car,
       buildingsFile: bFile,
