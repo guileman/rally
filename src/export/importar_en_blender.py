@@ -517,6 +517,11 @@ def _imagen(d, archivo, nombre):
     p = [max(16, min(2048, 2 ** round(math.log2(max(16, q))))) for q in (w, h)]
     if tuple(p) != (w, h):
         img.scale(*p)
+    if archivo.lower().endswith(".webp"):
+        # el addon trabaja con PNG
+        img.filepath_raw = os.path.join(d, archivo[:-5] + ".png")
+        img.file_format = "PNG"
+        img.save()
     return img
 
 
@@ -1127,7 +1132,7 @@ def construir_objetos(d, J, col):
     """Objetos cargados en el editor 3D: malla + material RBR + colisión, una copia enlazada por instancia."""
     if not J.get("objetos") or np is None:
         return
-    from mathutils import Vector
+    from mathutils import Quaternion, Vector
     D = cargar_json(d, J["objetos"])
     rbr = _rbr_modulo("shaders.texture") is not None
     bv = _bvh_suelo(col)
@@ -1137,6 +1142,7 @@ def construir_objetos(d, J, col):
             b = f.read()
         F = np.frombuffer(b, "<f4", O["nv"] * 8).reshape(-1, 8)
         I = np.frombuffer(b, "<u4", O["ni"], O["nv"] * 32)
+        som = np.frombuffer(b, "<f4", O["nv"], O["nv"] * 32 + O["ni"] * 4) if O.get("sombra") else None
         nom = _limpio(O["nombre"])
         mats = []
         for k, M in enumerate(O["mats"]):
@@ -1181,6 +1187,18 @@ def construir_objetos(d, J, col):
             me.materials.append(m)
         me.polygons.foreach_set("material_index", mi)
         me.uv_layers.new(name="UVMap").data.foreach_set("uv", F[q.ravel(), 6:8].astype(np.float32).ravel())
+        if som is not None:
+            # sombra propia de la copa o de la mata: color por vértice, que RBR multiplica por la textura
+            s4 = np.ones((len(q) * 3, 4), np.float32)
+            s4[:, :3] = som[q.ravel()][:, None]
+            me.color_attributes.new(name="sombra", type="FLOAT_COLOR", domain="CORNER").data.foreach_set("color", s4.ravel())
+            for m in mats if rbr else ():
+                nt = m.node_tree
+                at = nt.nodes.new("ShaderNodeAttribute")
+                at.attribute_type = "GEOMETRY"
+                at.attribute_name = "sombra"
+                at.location = (-450, 300)
+                nt.links.new(at.outputs["Color"], next(n for n in nt.nodes if n.bl_idname == "ShaderNodeRBR").inputs["Color"])
         me.update(calc_edges=True)
         me.normals_split_custom_set_from_vertices(F[:, 3:6].tolist())
         if O["maxTris"] and len(q) > O["maxTris"]:
@@ -1204,14 +1222,21 @@ def construir_objetos(d, J, col):
     n = nc = 0
     for (k, x, y, dz, giro, s, z) in D["instancias"]:
         O, me, cm = modelos[k]
-        h = bv.ray_cast(Vector((x, y, 5000.0)), Vector((0, 0, -1))) if bv else (None,)
+        h = bv.ray_cast(Vector((x, y, 5000.0)), Vector((0, 0, -1))) if bv else (None, None)
         z = (h[0].z if h[0] is not None else z) + dz
         for m, q in ((me, False), (cm, True)):
             if m is None:
                 continue
             ob = bpy.data.objects.new(m.name, m)
             ob.location = (x, y, z)
-            ob.rotation_euler = (0, 0, giro)
+            if O.get("suelo") and h[1] is not None:
+                nr = h[1].copy() if h[1].z > 0 else -h[1]
+                if nr.z < 0.77:
+                    nr.z = 0
+                    nr = nr.normalized() * 0.638 + Vector((0, 0, 0.77))
+                ob.rotation_euler = (Vector((0, 0, 1)).rotation_difference(nr) @ Quaternion((0, 0, 1), giro)).to_euler()
+            else:
+                ob.rotation_euler = (0, 0, giro)
             ob.scale = (s, s, s)
             col.objects.link(ob)
             if q:

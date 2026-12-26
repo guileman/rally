@@ -5,7 +5,7 @@
   var ED3_SUELOS = [["GRAVEL", "Grava"], ["DIRT", "Tierra"], ["GRASS", "Pasto"], ["FOREST", "Bosque"], ["ASPHALT", "Asfalto"], ["MUD", "Barro"], ["SAND", "Arena"], ["ROCK", "Roca"]];
   var ED3_COLS = [["ninguna", "Ninguna (se atraviesa)"], ["arbol", "Árbol (tronco)"], ["arbusto", "Arbusto (frena suave)"], ["poste", "Poste"], ["roca", "Roca"], ["barrera", "Barrera / caja"], ["edificio", "Edificio (malla exacta)"]];
   var ED3_VEG = { _arbol: { nombre: "Árbol simple", alto: 10, kind: 0 }, _arbusto: { nombre: "Arbusto simple", alto: 2, kind: 3 } };
-  var ED3_RMAX = 60, ED3_MAXR = 5000, ED3_MAXO = 5000;
+  var ED3_RMAX = 60, ED3_MAXR = 5000, ED3_MAXO = 8000;
   var ed3 = { world: null, on: false, items: [], undo: [], redo: [], lib: new Map(), tex: new Map(), pista: null, piedras: null, zonas: {}, bor: [], zl: [], sel: null, tool: "sel", ref: null, nid: 1, meshes: new Map(), key: null, loaded: null };
   // ---- almacenamiento
   function ed3Db() {
@@ -82,7 +82,30 @@
     return { tz: q(tz), pt: q(pt) };
   };
   // ---- objetos incluidos con el programa: se agregan a la biblioteca una sola vez (si los borrás, no vuelven)
-  var ED3_PRE = __ED3_PRE__;
+  var ED3_PRE = __ED3_PRE__, ED3_PTX = __ED3_PTX__;
+  var ED3_CATS = [["arboles", "Árboles", 1.2, 14], ["arbustos", "Arbustos", 4, 10], ["pastos", "Pastos", 25, 6], ["rocas", "Rocas", 2, 8], ["casas", "Construcciones", 0.2, 20], ["tuyos", "Tuyos", 2, 12]];
+  var ED3_MIX = [["Pastizal", 28, 7, ["v_pasto_seco", "v_pasto_espigas", "v_paja"]], ["Pradera", 26, 7, ["v_pasto_verde", "v_pasto_espigas", "v_arbusto"]], ["Monte", 9, 14, ["v_algarrobo", "v_espinillo", "v_jarilla", "v_ramas", "v_pasto_seco"]], ["Bosque", 6, 18, ["v_frondoso", "v_roble", "v_arbusto", "v_matorral", "v_pasto_verde"]], ["Eucaliptal", 5, 16, ["v_eucalipto", "v_pasto_seco"]], ["Pedregal", 6, 9, ["v_roca", "v_laja", "v_grupo_rocas", "v_paja"]]];
+  var ED3_PESO = { arboles: 1, arbustos: 2, pastos: 7, rocas: 1.2, casas: 0.2, tuyos: 1 };
+  var ed3Cat = (o) => o.cat || (o.id === "pre_pino" ? "arboles" : /^pre_casa/.test(o.id) ? "casas" : "tuyos");
+  /** Objeto incluido en formato propio (geometría + texturas WebP), sin pasar por el importador. */
+  function ed3PreDir(p, h) {
+    const bin = (b) => Uint8Array.from(atob(b), (c) => c.charCodeAt(0)), B = bin(p.geo).buffer, partes = [];
+    let k = 0;
+    p.partes.forEach(([nv, ni], m) => {
+      const F = new Float32Array(B, k, nv * 9), I = new Uint16Array(B, k + nv * 36, ni), P = { mat: m, pos: new Float32Array(nv * 3), nor: new Float32Array(nv * 3), uv: new Float32Array(nv * 2), som: new Float32Array(nv), idx: new Uint32Array(I) };
+      for (let i = 0; i < nv; i++) {
+        P.pos.set(F.subarray(i * 9, i * 9 + 3), i * 3);
+        P.nor.set(F.subarray(i * 9 + 3, i * 9 + 6), i * 3);
+        P.uv.set(F.subarray(i * 9 + 6, i * 9 + 8), i * 2);
+        P.som[i] = F[i * 9 + 8];
+      }
+      partes.push(P);
+      k += nv * 36 + (ni + ni % 2) * 2;
+    });
+    const o = { id: p.id, ver: p.ver, nombre: h ? h.nombre : p.nombre, cat: p.cat, suelo: p.suelo, col: h ? h.col : p.col, radio: h ? h.radio : p.radio, esc: h ? h.esc : 1, cap: h ? h.cap : 0, dim: p.dim, thumb: p.thumb, partes, mats: p.mats.map((m) => ({ color: [1, 1, 1], op: 1, tex: new Blob([bin(ED3_PTX[m.t])], { type: "image/webp" }), alfa: !!m.alfa, hoja: !!m.alfa })) };
+    o.tris = partes.reduce((s, q) => s + q.idx.length / 3, 0);
+    return o;
+  }
   function ed3Pre() {
     return ed3.pre = ed3.pre || (async () => {
       let no = [];
@@ -94,6 +117,13 @@
         const h = ed3.lib.get(p.id);
         if (no.includes(p.id) || h && h.ver === p.ver) continue;
         try {
+          if (p.geo) {
+            const o = ed3PreDir(p, h);
+            h && ed3Free(h);
+            ed3.lib.set(o.id, o);
+            await ed3Put("lib", ed3Clean(o));
+            continue;
+          }
           const f = new File([Uint8Array.from(atob(p.b64), (c) => c.charCodeAt(0))], p.nombre + ".glb");
           await ed3AddObj([f], { id: p.id, ver: p.ver, col: h ? h.col : p.col, radio: h ? h.radio : p.radio, esc: h ? h.esc : 1 });
         } catch (e) {
@@ -356,13 +386,28 @@
       g.setAttribute("normal", new BufferAttribute(p.nor, 3));
       g.setAttribute("uv", new BufferAttribute(p.uv, 2));
       g.setIndex(new BufferAttribute(p.idx, 1));
-      const m = new MeshStandardMaterial({ roughness: 0.9, metalness: 0, side: DoubleSide });
+      const m = new MeshStandardMaterial({ roughness: M.hoja ? 1 : 0.9, metalness: 0, side: DoubleSide });
+      if (p.som) {
+        const c = new Float32Array(p.som.length * 3);
+        for (let i = 0; i < c.length; i++) c[i] = Math.pow(p.som[i / 3 | 0], 2.2);
+        g.setAttribute("color", new BufferAttribute(c, 3));
+        m.vertexColors = true;
+      }
+      if (M.hoja) {
+        // hojas: las dos caras reciben la misma luz
+        m.onBeforeCompile = (s) => {
+          s.fragmentShader = s.fragmentShader.replace("#include <normal_fragment_begin>", ShaderChunk.normal_fragment_begin.replace("gl_FrontFacing ? 1.0 : - 1.0", "1.0"));
+        };
+        m.customProgramCacheKey = () => "ed3hoja";
+        m.userData.hoja = true;
+        m.color.multiplyScalar(0.72);
+      }
       m.color.setRGB(M.color[0], M.color[1], M.color[2], SRGBColorSpace);
       if (M.tex) {
         ed3MT.has(M) || ed3MT.set(M, { blob: M.tex });
         m.map = ed3Map(ed3MT.get(M));
       }
-      if (M.alfa) m.alphaTest = 0.4;
+      if (M.alfa) m.alphaTest = M.hoja ? 0.33 : 0.4;
       else if (M.op < 1) m.transparent = true, m.opacity = M.op;
       return { geo: g, mat: m };
     });
@@ -427,7 +472,7 @@
     ed3.rm = m;
     return m;
   }
-  var ed3M = null;
+  var ed3M = null, ed3N = null, ed3Q = null, ED3_UP = new Vector3(0, 1, 0);
   function ed3Mat(t, out) {
     const o = ed3M = ed3M || new Object3D();
     if (t.k === "r") {
@@ -439,6 +484,13 @@
       o.position.set(t.x, ed3H(t.x, t.z) + (t.dy || 0), t.z);
     }
     o.rotation.set(0, t.ry, 0);
+    if (t.k === "o" && ed3.lib.get(t.ref).suelo) {
+      // pastos, arbustos y rocas acompañan la pendiente
+      const e = 0.8, n = ed3N = ed3N || new Vector3(), q = ed3Q = ed3Q || new Quaternion();
+      n.set(ed3H(t.x - e, t.z) - ed3H(t.x + e, t.z), 2 * e, ed3H(t.x, t.z - e) - ed3H(t.x, t.z + e)).normalize();
+      if (n.y < 0.77) n.y = 0, n.setLength(0.638), n.y = 0.77;
+      o.quaternion.premultiply(q.setFromUnitVectors(ED3_UP, n));
+    }
     o.updateMatrix();
     out && out.copy(o.matrix);
     return o.matrix;
@@ -474,7 +526,9 @@
           m && (m.removeFromParent(), m.dispose());
           m = new InstancedMesh(g.geo, g.mat, Math.max(16, Math.ceil(L.length * 1.5)));
           m.frustumCulled = false;
-          m.castShadow = m.receiveShadow = true;
+          m.castShadow = true;
+          // las fotos de las hojas ya traen su sombra: sin esto la copa se oscurece dos veces
+          m.receiveShadow = !g.mat.userData.hoja;
           ed3.g.add(m);
           ed3.meshes.set(mk, m);
         }
@@ -672,11 +726,22 @@
     return best;
   }
   // ---- brochas
+  var ED3_SEP = { arboles: 3, arbustos: 1.3, pastos: 0.7, rocas: 1.8, casas: 12, tuyos: 1 }, ed3CatDe = (id) => ED3_VEG[id] ? id === "_arbol" ? "arboles" : "arbustos" : ed3Cat(ed3.lib.get(id));
+  /** Objeto a colocar: el elegido o, con mezcla, uno al azar (más pasto que árboles). */
+  function ed3Azar() {
+    const L = ed3.mezcla ? [...ed3.mz].filter((id) => ED3_VEG[id] || ed3.lib.has(id)) : [];
+    if (!L.length) return ed3.ref;
+    const W = L.map((id) => ED3_PESO[ed3CatDe(id)]);
+    let r = Math.random() * W.reduce((a, b) => a + b, 0);
+    for (let i = 0; i < L.length; i++) if ((r -= W[i]) <= 0) return L[i];
+    return L[0];
+  }
   function ed3Brush(x, z) {
     const u = ed3.br, R = u.radio;
     const roca = u.que === "piedras", tot = ed3.items.filter((t) => t.k === "r" === roca).length, max = roca ? ED3_MAXR : ED3_MAXO;
     const cer = ed3.items.filter((t) => t.k === "r" === roca && Math.hypot(t.x - x, t.z - z) < R + 4);
-    let hay = cer.filter((t) => Math.hypot(t.x - x, t.z - z) <= R).length, obj = Math.max(1, Math.round(u.dens * Math.PI * R * R / 100));
+    // objetos: cuenta lo puesto en este trazo; así se puede pintar monte sobre pasto
+    let hay = cer.filter((t) => (roca || t.i >= (ed3.n0 || 0)) && Math.hypot(t.x - x, t.z - z) <= R).length, obj = Math.max(1, Math.round(u.dens * Math.PI * R * R / 100));
     const hw = ed3.world.road ? ed3.world.road.halfWidth + 0.6 : 0;
     let n = tot;
     for (let k = 0; k < obj * 6 && hay < obj; k++) {
@@ -689,8 +754,12 @@
       const s = u.min + (u.max - u.min) * Math.pow(Math.random(), roca ? 2 : 1), rad = roca ? s / 2 : 0;
       if (u.evitar && ed3Road(px, pz) < hw + rad) continue;
       const dm = roca ? s * 0.45 : 0.5 / Math.sqrt(u.dens / 100);
-      if (cer.some((t) => Math.hypot(t.x - px, t.z - pz) < dm + (roca ? t.s * 0.45 : 0))) continue;
-      const t = roca ? { i: ed3.nid++, k: "r", va: Math.random() * 4 | 0, x: px, z: pz, ry: Math.random() * 6.2832, s: s / 2, sq: 0.55 + Math.random() * 0.4 * u.vari, sk: Math.max(0, Math.min(0.8, u.hund + (Math.random() - 0.5) * 0.2 * u.vari)), c: s >= u.colMin } : ed3New(ed3.ref || "_arbol", px, pz, s, Math.random() * 6.2832);
+      const ref = roca ? null : ed3Azar() || "_arbol", ct = roca ? null : ed3CatDe(ref), sep = roca ? 0 : Math.max(ED3_SEP[ct] * s, u.que === "veg" && !ed3.mezcla ? dm : 0);
+      if (cer.some((t) => {
+        const d = Math.hypot(t.x - px, t.z - pz);
+        return roca ? d < dm + t.s * 0.45 : d < (ed3CatDe(t.ref) === ct ? sep : ct === "pastos" || ed3CatDe(t.ref) === "pastos" ? 0.35 : 1);
+      })) continue;
+      const t = roca ? { i: ed3.nid++, k: "r", va: Math.random() * 4 | 0, x: px, z: pz, ry: Math.random() * 6.2832, s: s / 2, sq: 0.55 + Math.random() * 0.4 * u.vari, sk: Math.max(0, Math.min(0.8, u.hund + (Math.random() - 0.5) * 0.2 * u.vari)), c: s >= u.colMin } : ed3New(ref, px, pz, s, Math.random() * 6.2832);
       ed3.items.push(t);
       cer.push(t);
       hay++;
@@ -707,7 +776,7 @@
     const a = Math.cos(yaw), b = -Math.sin(yaw);
     return Math.abs(dx * a + dz * b) <= w / 2 && Math.abs(-dx * b + dz * a) <= d / 2;
   }
-  var ed3Tipo = (t) => t.k === "r" ? "piedras" : t.k === "v" || /^arb/.test(ed3.lib.get(t.ref).col) ? "veg" : "obj";
+  var ed3Tipo = (t) => t.k === "r" || t.k === "o" && ed3.lib.get(t.ref).cat === "rocas" ? "piedras" : t.k === "v" || /^(arb|pas)/.test(ed3.lib.get(t.ref).cat || "") || /^arb/.test(ed3.lib.get(t.ref).col) ? "veg" : "obj";
   var ed3Es = (c, tipo) => c.q === "todo" || c.q === tipo;
   function ed3Quitado(tipo, x, z, w, d, yaw) {
     return ed3.bor.some((c) => ed3Es(c, tipo) && ed3Toca(c, x, z, w, d, yaw));
@@ -799,7 +868,7 @@
     ed3Ring(ed3Hit(ed3Ray(ev)));
   }
   function ed3Along() {
-    const u = ed3.al, r = ed3.world.road, ref = ed3.ref;
+    const u = ed3.al, r = ed3.world.road, ref = ed3Azar();
     if (!ref) return ed3Msg("Elegí primero un objeto de la biblioteca.");
     const D = ed3Dim(ed3New(ref, 0, 0)), L = r.length, a = Math.max(0, L * u.desde / 100), b = Math.min(L, L * u.hasta / 100), paso = Math.max(0.3, u.paso), N = [];
     for (let s = a; s <= b + 1e-6; s += paso) for (const lado of u.lado === "ambos" ? [-1, 1] : [u.lado === "izq" ? -1 : 1]) {
@@ -807,7 +876,7 @@
       if (!ed3In(x, z) || ed3Road(x, z) < r.halfWidth + Math.min(u.dist, 0.2) - 0.3) continue;
       let ry = -Math.atan2(tz, tx) + u.giro * Math.PI / 180 + (lado < 0 ? Math.PI : 0);
       if (u.azar) ry = Math.random() * 6.2832;
-      N.push(ed3New(ref, x, z, 1, ry));
+      N.push(ed3New(ed3Azar(), x, z, 1, ry));
     }
     const hay = ed3.items.filter((t) => t.k !== "r").length;
     if (hay + N.length > ED3_MAXO) return ed3Msg("Serían " + (hay + N.length) + " objetos; el máximo es " + ED3_MAXO + ". Aumentá la separación.");
@@ -880,13 +949,14 @@
         const o = ed3.lib.get(id), base = "objetos/" + id;
         let nv = 0, ni = 0;
         for (const p of o.partes) nv += p.pos.length / 3, ni += p.idx.length;
-        const buf = new ArrayBuffer(nv * 32 + ni * 4), F = new Float32Array(buf, 0, nv * 8), I = new Uint32Array(buf, nv * 32, ni), partes = [];
+        const som = o.partes.every((p) => p.som), buf = new ArrayBuffer(nv * 32 + ni * 4 + (som ? nv * 4 : 0)), F = new Float32Array(buf, 0, nv * 8), I = new Uint32Array(buf, nv * 32, ni), partes = [];
         let v = 0, i = 0;
         for (const p of o.partes) {
           const n = p.pos.length / 3;
           partes.push({ v0: v, nv: n, i0: i, ni: p.idx.length, mat: p.mat });
           for (let k = 0; k < n; k++) F.set([p.pos[k * 3] * o.esc, -p.pos[k * 3 + 2] * o.esc, p.pos[k * 3 + 1] * o.esc, p.nor[k * 3], -p.nor[k * 3 + 2], p.nor[k * 3 + 1], p.uv[k * 2], p.uv[k * 2 + 1]], (v + k) * 8);
           I.set(p.idx, i);
+          som && new Float32Array(buf, nv * 32 + ni * 4 + v * 4, n).set(p.som);
           v += n;
           i += p.idx.length;
         }
@@ -895,10 +965,10 @@
         for (let k = 0; k < o.mats.length; k++) {
           const M = o.mats[k];
           let f = null;
-          if (M.tex) f = base + "_" + k + (M.alfa ? ".png" : ".jpg"), files.push({ name: f, data: new Uint8Array(await M.tex.arrayBuffer()) });
+          if (M.tex) f = base + "_" + k + (M.tex.type === "image/webp" ? ".webp" : M.alfa ? ".png" : ".jpg"), files.push({ name: f, data: new Uint8Array(await M.tex.arrayBuffer()) });
           mats.push({ color: M.color.map(R), op: R(M.op), tex: f, alfa: M.alfa });
         }
-        O.push({ id, nombre: o.nombre, bin: base + ".bin", nv, ni, partes, mats, colision: o.col, radio: o.radio, maxTris: o.cap | 0, dim: o.dim.map((q) => R(q * o.esc)) });
+        O.push({ id, nombre: o.nombre, bin: base + ".bin", nv, ni, partes, mats, sombra: som, suelo: !!o.suelo, colision: o.col, radio: o.radio, maxTris: o.cap | 0, dim: o.dim.map((q) => R(q * o.esc)) });
         await expYield();
       }
       J.objetos = "objetos.json";
@@ -1070,6 +1140,7 @@
       ed3.ptr = ev.pointerId;
       ed3.a0 = ed3Snap();
       ed3.stroke = h;
+      ed3.n0 = ed3.nid;
       ed3.tool === "bo" ? ed3Erase(h.x, h.z) : ed3.tool === "br" ? ed3Brush(h.x, h.z) : ed3TrazoIni(h);
       ev.stopImmediatePropagation();
     } else if (ed3.tool === "sel") {
@@ -1170,6 +1241,8 @@
     });
   }
   // ---- panel
+  ed3.mz = new Set();
+  ed3.mezcla = false;
   ed3.br = { que: "piedras", radio: 6, dens: 12, min: 0.3, max: 1.5, hund: 0.3, vari: 1, evitar: true, colMin: 0.5 };
   ed3.bo = { que: "todo", radio: 6, auto: true };
   ed3.al = { lado: "der", dist: 2, paso: 10, desde: 0, hasta: 100, giro: 0, azar: false };
@@ -1253,14 +1326,38 @@
       return E("label", { className: "ed3r" }, E("span", { textContent: "Nombre" }), i);
     };
     const lib = (veg) => {
-      const g = E("div", { className: "ed3g" });
-      for (const id in ED3_VEG) g.append(E("button", { className: ed3.ref === id ? "on" : "", onclick: () => (ed3.ref = id, ed3Ui()) }, E("i", { textContent: id === "_arbol" ? "🌲" : "🌿" }), E("span", { textContent: ED3_VEG[id].nombre })));
-      for (const o of ed3.lib.values()) g.append(E("button", { className: ed3.ref === o.id ? "on" : "", title: o.nombre, onclick: () => (ed3.ref = o.id, ed3Ui()) }, E("img", { src: o.thumb, alt: "" }), E("span", { textContent: o.nombre })));
+      const mz = veg && ed3.mezcla, S2 = ed3.mz, act = (id) => mz ? S2.has(id) : ed3.ref === id, C2 = [];
+      const toca = (id, c) => () => {
+        ed3.ref = id;
+        if (mz) S2.has(id) ? S2.delete(id) : S2.add(id);
+        else if (veg === true) {
+          const q = ED3_CATS.find((e) => e[0] === c);
+          if (ed3.bc !== c) ed3.br.dens = q[2], ed3.br.radio = q[3];
+          ed3.bc = c;
+        }
+        ed3Ui();
+      };
+      const G2 = {};
+      for (const id in ED3_VEG) (G2[id === "_arbol" ? "arboles" : "arbustos"] ||= []).push([id, ED3_VEG[id].nombre, null]);
+      for (const o of ed3.lib.values()) (G2[ed3Cat(o)] ||= []).push([o.id, o.nombre, o.thumb]);
+      for (const [c, n] of ED3_CATS) {
+        if (!G2[c] || ed3.fc && ed3.fc !== c) continue;
+        const g = E("div", { className: "ed3g" });
+        // los simples (cono) van al final
+        for (const [id, nom2, th] of G2[c].sort((a, b) => (a[2] ? 0 : 1) - (b[2] ? 0 : 1))) g.append(E("button", { className: act(id) ? "on" : "", title: nom2, onclick: toca(id, c) }, th ? E("img", { src: th, alt: "", loading: "lazy" }) : E("i", { textContent: id === "_arbol" ? "🌲" : "🌿" }), E("span", { textContent: nom2 })));
+        C2.push(H(n), g);
+      }
+      const mixs = E("div", { className: "ed3b" }, ...ED3_MIX.map(([n, d, r, L]) => btn(n, () => {
+        ed3.mezcla = true;
+        ed3.mz = new Set(L.filter((id) => ed3.lib.has(id)));
+        if (veg === true) ed3.br.dens = d, ed3.br.radio = r;
+        ed3Ui();
+      })));
       return [H("Biblioteca de objetos"), btn("＋ Cargar objeto 3D", () => pick(SUPPORTED_EXT.map((e) => "." + e).concat([".mtl", ".bin", ".png", ".jpg", ".jpeg"]).join(","), true, async (f) => {
         const o = await ed3AddObj(f);
         ed3.ref = o.id;
         ed3Msg("Cargado: " + o.nombre + ". Revisá el tamaño" + (o.avisos.length ? ". ⚠ " + o.avisos.join(" ") : "."));
-      }), "btn small primary"), g, ...ficha()];
+      }), "btn small primary"), veg && chk("Mezclar varios", ed3, "mezcla"), mz && hint(S2.size ? "Marcados: " + S2.size + ". Se reparten al azar, con más pasto que árboles. Tocá para marcar o desmarcar." : "Tocá los objetos que querés mezclar o elegí una mezcla armada."), mz && mixs, sel("Mostrar", [["", "Todo"], ...ED3_CATS.map((c) => [c[0], c[1]])], ed3.fc || "", (v) => (ed3.fc = v, ed3Ui())), ...C2, ...mz ? [] : ficha()];
     };
     const ficha = () => {
       const o = ed3.lib.get(ed3.ref);
@@ -1307,9 +1404,9 @@
         Object.assign(u, { que: q, radio: p ? 6 : 12, dens: p ? 12 : 2, min: p ? 0.3 : 0.8, max: p ? 1.5 : 1.2 });
       };
       C.push(sel("Brocha de", [["piedras", "Piedras"], ["veg", "Vegetación / objetos"]], u.que, (v) => (set(v), ed3Ui())), num("Radio", u, "radio", 1, ED3_RMAX, 0.5, " m"));
-      C.push(num("Densidad", u, "dens", 0.2, u.que === "piedras" ? 60 : 15, 0.2, " /100 m²"), num("Tamaño mínimo", u, "min", 0.1, 5, 0.1, u.que === "piedras" ? " m" : "×", () => u.max = Math.max(u.max, u.min)), num("Tamaño máximo", u, "max", 0.1, 6, 0.1, u.que === "piedras" ? " m" : "×", () => u.min = Math.min(u.min, u.max)));
+      C.push(num("Densidad", u, "dens", 0.2, 60, 0.2, " /100 m²"), num("Tamaño mínimo", u, "min", 0.1, 5, 0.1, u.que === "piedras" ? " m" : "×", () => u.max = Math.max(u.max, u.min)), num("Tamaño máximo", u, "max", 0.1, 6, 0.1, u.que === "piedras" ? " m" : "×", () => u.min = Math.min(u.min, u.max)));
       if (u.que === "piedras") C.push(num("Enterradas", u, "hund", 0, 0.7, 0.05, ""), num("Variación", u, "vari", 0, 1, 0.1, ""), num("Chocan desde", u, "colMin", 0.1, 6, 0.1, " m"));
-      C.push(chk("No pintar sobre el camino", u, "evitar"), hint(u.que === "piedras" ? "Las piedras más chicas que «Chocan desde» son decorativas. La textura se elige en la pestaña Texturas." : "Pinta el objeto elegido abajo."));
+      C.push(chk("No pintar sobre el camino", u, "evitar"), hint(u.que === "piedras" ? "Las piedras más chicas que «Chocan desde» son decorativas. La textura se elige en la pestaña Texturas." : "Pinta el objeto elegido abajo, o varios mezclados."));
       if (u.que === "veg") C.push(...lib(true));
       C.push(hint("Botón izquierdo = pintar · rueda = tamaño de la brocha · Ctrl + rueda = acercar · derecho = girar · W A S D = moverse."));
     } else if (ed3.tool === "bo") {
@@ -1332,7 +1429,7 @@
       C.push(sel("Pinta", [["p", "Solo la pista"], ["t", "Solo el terreno"], ["a", "Todo"]], u.d, (v) => u.d = v), num("Radio", u, "radio", 1, ED3_RMAX, 0.5, " m"), u.q === "baches" ? num("Cantidad", u, "dens", 0.1, 1, 0.05, "") : num("Intensidad", u, "op", 0.2, 1, 0.05, ""), H("Textura"), g, hint(u.q === "baches" ? "Hace pozos de verdad, de hasta 11 cm, con barro adentro." : "Las tuyas se cargan en la pestaña Texturas y aparecen acá. Cada una lleva su agarre."), hint("Rueda = tamaño · Ctrl + rueda = acercar · derecho = girar · Ctrl+Z deshace."));
     } else if (ed3.tool === "al") {
       const u = ed3.al;
-      C.push(sel("Lado", [["der", "Derecho"], ["izq", "Izquierdo"], ["ambos", "Ambos"]], u.lado, (v) => u.lado = v), num("Al borde", u, "dist", 0, 20, 0.25, " m"), num("Cada", u, "paso", 0.5, 100, 0.5, " m"), num("Desde", u, "desde", 0, 100, 1, " %"), num("Hasta", u, "hasta", 0, 100, 1, " %"), num("Giro", u, "giro", 0, 360, 5, "°"), chk("Giro al azar", u, "azar"), btn("Colocar a lo largo del camino", ed3Along, "btn small primary"), ...lib());
+      C.push(sel("Lado", [["der", "Derecho"], ["izq", "Izquierdo"], ["ambos", "Ambos"]], u.lado, (v) => u.lado = v), num("Al borde", u, "dist", 0, 20, 0.25, " m"), num("Cada", u, "paso", 0.5, 100, 0.5, " m"), num("Desde", u, "desde", 0, 100, 1, " %"), num("Hasta", u, "hasta", 0, 100, 1, " %"), num("Giro", u, "giro", 0, 360, 5, "°"), chk("Giro al azar", u, "azar"), btn("Colocar a lo largo del camino", ed3Along, "btn small primary"), ...lib("al"));
     } else if (ed3.tool === "tex") {
       const L = [["", "— original —"]].concat([...ed3.tex.values()].map((t) => [t.id, t.nombre])), ap = (fn) => (ed3Do(fn), ed3Ground(), ed3Sync());
       const pk = async (f) => {

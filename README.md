@@ -15,7 +15,8 @@ GitHub no ejecuta el programa: descargá [`index.html`](index.html) (botón **Do
 Generá un tramo con **Generar circuito y conducir** (o **Test rápido**) y, con el auto en pantalla, tocá **✏ Editar en 3D** en la columna izquierda.
 
 - **Insertar y mover** objetos propios (`.glb`, `.fbx`, `.obj`, `.stl`), con tamaño real y colisión.
-- **Brochas** de piedras y vegetación, y modo borrar.
+- **Biblioteca incluida** de árboles, arbustos, pastos y rocas (12 a 560 triángulos, fotos de [ambientCG](https://ambientcg.com), CC0; se arman con `tools/vegetacion`).
+- **Brochas** de piedras y vegetación, con mezclas de especies, y modo borrar.
 - **Camino:** repetir un objeto a lo largo de la pista.
 - **Texturas** propias para la pista, las piedras y cada zona de terreno.
 

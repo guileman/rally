@@ -13,11 +13,16 @@ def leer_js():
                                             ("pre_casa_ladrillo", "casa_ladrillo", "Casa de ladrillo", "edificio", 0.25)):
         b = open(os.path.join(ROOT, "src/edit3d/objetos", arch + ".glb"), "rb").read()
         pre.append({"id": ident, "nombre": nombre, "col": col, "radio": radio, "ver": hashlib.sha1(b).hexdigest()[:8], "b64": base64.b64encode(b).decode()})
+    # vegetación y rocas armadas con tools/vegetacion (fotos de ambientCG, CC0)
+    V = json.load(open(os.path.join(ROOT, "src/edit3d/objetos/vegetacion.json"), encoding="utf-8"))
+    for o in V["obj"]:
+        h = hashlib.sha1((o["geo"] + "".join(V["tex"][m["t"]] for m in o["mats"]) + json.dumps([o["dim"], o["cat"], o["suelo"]])).encode()).hexdigest()[:8]
+        pre.append({**o, "ver": h})
     js = open(os.path.join(ROOT, "src/edit3d/edit3d.js"), encoding="utf-8").read()
     js += open(os.path.join(ROOT, "src/edit3d/relieve.js"), encoding="utf-8").read()
     js += open(os.path.join(ROOT, "src/edit3d/paquete.js"), encoding="utf-8").read()
     assert js.count("__ED3_PRE__") == 1
-    return js.replace("__ED3_PRE__", json.dumps(pre, ensure_ascii=False))
+    return js.replace("__ED3_PTX__", json.dumps(V["tex"])).replace("__ED3_PRE__", json.dumps(pre, ensure_ascii=False))
 
 
 f = sys.argv[1] if len(sys.argv) > 1 else os.path.join(ROOT, "index.html")
