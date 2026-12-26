@@ -681,25 +681,23 @@ def _escalon(a, b, x):
 
 
 class _Niveles:
-    """Mezcla por altura para el motor de RBR, que solo sabe mezclar dos texturas en forma pareja. En los bordes cada cara
-    usa una versión recortada de la segunda textura: 80, 54 o 27 % de cobertura, dejando a la vista las piedras altas."""
+    """Segunda textura del suelo. El motor de RBR mezcla con alfa de vértice x alfa de la textura: la textura lleva en su alfa
+    un relieve suave para que en los bordes asomen primero las partes altas. Es la misma versión en todas las caras: si cambiara
+    de una cara a otra, en el juego se vería el borde recto de la malla."""
 
-    CORTES = ((1, 0.80), (2, 0.54), (3, 0.27))
+    PISO = 0.72   # alfa de las partes bajas
 
     def __init__(self, d):
         self.d = d
         self.trees = {}
         self.mats = {}
 
-    def arbol(self, n, archivo, masc, suelo, nivel):
-        k = (n, nivel)
-        if k in self.trees:
-            return self.trees[k]
-        nom = n + ("" if not nivel else "_n%d" % nivel)
-        if not nivel:
-            self.trees[k] = _arbol_textura(nom, _imagen(self.d, archivo, nom), suelo)
-            return self.trees[k]
-        cob = dict(self.CORTES)[nivel]
+    def arbol(self, n, archivo, masc, suelo):
+        if n in self.trees:
+            return self.trees[n]
+        if not masc:
+            self.trees[n] = _arbol_textura(n, _imagen(self.d, archivo, n), suelo)
+            return self.trees[n]
         g = _pixeles(os.path.join(self.d, masc))[:, :, 0]
         S = g.shape[0]
         im = bpy.data.images.load(os.path.join(self.d, archivo), check_existing=False)
@@ -709,41 +707,76 @@ class _Niveles:
         im.pixels.foreach_get(px)
         bpy.data.images.remove(im)
         px = px.reshape(S, S, 4)
-        px[:, :, 3] = _escalon(1 - cob - 0.12, 1 - cob + 0.12, g[::-1])
-        ruta = os.path.join(self.d, "texturas", nom + ".png")
+        px[:, :, 3] = self.PISO + (1 - self.PISO) * _escalon(0.3, 0.7, g[::-1])
+        nom = n + "_mezcla"
         nu = bpy.data.images.new(nom, S, S, alpha=True)
         nu.alpha_mode = "CHANNEL_PACKED"
         nu.pixels.foreach_set(px.ravel())
-        nu.filepath_raw = ruta
+        nu.filepath_raw = os.path.join(self.d, "texturas", nom + ".png")
         nu.file_format = "PNG"
         nu.save()
         bpy.data.images.remove(nu)
-        self.trees[k] = _arbol_textura(nom, _imagen(self.d, "texturas/" + nom + ".png", nom), suelo, formato="DXT5")
-        return self.trees[k]
+        self.trees[n] = _arbol_textura(nom, _imagen(self.d, "texturas/" + nom + ".png", nom), suelo, formato="DXT5")
+        return self.trees[n]
 
-    def aplicar(self, me, co, vi, sel, w, c, idx, t1, uv1, suf, n, archivo, masc, suelo):
-        """Caras "sel": segunda textura n con peso w por esquina. Elige versión por cara y ajusta el alfa (c) y el material (idx)."""
+    def aplicar(self, me, sel, idx, t1, uv1, suf, n, archivo, masc, suelo):
+        """Caras "sel": segunda textura n. El peso es el alfa por esquina."""
         if not sel.any():
             return
-        q = co[vi].reshape(-1, 4, 3)
-        fina = np.abs(q[:, 2] - q[:, 0])[:, :2].max(1) < 1.3
-        m4 = w.reshape(-1, 4)
-        niv = np.where(~fina | (m4.min(1) >= 0.86) | (not masc), 0, np.where(m4.mean(1) > 0.66, 1, np.where(m4.mean(1) > 0.38, 2, 3)))
-        for v in (0, 1, 2, 3):
-            f = sel & (niv == v)
-            if not f.any():
-                continue
-            k = (suf, n, v)
-            m = self.mats.get(k)
-            if m is None:
-                m = self.mats[k] = _material_suelo("rbr_%s_%s%s" % (suf, n, "" if not v else "_n%d" % v), t1, uv1, self.arbol(n, archivo, masc, suelo, v), "UVsuelo2")
-            i = me.materials.find(m.name)
-            if i < 0:
-                me.materials.append(m)
-                i = len(me.materials) - 1
-            idx[f] = i
-            h = np.repeat(f, 4)
-            c[h, 3] = np.clip(w[h] / (1.0, 0.66, 0.42, 0.24)[v], 0, 1)
+        k = (suf, n)
+        m = self.mats.get(k)
+        if m is None:
+            m = self.mats[k] = _material_suelo("rbr_%s_%s" % k, t1, uv1, self.arbol(n, archivo, masc, suelo), "UVsuelo2")
+        i = me.materials.find(m.name)
+        if i < 0:
+            me.materials.append(m)
+            i = len(me.materials) - 1
+        idx[sel] = i
+
+
+def _coser(obs, solos=()):
+    """Donde se tocan caras con distinta segunda textura, su peso baja a 0 y queda la textura de base, que es la misma en
+    las dos: así no se nota el borde de la malla. "solos": materiales de una sola textura (no se les toca el alfa)."""
+    D, K, F = [], [], []
+    ids = {}
+    for ob in obs:
+        me = ob.data
+        co, vi = _coords(me)
+        mi = np.empty(len(me.polygons), np.int32)
+        me.polygons.foreach_get("material_index", mi)
+        nom = [m.name if m else "" for m in me.materials] or [""]
+        q = np.array([ids.setdefault(n, len(ids)) for n in nom], np.int64)[mi]
+        D.append((me, vi, q))
+        K.append(np.rint(co[vi][:, :2] * 200).astype(np.int64))
+        F.append(np.repeat(q, 4))
+    if not D:
+        return 0
+    K, F = np.concatenate(K), np.concatenate(F)
+    _, inv = np.unique(K[:, 0] * (1 << 32) + K[:, 1], return_inverse=True)
+    inv = inv.ravel()
+    n = int(inv.max()) + 1
+    lo, hi = np.full(n, 1 << 30), np.full(n, -1)
+    np.minimum.at(lo, inv, F)
+    np.maximum.at(hi, inv, F)
+    choca = (lo != hi)[inv].reshape(-1, 4)
+    # las caras vecinas a la unión también bajan, para que el cambio no quede en una sola fila
+    cerca = np.zeros(n, bool)
+    cerca[inv.reshape(-1, 4)[choca.any(1)].ravel()] = True
+    tope = np.where(choca.ravel(), 0.0, np.where(cerca[inv], 0.6, 1.0))
+    solo = {ids[x] for x in solos if x in ids}
+    if solo:
+        tope[np.isin(F, list(solo))] = 1.0
+    k = 0
+    for me, vi, q in D:
+        c = np.empty(len(vi) * 4, np.float32)
+        at = me.color_attributes["suelo"]
+        at.data.foreach_get("color", c)
+        c = c.reshape(-1, 4)
+        c[:, 3] = np.minimum(c[:, 3], tope[k:k + len(vi)])
+        _tinte(me, c)
+        me.update()
+        k += len(vi)
+    return int(choca.any(1).sum())
 
 
 class _Pintura:
@@ -806,9 +839,14 @@ class _Pintura:
         uv[h4] = (q2 / met[:, None])[h4]
         tono = (0.8 + 0.4 * _manchas(co[:, 0], co[:, 1], 40))[vi]
         cl = self.claro
-        prop = np.array([_revelar(np.array(self.tex[k].get("color", (1, 1, 1))) * cl) / cl for k in ids], np.float32)[g4]
-        t = np.clip(tono[:, None] * prop, 0, 1)
-        c[h4, :3] = (c[:, :3] * (1 - w[:, None]) + t * w[:, None])[h4]
+        # el tinte sale de todo lo pintado en ese punto, sea cual sea la textura de la cara: es continuo entre caras
+        Wv = np.clip(W, 0, 1)[:, vi]
+        su = Wv.sum(0)
+        pr = np.stack([_revelar(np.array(self.tex[k].get("color", (1, 1, 1))) * cl) / cl for k in ids]).astype(np.float32)
+        t = np.clip(tono[:, None] * (np.tensordot(Wv, pr, axes=(0, 0)) / np.maximum(su, 1e-6)[:, None]), 0, 1)
+        su = np.clip(su, 0, 1)[:, None]
+        c[:, :3] = c[:, :3] * (1 - su) + t * su
+        c[h4, 3] = w[h4]
         _capa(me, "UVsuelo2", uv)
         idx = antes.copy()
         for k, i in enumerate(ids):
@@ -816,7 +854,7 @@ class _Pintura:
             if not f.any():
                 continue
             t = self.tex[i]
-            niveles.aplicar(me, co, vi, f, w, c, idx, base, uv1, suf, "pintura_" + _limpio(t["nombre"]), t["file"], t.get("masc"), t["suelo"])
+            niveles.aplicar(me, f, idx, base, uv1, suf, "pintura_" + _limpio(t["nombre"]), t["file"], t.get("masc"), t["suelo"])
         _tinte(me, c)
         me.polygons.foreach_set("material_index", idx)
         at = me.attributes.get("pintada") or me.attributes.new("pintada", "INT", "FACE")
@@ -897,7 +935,7 @@ def suelo_fino(d, J, bloques, camino):
         idx = cara.astype(np.int32)
         me.materials.clear()
         for k, (q0, f0) in enumerate(CL):
-            niv.aplicar(me, co, vi, cara == k, mz, c, idx, base, "UVsuelo", "suelo", "suelo_" + q0, G[q0]["file"], G[q0].get("masc"), f0)
+            niv.aplicar(me, cara == k, idx, base, "UVsuelo", "suelo", "suelo_" + q0, G[q0]["file"], G[q0].get("masc"), f0)
         for e in esp:
             h = dist(q, e)
             if h.any():
@@ -942,11 +980,13 @@ def suelo_fino(d, J, bloques, camino):
         _capa(me, "UVsuelo2", co[vi, :2] / G["tierra"]["metros"])
         me.materials.clear()
         idx = np.zeros(len(me.polygons), np.int32)
-        niv.aplicar(me, co, vi, idx == 0, c[:, 3].copy(), c, idx, t1, "UVpista", "pista", "suelo_banquina", G["tierra"]["file"], G["tierra"].get("masc"), "GRAVEL")
+        niv.aplicar(me, idx == 0, idx, t1, "UVpista", "pista", "suelo_banquina", G["tierra"]["file"], G["tierra"].get("masc"), "GRAVEL")
         _tinte(me, c)
         me.polygons.foreach_set("material_index", idx)
         me.update()
         npin += pint.aplicar(me, co, vi, t1, "UVpista", "pista", niv)
+    cos = _coser(bloques, [m.name for m in extra.values()]) + (_coser([camino]) if camino is not None else 0)
+    print("Uniones entre texturas suavizadas: %d caras" % cos)
     if pint.P:
         print("Pintura: %d caras, texturas: %s" % (npin, ", ".join(t["nombre"] for t in pint.tex.values())))
     T = J.setdefault("texturas", {})
