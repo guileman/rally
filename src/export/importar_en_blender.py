@@ -645,11 +645,20 @@ ASPECTO = {"brillo": 1.0, "saturacion": 1.0, "niebla": 1.0}
 
 
 def _revelar(c):
-    """El motor no corrige exposición ni contraste: los colores de foto, muy claros, se ven lavados. Los oscurece y satura."""
+    """Color propio de una textura -> color en pantalla. Imita la luz del simulador (cielo y sol), que apaga un poco el color:
+    RBR no ilumina el suelo, así que ese efecto tiene que ir en el tinte."""
     c = np.asarray(c, np.float32)
     l = c @ np.array([0.3, 0.59, 0.11], np.float32)
-    c = l[..., None] + (c - l[..., None]) * (1.35 * ASPECTO["saturacion"])
-    return np.clip(c, 0, 1) ** 1.35
+    c = l[..., None] + (c - l[..., None]) * (0.84 * ASPECTO["saturacion"])
+    return np.clip(c * np.array([0.90, 0.90, 0.93], np.float32), 0, 1)
+
+
+def _propio(own, foto):
+    """Color propio de la textura con un 30 % del matiz de la foto satelital (misma cuenta que el simulador). Todo lineal."""
+    lu = np.array([0.2126, 0.7152, 0.0722], np.float32)
+    lm, ld = np.maximum(foto @ lu, 1e-3)[:, None], np.maximum(own @ lu, 1e-3)
+    ld = ld[:, None] if own.ndim > 1 else ld
+    return own * (0.7 + 0.3 * (foto / lm) / np.maximum(own / ld, 0.05)), lm / ld
 
 
 def _tinte(me, c):
@@ -837,7 +846,7 @@ class _Pintura:
             f = np.repeat((nor[:, 2] < 0.6) & (nor[:, eje] >= nor[:, 1 - eje]), 4)
             q2[f] = P[f][:, [1 - eje, 2]]
         uv[h4] = (q2 / met[:, None])[h4]
-        tono = (0.8 + 0.4 * _manchas(co[:, 0], co[:, 1], 40))[vi]
+        tono = (0.88 + 0.24 * _manchas(co[:, 0], co[:, 1], 40))[vi]
         cl = self.claro
         # el tinte sale de todo lo pintado en ese punto, sea cual sea la textura de la cara: es continuo entre caras
         Wv = np.clip(W, 0, 1)[:, vi]
@@ -875,10 +884,52 @@ def suelo_fino(d, J, bloques, camino):
     # promedio en celdas de ~1,5 m para que cada vértice represente su entorno
     k = max(1, int(round(1.5 / J["texture"]["mPerPx"])))
     fh, fw = foto.shape[0] // k, foto.shape[1] // k
-    foto = _revelar(foto[:fh * k, :fw * k].reshape(fh, k, fw, k, 3).mean((1, 3)))
+    foto = foto[:fh * k, :fw * k].reshape(fh, k, fw, k, 3).mean((1, 3))
     color = lambda X, Y: _bilineal(foto, (X - B["xMin"]) / (B["xMax"] - B["xMin"]) * fw - 0.5, (B["yMax"] - Y) / (B["yMax"] - B["yMin"]) * fh - 0.5)
     M = G["mezcla"]
     mez = _pixeles(os.path.join(d, M["file"]))
+    lin = lambda x: np.clip(np.asarray(x, np.float32), 0, 1) ** 2.2
+    hw, sh = J["road"]["halfWidth"], J["road"].get("shoulder") or 3.0
+    cp, ct = lin(G["pista"]["color"]), lin(G["tierra"]["color"])
+    cc = np.stack([lin(G[q]["color"]) for q in ("pasto", "roca", "bosque")])
+    # eje del camino, para saber a qué distancia queda cada punto
+    eje_c = None
+    if camino is not None:
+        R0 = cargar_json(d, J["roadMesh"]["file"])
+        u0, v0 = np.abs(np.array(R0["uv"], np.float32).reshape(-1, 2)[:, 0]), np.array(R0["v"], np.float32).reshape(-1, 3)[:, :2]
+        eje_c = v0[u0 <= max(0.35, float(u0.min()) + 0.01)]
+
+    def lejos(X, Y, tope):
+        """Distancia al eje del camino, recortada en "tope"."""
+        D = np.full(len(X), tope, np.float32)
+        if eje_c is None or not len(eje_c):
+            return D
+        for a in range(0, len(eje_c), 24):
+            E0 = eje_c[a:a + 24]
+            lo, hi = E0.min(0) - tope, E0.max(0) + tope
+            f = np.flatnonzero((X > lo[0]) & (X < hi[0]) & (Y > lo[1]) & (Y < hi[1]))
+            if len(f):
+                D[f] = np.minimum(D[f], np.sqrt((X[f, None] - E0[:, 0]) ** 2 + (Y[f, None] - E0[:, 1]) ** 2).min(1))
+        return D
+
+    def pinta(X, Y, dist_c, W=None):
+        """Color del suelo como en el simulador: cerca del camino manda el color del ripio y la tierra; lejos, la foto."""
+        m = lin(color(X, Y))
+        ripio = _propio(cp, m)[0]
+        gris = (ripio @ np.array([0.2126, 0.7152, 0.0722], np.float32))[:, None] * np.array([1.06, 1.0, 0.9])
+        pista = (ripio * 0.84 + gris * 0.16) * 1.12
+        borde = _propio((cp + ct) / 2, m)[0]
+        q = _escalon(hw - 1.2, hw + 0.6, dist_c)[:, None]
+        cam = pista * (1 - q) + borde * q
+        if W is None:
+            suelo = m
+        else:
+            t = np.clip(1 - W.sum(1), 0, 1)[:, None]
+            own = (W @ cc + t * ct) / np.maximum(W.sum(1)[:, None] + t, 1e-3)
+            o, kl = _propio(own, m)
+            suelo = m * 0.9 + o * kl * 0.1
+        q = _escalon(hw + 0.25 * sh, hw + 1.1 * sh, dist_c)[:, None]
+        return _revelar(np.clip(cam * (1 - q) + suelo * q, 0, 1) ** (1 / 2.2))
     img = {q: _imagen(d, G[q]["file"], "fino_" + q) for q in ("tierra", "pista")}
     CL = (("pasto", "GRASS"), ("roca", "ROCK"), ("bosque", "FOREST"))
     base = _arbol_textura("suelo_tierra", img["tierra"], "DIRT")
@@ -915,10 +966,10 @@ def suelo_fino(d, J, bloques, camino):
         # manchones: la tierra asoma entre el pasto, la hojarasca y la roca, y el tono cambia de un lugar a otro
         a, e = _manchas(co[:, 0], co[:, 1], 11), _manchas(co[:, 0], co[:, 1], 23)
         mz = mz * (0.25 + 0.75 * _escalon(0.3, 0.52, a))[vi]
-        tono = (0.8 + 0.4 * e)[:, None] * (1 + (a[:, None] - 0.5) * np.array([0.14, 0.02, -0.12]))
+        tono = (0.88 + 0.24 * e)[:, None] * (1 + (a[:, None] - 0.5) * np.array([0.05, 0.01, -0.05]))
         P = co[vi]
         c = np.ones((len(vi), 4), np.float32)
-        c[:, :3] = (color(co[:, 0], co[:, 1]) / claro * tono)[vi]
+        c[:, :3] = (pinta(co[:, 0], co[:, 1], lejos(co[:, 0], co[:, 1], hw + 1.2 * sh), W) / claro * tono)[vi]
         c[:, 3] = mz
         _capa(me, "UVsuelo", P[:, :2] / G["tierra"]["metros"])
         uv2 = P[:, :2].copy()
@@ -953,7 +1004,6 @@ def suelo_fino(d, J, bloques, camino):
         me = camino.data
         co, vi = _coords(me)
         uv = np.array(R["uv"], np.float32).reshape(-1, 2)
-        hw = J["road"]["halfWidth"]
         propia = (J.get("texturas") or {}).get("pista")
         if propia:
             n = "pista_" + _limpio(propia["nombre"])
@@ -966,8 +1016,8 @@ def suelo_fino(d, J, bloques, camino):
         ab = np.abs(uv[:, 0])
         E = max(float(ab.max()), hw + 0.1)
         b = np.clip((ab - hw) / (0.75 * (E - hw)), 0, 1)
-        sat = color(co[:, 0], co[:, 1])
-        centro = np.ones(3) * claro if propia else (_revelar(G["pista"]["color"]) * 0.6 + sat * 0.4) * 0.95
+        sat = pinta(co[:, 0], co[:, 1], ab)
+        centro = np.ones(3) * claro if propia else sat
         c = np.ones((len(vi), 4), np.float32)
         c[:, :3] = ((centro * (1 - b[:, None]) + sat * b[:, None]) / claro)[vi]
         # la pista también varía: tramos con la tierra más a la vista, zonas húmedas y secas
@@ -975,7 +1025,7 @@ def suelo_fino(d, J, bloques, camino):
         a, e = _manchas(s1, o1 * 1.6 + 50, 5), _manchas(s1 * 0.6, o1 + 90, 9)
         tie = _escalon(0.46, 0.68, a) * (0.0 if propia else 0.75)
         c[:, 3] = np.maximum(b, tie)[vi]
-        c[:, :3] *= ((0.78 + 0.42 * e)[:, None] * (1 + (a[:, None] - 0.5) * np.array([0.12, 0.0, -0.12])))[vi]
+        c[:, :3] *= ((0.88 + 0.24 * e)[:, None] * (1 + (a[:, None] - 0.5) * np.array([0.05, 0.0, -0.05])))[vi]
         _capa(me, "UVpista", u1[vi])
         _capa(me, "UVsuelo2", co[vi, :2] / G["tierra"]["metros"])
         me.materials.clear()
