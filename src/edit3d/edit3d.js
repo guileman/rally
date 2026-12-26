@@ -1335,6 +1335,19 @@
       C.push(sel("Lado", [["der", "Derecho"], ["izq", "Izquierdo"], ["ambos", "Ambos"]], u.lado, (v) => u.lado = v), num("Al borde", u, "dist", 0, 20, 0.25, " m"), num("Cada", u, "paso", 0.5, 100, 0.5, " m"), num("Desde", u, "desde", 0, 100, 1, " %"), num("Hasta", u, "hasta", 0, 100, 1, " %"), num("Giro", u, "giro", 0, 360, 5, "°"), chk("Giro al azar", u, "azar"), btn("Colocar a lo largo del camino", ed3Along, "btn small primary"), ...lib());
     } else if (ed3.tool === "tex") {
       const L = [["", "— original —"]].concat([...ed3.tex.values()].map((t) => [t.id, t.nombre])), ap = (fn) => (ed3Do(fn), ed3Ground(), ed3Sync());
+      const pk = async (f) => {
+        try {
+          await pkGuardar(f);
+          ed3.pl = ed3.minis = null;
+          ptMinis();
+          ptVista();
+          ed3Msg(f ? "Paquete cargado. Volvé a generar el tramo para verlo en todo el terreno." : "Paquete quitado.");
+        } catch (e) {
+          ed3Msg("No se pudo cargar: " + e.message);
+        }
+        ed3Ui();
+      };
+      C.push(H("Texturas reales"), hint(PK.mats ? "Paquete cargado: " + PK.info + "." : "Cargá una sola vez el archivo texturas_reales.rbrtex. Queda guardado en este navegador."), btn(PK.mats ? "Quitar paquete" : "Cargar paquete (.rbrtex)", () => PK.mats ? pk(null) : pick(".rbrtex", false, (f) => pk(f[0])), PK.mats ? "btn small" : "btn small primary"), H("Tus texturas"));
       C.push(btn("＋ Cargar textura (JPG o PNG)", () => pick("image/png,image/jpeg,image/webp", true, async (f) => {
         for (const q of f) ed3.tid = (await ed3AddTex(q)).id;
         ed3Msg("Textura cargada. Poné cuántos metros cubre.");

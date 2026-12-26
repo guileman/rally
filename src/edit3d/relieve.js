@@ -8,11 +8,14 @@
   var ED3_PAL = {
     p_asfalto: { nombre: "Asfalto", kind: "asphalt", suelo: "ASPHALT", surf: 4, metros: 1.6 },
     p_roto: { nombre: "Asfalto roto", kind: "roto", suelo: "ASPHALT", surf: 4, metros: 5 },
+    p_fino: { nombre: "Ripio fino", kind: "gravelfino", suelo: "GRAVEL", surf: 0, metros: 3 },
+    p_grueso: { nombre: "Ripio grueso", kind: "grueso", suelo: "GRAVEL", surf: 0, metros: 2 },
     p_ripio: { nombre: "Ripio", kind: "gravel", suelo: "GRAVEL", surf: 0, metros: 1.8 },
     p_tierra: { nombre: "Tierra", kind: "dirt", suelo: "DIRT", surf: 1, metros: 3 },
     p_barro: { nombre: "Barro", kind: "mud", suelo: "MUD", surf: 5, metros: 3, croma: 0.55, luz: 0.8 },
     p_arena: { nombre: "Arena", kind: "sand", suelo: "SAND", surf: 7, metros: 3 },
     p_pasto: { nombre: "Pasto", kind: "grass", suelo: "GRASS", surf: 2, metros: 2.4 },
+    p_silvestre: { nombre: "Pasto silvestre", kind: "wild", suelo: "GRASS", surf: 2, metros: 2.4 },
     p_seco: { nombre: "Pasto seco", kind: "dryGrass", suelo: "GRASS", surf: 2, metros: 2.4 },
     p_hojas: { nombre: "Hojarasca", kind: "forestFloor", suelo: "FOREST", surf: 3, metros: 3 },
     p_roca: { nombre: "Roca", kind: "rock", suelo: "ROCK", surf: 8, metros: 6 }
@@ -242,7 +245,7 @@
         im.data[p + 3] = 255;
       }
     } else {
-      const C = await expCapa(P.kind, 4, S), cr = P.croma || 1, lu = P.luz || 1;
+      const C = await expCapa(P.kind, 4, S), cr = C.real ? 1 : P.croma || 1, lu = C.real ? 1 : P.luz || 1;
       for (let p = 0; p < S * S; p++) {
         const l = (C.F[p * 3] + C.F[p * 3 + 1] + C.F[p * 3 + 2]) / 3;
         for (let c = 0; c < 3; c++) im.data[p * 4 + c] = (l + (C.F[p * 3 + c] - l) * cr) * lu;
@@ -251,6 +254,16 @@
     }
     cx.putImageData(im, 0, 0);
     return cv;
+  }
+  async function ptMasc(ref, S, D) {
+    const P = ED3_PAL[ref];
+    if (P) return pkMasc(P.kind === "roto" ? "asphalt" : P.kind, S);
+    // textura propia sin mapa de altura: lo claro se toma como alto
+    const h = new Uint32Array(256), c = new Float32Array(256), G = new Uint8Array(S * S), l = (p) => (D[p * 4] + D[p * 4 + 1] + D[p * 4 + 2]) / 3 | 0;
+    for (let p = 0; p < S * S; p++) h[l(p)]++;
+    for (let i = 0, s = 0; i < 256; s += h[i++]) c[i] = (s + h[i] / 2) / (S * S);
+    for (let p = 0; p < S * S; p++) G[p] = 255 * c[l(p)];
+    return G;
   }
   var ptMetros = (ref) => ED3_PAL[ref] ? ED3_PAL[ref].metros : (ed3.tex.get(ref) || { metros: 3 }).metros;
   /** Miniaturas de la paleta (una sola vez). */
@@ -292,7 +305,9 @@
       U.uPSc.value[i] = 1 / m;
       if (ed3.pl.r[i] === M.refs[i]) continue;
       const ref = ed3.pl.r[i] = M.refs[i], cv = await ptLienzo(ref, S);
-      ed3.pl.t.image.data.set(cv.getContext("2d").getImageData(0, 0, S, S).data, i * S * S * 4);
+      const D = cv.getContext("2d").getImageData(0, 0, S, S).data, G = await ptMasc(ref, S, D);
+      for (let p = 0; p < S * S; p++) D[p * 4 + 3] = G[p];
+      ed3.pl.t.image.data.set(D, i * S * S * 4);
       ed3.pl.t.needsUpdate = true;
     }
     if (ed3.world.__pt !== M) return;
@@ -397,7 +412,7 @@
       };
       w.__noPasto = (x, z) => {
         const q = ed3.world === w && ptVer(x, z), r = q && w.__pt.refs[q[0]];
-        return q && q[1] > 0.4 && !/pasto|seco|hojas/.test(r);
+        return q && q[1] > 0.4 && !/pasto|seco|hojas|silv/.test(r);
       };
     }
   }
@@ -480,16 +495,22 @@
     const px = new Uint8ClampedArray(M.nx * M.nz * 4), lista = [];
     for (let i = 0; i < M.nx * M.nz; i++) px[i * 4] = M.a[i * 2 + 1] > 8 ? M.a[i * 2] : 0, px[i * 4 + 1] = M.a[i * 2 + 1] > 8 ? M.a[i * 2 + 1] : 0, px[i * 4 + 3] = 255;
     files.push({ name: "pintura.png", data: await expRgbaToPng(px, M.nx, M.nz) });
+    // textura "neutra" (media gris) y su color aparte: en RBR el color por vértice es común a las dos texturas de la mezcla
+    const S = 1024, claro = 0.62;
     for (const i of us) {
-      const ref = M.refs[i], P = ED3_PAL[ref];
-      if (P) {
-        const b = await new Promise(async (ok) => (await ptLienzo(ref, 1024)).toBlob(ok, "image/jpeg", 0.92)), f = "texturas/pintura_" + ref.slice(2) + ".jpg";
-        files.push({ name: f, data: new Uint8Array(await b.arrayBuffer()) });
-        lista.push({ id: i, nombre: ref.slice(2), file: f, metros: P.metros, suelo: P.suelo });
-      } else {
-        const t = await tx(ref);
-        t && lista.push({ id: i, ...t });
-      }
+      const ref = M.refs[i], P = ED3_PAL[ref], t = P ? null : await tx(ref);
+      if (!P && !t) continue;
+      const cv = await ptLienzo(ref, S), cx = cv.getContext("2d"), im = cx.getImageData(0, 0, S, S), D = im.data, m = [0, 0, 0], n = P ? ref.slice(2) : "u" + i;
+      const masc = await ptMasc(ref, S, D);
+      for (let p2 = 0; p2 < D.length; p2 += 4) for (let c = 0; c < 3; c++) m[c] += D[p2 + c];
+      for (let c = 0; c < 3; c++) m[c] = Math.max(8, m[c] / (S * S));
+      // un canal muy claro no puede pasar de 1 en el vértice: se deja más clara la textura
+      const cl = Math.max(claro, Math.max(...m) / 255);
+      for (let p2 = 0; p2 < D.length; p2 += 4) for (let c = 0; c < 3; c++) D[p2 + c] = D[p2 + c] * cl * 255 / m[c];
+      cx.putImageData(im, 0, 0);
+      const b = await new Promise((ok) => cv.toBlob(ok, "image/jpeg", 0.92)), f = "texturas/pintura_" + n + ".jpg", fm = "texturas/mascp_" + n + ".jpg";
+      files.push({ name: f, data: new Uint8Array(await b.arrayBuffer()) }, { name: fm, data: await expGris(masc, S) });
+      lista.push({ id: i, nombre: P ? n : t.nombre, file: f, metros: P ? P.metros : t.metros, suelo: P ? P.suelo : t.suelo, masc: fm, color: m.map((x) => +(x / 255 / cl).toFixed(4)) });
     }
     J.pintura = { file: "pintura.png", nx: M.nx, nz: M.nz, paso: M.c, x0: M.x0, z0: M.z0, lista };
     return lista.length;

@@ -15,6 +15,7 @@ def leer_js():
         pre.append({"id": ident, "nombre": nombre, "col": col, "radio": radio, "ver": hashlib.sha1(b).hexdigest()[:8], "b64": base64.b64encode(b).decode()})
     js = open(os.path.join(ROOT, "src/edit3d/edit3d.js"), encoding="utf-8").read()
     js += open(os.path.join(ROOT, "src/edit3d/relieve.js"), encoding="utf-8").read()
+    js += open(os.path.join(ROOT, "src/edit3d/paquete.js"), encoding="utf-8").read()
     assert js.count("__ED3_PRE__") == 1
     return js.replace("__ED3_PRE__", json.dumps(pre, ensure_ascii=False))
 
@@ -47,6 +48,22 @@ rep("bindLookMouse(game.scene.renderer.domElement), initPace()", "ed3Load(i2).th
 rep("    function Et(F, $, it, ot) {\n", "    const __esc = { f: null };\n    function Et(F, $, it, ot) {\n      return __esc.f ? Et0(F, $, it, ot) + __esc.f(F, $) : Et0(F, $, it, ot);\n    }\n    function Et0(F, $, it, ot) {\n")
 rep("      heightNoMicro: Gt,\n", "      heightNoMicro: Gt,\n      __esc,\n")
 rep("        if (near) continue;\n        const y = w.height(x2, z);", "        if (near || w.__noPasto && w.__noPasto(x2, z)) continue;\n        const y = w.height(x2, z);")
+# texturas reales del paquete en lugar de las calculadas
+rep("  function texJob(fn, ...args) {\n", """  function texJob(fn, ...args) {
+    if (fn === "makeGroundTexture" && typeof pkListo !== "undefined") {
+      const kp = "pk:" + args[0] + ":" + args[1];
+      let q = cache.get(kp);
+      if (!q) {
+        q = pkListo.then(() => pkTex(args[0], args[1])).catch((e) => (console.warn("textura del paquete " + args[0] + ":", e), null)).then((r) => r || texJob0(fn, PK_ALIAS[args[0]] || args[0], ...args.slice(1)));
+        cache.set(kp, q);
+      }
+      return q;
+    }
+    return texJob0(fn, ...args);
+  }
+  texJob.limpiar = () => cache.clear();
+  function texJob0(fn, ...args) {
+""")
 # pintura en el sombreador del terreno
 rep("      tLayB: { value: texs.layB },\n", "      tLayB: { value: texs.layB },\n      tPint: { value: ED3_T0() },\n      tPLay: { value: ED3_T1() },\n      uPint: { value: new Vector4() },\n      uPSc: { value: new Array(16).fill(0.3) },\n")
 rep("  function makeCoarseSampler(c) {\n", "  var ED3_T0 = () => { const t = new DataTexture(new Uint8Array(2), 1, 1, RGFormat); t.needsUpdate = true; return t; }, ED3_T1 = () => { const t = new DataArrayTexture(new Uint8Array(4), 1, 1, 1); t.needsUpdate = true; return t; };\n  function makeCoarseSampler(c) {\n")
@@ -56,17 +73,19 @@ rep("  diffuseColor.rgb = col;\n  tRough = mix(0.92", """  float pinK = 0.0;
     vec2 pu = (xz - uPint.xy) / uPint.z - 0.5; ivec2 pb = ivec2(floor(pu)), ps = textureSize(tPint, 0); vec2 pf = fract(pu);
     vec3 an = abs(Ng); vec2 q = xz, qx = pdx, qy = pdy;
     if (an.y < 0.6) { if (an.x > an.z) { q = wp.zy; qx = vec2(pdx.y, wyx); qy = vec2(pdy.y, wyy); } else { q = wp.xy; qx = vec2(pdx.x, wyx); qy = vec2(pdy.x, wyy); } }
-    vec3 pc = vec3(0.0); float pw = 0.0;
+    vec4 pc4 = vec4(0.0); float pw = 0.0;
     for (int i = 0; i < 4; i++) {
       ivec2 o = ivec2(i & 1, i >> 1), e = pb + o;
       if (e.x < 0 || e.y < 0 || e.x >= ps.x || e.y >= ps.y) continue;
       vec2 t = texelFetch(tPint, e, 0).rg;
       float w = t.g * (o.x == 1 ? pf.x : 1.0 - pf.x) * (o.y == 1 ? pf.y : 1.0 - pf.y);
-      if (w > 0.002) { int id = int(t.r * 255.0 + 0.5); float s = uPSc[id]; pc += w * textureGrad(tPLay, vec3(q * s, float(id)), qx * s, qy * s).rgb; pw += w; }
+      if (w > 0.002) { int id = int(t.r * 255.0 + 0.5); float s = uPSc[id]; pc4 += w * textureGrad(tPLay, vec3(q * s, float(id)), qx * s, qy * s); pw += w; }
     }
     if (pw > 0.0) {
-      pc /= pw;
-      pinK = smoothstep(0.12, 0.88, pw + (tlum(pc) * 2.0 - 0.5) * 0.25 * pw * (1.0 - pw) * 4.0);
+      vec3 pc = pc4.rgb / pw;
+      // mezcla por altura: con poco peso solo asoman las partes altas de la textura
+      float pt = mix(1.1, -0.1, clamp(pw, 0.0, 1.0));
+      pinK = smoothstep(pt - 0.1, pt + 0.1, pc4.a / pw);
       col = mix(col, pc * (0.8 + 0.25 * tvn(xz * 0.19) + 0.15 * tvn(xz * 0.63)), pinK);
     }
   }
