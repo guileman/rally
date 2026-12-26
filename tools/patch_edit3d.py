@@ -111,6 +111,6 @@ rep('  <button class="hud panel" id="btnExport"', """  <button class="hud panel"
     <div id="ed3body"></div><footer><div id="ed3msg" role="status"></div><div id="ed3cnt"></div></footer></div>
   <button class="hud panel" id="btnExport\"""")
 # exportación automática: Track ID en el diálogo
-rep('    <label>Resolución de la malla <select id="expStep">', '    <label>Track ID de RBR <input type="number" id="expId" min="1" max="9999" placeholder="automático"></label>\n    <label>Resolución de la malla <select id="expStep">')
+rep('    <label>Resolución de la malla <select id="expStep">', '    <label>Track ID de RBR <input type="number" id="expId" min="1" max="9999" placeholder="automático"></label>\n    <label>Brillo en RBR <select id="expBri"><option value="0.8">más oscuro</option><option value="1" selected>normal</option><option value="1.2">más claro</option></select></label>\n    <label>Colores en RBR <select id="expSat"><option value="0.75">suaves</option><option value="1" selected>normales</option><option value="1.3">intensos</option></select></label>\n    <label>Neblina en RBR <select id="expNie"><option value="0">sin neblina</option><option value="1" selected>suave</option><option value="3">marcada</option></select></label>\n    <label>Resolución de la malla <select id="expStep">')
 open(f, "w", encoding="utf-8").write(s)
 print("OK editor 3D")

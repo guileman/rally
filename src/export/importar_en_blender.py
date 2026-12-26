@@ -636,6 +636,17 @@ def _capa(me, nombre, uv):
     (me.uv_layers.get(nombre) or me.uv_layers.new(name=nombre)).data.foreach_set("uv", uv.astype(np.float32).ravel())
 
 
+ASPECTO = {"brillo": 1.0, "saturacion": 1.0, "niebla": 1.0}
+
+
+def _revelar(c):
+    """El motor no corrige exposición ni contraste: los colores de foto, muy claros, se ven lavados. Los oscurece y satura."""
+    c = np.asarray(c, np.float32)
+    l = c @ np.array([0.3, 0.59, 0.11], np.float32)
+    c = l[..., None] + (c - l[..., None]) * (1.35 * ASPECTO["saturacion"])
+    return np.clip(c, 0, 1) ** 1.35
+
+
 def _tinte(me, c):
     a = me.color_attributes.get("suelo") or me.color_attributes.new(name="suelo", type="FLOAT_COLOR", domain="CORNER")
     a.data.foreach_set("color", np.clip(c, 0, 1).astype(np.float32).ravel())
@@ -735,6 +746,7 @@ class _Pintura:
 
     def __init__(self, d, J):
         self.P = J.get("pintura")
+        self.claro = (J.get("sueloFino") or {}).get("claro", 0.62)
         if self.P:
             a = _pixeles(os.path.join(d, self.P["file"]))
             self.id = np.rint(a[:, :, 0] * 255).astype(np.int32)
@@ -788,7 +800,8 @@ class _Pintura:
             q2[f] = P[f][:, [1 - eje, 2]]
         uv[h4] = (q2 / met[:, None])[h4]
         tono = (0.8 + 0.4 * _manchas(co[:, 0], co[:, 1], 40))[vi]
-        prop = np.array([self.tex[k].get("color", (1, 1, 1)) for k in ids], np.float32)[g4]
+        cl = self.claro
+        prop = np.array([_revelar(np.array(self.tex[k].get("color", (1, 1, 1))) * cl) / cl for k in ids], np.float32)[g4]
         t = np.clip(tono[:, None] * prop, 0, 1)
         c[h4, :3] = (c[:, :3] * (1 - w[:, None]) + t * w[:, None])[h4]
         _capa(me, "UVsuelo2", uv)
@@ -819,7 +832,7 @@ def suelo_fino(d, J, bloques, camino):
     # promedio en celdas de ~1,5 m para que cada vértice represente su entorno
     k = max(1, int(round(1.5 / J["texture"]["mPerPx"])))
     fh, fw = foto.shape[0] // k, foto.shape[1] // k
-    foto = foto[:fh * k, :fw * k].reshape(fh, k, fw, k, 3).mean((1, 3))
+    foto = _revelar(foto[:fh * k, :fw * k].reshape(fh, k, fw, k, 3).mean((1, 3)))
     color = lambda X, Y: _bilineal(foto, (X - B["xMin"]) / (B["xMax"] - B["xMin"]) * fw - 0.5, (B["yMax"] - Y) / (B["yMax"] - B["yMin"]) * fh - 0.5)
     M = G["mezcla"]
     mez = _pixeles(os.path.join(d, M["file"]))
@@ -911,7 +924,7 @@ def suelo_fino(d, J, bloques, camino):
         E = max(float(ab.max()), hw + 0.1)
         b = np.clip((ab - hw) / (0.75 * (E - hw)), 0, 1)
         sat = color(co[:, 0], co[:, 1])
-        centro = np.ones(3) * claro if propia else (np.array(G["pista"]["color"]) * 0.6 + sat * 0.4) * 0.9
+        centro = np.ones(3) * claro if propia else (_revelar(G["pista"]["color"]) * 0.6 + sat * 0.4) * 0.95
         c = np.ones((len(vi), 4), np.float32)
         c[:, :3] = ((centro * (1 - b[:, None]) + sat * b[:, None]) / claro)[vi]
         # la pista también varía: tramos con la tierra más a la vista, zonas húmedas y secas
@@ -1543,12 +1556,20 @@ def configurar_extras(d, J, sol=None):
             if sol is not None:
                 st.sun = sol
             # neblina suave (por defecto el addon la deja apagada)
-            col_f, f0, f1 = {"morning": ((0.80, 0.84, 0.90), 120, 900), "noon": ((0.78, 0.84, 0.92), 200, 1200),
-                             "evening": ((0.92, 0.78, 0.65), 100, 800), "overcast": ((0.72, 0.74, 0.77), 60, 600)}[nombre]
-            st.use_fog = True
+            # color de neblina, inicio, fin, Rayleigh y saturación del cielo (con 0 el cielo es solo color de neblina)
+            col_f, f0, f1, ray, sat_c = {"morning": ((0.64, 0.73, 0.84), 300, 2600, 0.08, 0.35), "noon": ((0.62, 0.73, 0.86), 400, 3200, 0.10, 0.40),
+                                         "evening": ((0.80, 0.68, 0.58), 250, 2200, 0.08, 0.30), "overcast": ((0.66, 0.69, 0.73), 150, 1400, 0.05, 0.15)}[nombre]
+            nb = ASPECTO["niebla"]
+            st.use_fog = nb > 0.02
             st.fog_color = col_f
-            st.fog_start = f0
-            st.fog_end = f1
+            st.fog_start = min(1000.0, f0 / max(nb, 0.1))
+            st.fog_end = min(10000.0, f1 / max(nb, 0.1))
+            # atmósfera dentro del rango de los tramos del juego (con los valores por defecto del addon la imagen sale lavada)
+            st.inscattering = 0.14
+            st.rayleigh_multiplier = ray
+            st.skybox_saturation = sat_c
+            st.auto_balance = False
+            st.terrain_reflectance_multiplier = 0.02 * 0.92 * ASPECTO["brillo"]
         S.active_tint_set = "MORNING"
         print("Extras RBR: eventos, %d notas del copiloto, brake wall, zona de registro, 4 climas, seco/húmedo/mojado." % n)
         return True
@@ -1584,6 +1605,7 @@ def id_libre(J):
 def main():
     d = carpeta()
     J = cargar_json(d, "stage.json")
+    ASPECTO.update(J.get("aspecto") or {})
     bpy.context.scene.unit_settings.system = "METRIC"
     bpy.context.scene.unit_settings.scale_length = 1.0
     col = bpy.data.collections.new("Tramo_" + J["name"])

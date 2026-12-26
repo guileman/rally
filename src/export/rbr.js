@@ -569,6 +569,7 @@
       ed = await ed3Export(world, files, J);
     }
     if (o.trackId > 0) J.trackId = o.trackId | 0;
+    if (o.aspecto) J.aspecto = o.aspecto;
     files.push({ name: "EXPORTAR_A_RBR.bat", data: new TextEncoder().encode(EXP_BAT.replace(/\r?\n/g, "\r\n")) });
     files.push({ name: "exportar_a_rbr.py", data: new TextEncoder().encode(EXP_AUTO) });
     files.push({ name: "stage.json", data: new TextEncoder().encode(JSON.stringify(J)) });
@@ -678,6 +679,7 @@
         const res = await exportWorldRBR(g.world, {
           name: ($("#expName").value || "tramo").trim(),
           trackId: idDe(),
+          aspecto: $("#expBri") ? { brillo: +$("#expBri").value, saturacion: +$("#expSat").value, niebla: +$("#expNie").value } : null,
           step: +$("#expStep").value || 0,
           texSize: +$("#expTex").value || 4096,
           maxTrees: +$("#expTrees").value,
