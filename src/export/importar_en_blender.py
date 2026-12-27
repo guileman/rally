@@ -1775,6 +1775,8 @@ def construir_objetos(d, J, col):
             SOMBRAS.append(("copa", x, y, 0.62 * al, 0.42 * an, 0.36 * al, 0.85, max(0.08, O["radio"] * s)))
         elif c in ("arbusto", "roca"):
             SOMBRAS.append(("copa", x, y, 0.42 * al, 0.42 * an, 0.45 * al, 1.0 if c == "roca" else 0.85, 0))
+        elif c == "ninguna" and al < 0.15:
+            pass    # hojas y piedritas: casi al ras, sin sombra propia
         elif c == "ninguna" and al < 2.5:
             SOMBRAS.append(("mata", x, y, 0.5 * an))
         elif c != "poste":

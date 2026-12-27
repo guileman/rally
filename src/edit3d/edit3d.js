@@ -83,8 +83,8 @@
   };
   // ---- objetos incluidos con el programa: se agregan a la biblioteca una sola vez (si los borrás, no vuelven)
   var ED3_PRE = __ED3_PRE__, ED3_PTX = __ED3_PTX__;
-  var ED3_CATS = [["arboles", "Árboles", 1.2, 14], ["arbustos", "Arbustos", 4, 10], ["pastos", "Pastos", 25, 6], ["rocas", "Rocas", 2, 8], ["casas", "Construcciones", 0.2, 20], ["tuyos", "Tuyos", 2, 12]];
-  var ED3_MIX = [["Pastizal", 28, 7, ["v_pasto_seco", "v_pasto_espigas", "v_paja"]], ["Pradera", 26, 7, ["v_pasto_verde", "v_pasto_espigas", "v_arbusto"]], ["Monte", 9, 14, ["v_algarrobo", "v_espinillo", "v_jarilla", "v_ramas", "v_pasto_seco"]], ["Bosque", 6, 18, ["v_frondoso", "v_roble", "v_arbusto", "v_matorral", "v_pasto_verde"]], ["Eucaliptal", 5, 16, ["v_eucalipto", "v_pasto_seco"]], ["Pedregal", 6, 9, ["v_roca", "v_laja", "v_grupo_rocas", "v_paja"]]];
+  var ED3_CATS = [["arboles", "Árboles", 1.2, 14], ["arbustos", "Arbustos", 4, 10], ["pastos", "Pastos y hojas", 25, 6], ["rocas", "Rocas", 2, 8], ["casas", "Construcciones", 0.2, 20], ["tuyos", "Tuyos", 2, 12]];
+  var ED3_MIX = [["Pastizal", 28, 7, ["v_pasto_seco", "v_pasto_espigas", "v_paja"]], ["Pradera", 26, 7, ["v_pasto_verde", "v_pasto_espigas", "v_arbusto"]], ["Monte", 9, 14, ["v_algarrobo", "v_espinillo", "v_jarilla", "v_ramas", "v_pasto_seco"]], ["Bosque", 6, 18, ["v_frondoso", "v_roble", "v_arbusto", "v_matorral", "v_pasto_verde", "v_hojas"]], ["Eucaliptal", 5, 16, ["v_eucalipto", "v_pasto_seco"]], ["Pedregal", 6, 9, ["v_roca", "v_laja", "v_grupo_rocas", "v_paja", "v_piedritas"]]];
   var ED3_PESO = { arboles: 1, arbustos: 2, pastos: 7, rocas: 1.2, casas: 0.2, tuyos: 1 };
   var ed3Cat = (o) => o.cat || (o.id === "pre_pino" ? "arboles" : /^pre_casa/.test(o.id) ? "casas" : "tuyos");
   /** Objeto incluido en formato propio (geometría + texturas WebP), sin pasar por el importador. */
@@ -102,7 +102,7 @@
       partes.push(P);
       k += nv * 36 + (ni + ni % 2) * 2;
     });
-    const o = { id: p.id, ver: p.ver, nombre: h ? h.nombre : p.nombre, cat: p.cat, suelo: p.suelo, col: h ? h.col : p.col, radio: h ? h.radio : p.radio, esc: h ? h.esc : 1, cap: h ? h.cap : 0, dim: p.dim, thumb: p.thumb, partes, mats: p.mats.map((m) => ({ color: [1, 1, 1], op: 1, tex: new Blob([bin(ED3_PTX[m.t])], { type: "image/webp" }), alfa: !!m.alfa, hoja: !!m.alfa })) };
+    const o = { id: p.id, ver: p.ver, nombre: h ? h.nombre : p.nombre, cat: p.cat, suelo: p.suelo, sep: p.sep, dens: p.dens, pincel: p.pincel, col: h ? h.col : p.col, radio: h ? h.radio : p.radio, esc: h ? h.esc : 1, cap: h ? h.cap : 0, dim: p.dim, thumb: p.thumb, partes, mats: p.mats.map((m) => ({ color: [1, 1, 1], op: 1, tex: new Blob([bin(ED3_PTX[m.t])], { type: "image/webp" }), alfa: !!m.alfa, hoja: !!m.alfa })) };
     o.tris = partes.reduce((s, q) => s + q.idx.length / 3, 0);
     return o;
   }
@@ -754,7 +754,7 @@
       const s = u.min + (u.max - u.min) * Math.pow(Math.random(), roca ? 2 : 1), rad = roca ? s / 2 : 0;
       if (u.evitar && ed3Road(px, pz) < hw + rad) continue;
       const dm = roca ? s * 0.45 : 0.5 / Math.sqrt(u.dens / 100);
-      const ref = roca ? null : ed3Azar() || "_arbol", ct = roca ? null : ed3CatDe(ref), sep = roca ? 0 : Math.max(ED3_SEP[ct] * s, u.que === "veg" && !ed3.mezcla ? dm : 0);
+      const ref = roca ? null : ed3Azar() || "_arbol", ct = roca ? null : ed3CatDe(ref), sep = roca ? 0 : Math.max((ed3.lib.get(ref)?.sep || ED3_SEP[ct]) * s, u.que === "veg" && !ed3.mezcla ? dm : 0);
       if (cer.some((t) => {
         const d = Math.hypot(t.x - px, t.z - pz);
         return roca ? d < dm + t.s * 0.45 : d < (ed3CatDe(t.ref) === ct ? sep : ct === "pastos" || ed3CatDe(t.ref) === "pastos" ? 0.35 : 1);
@@ -1187,7 +1187,7 @@
       const h = ed3Hit(ed3Ray(ev));
       if (!ed3.ref) return ed3Msg("Elegí un objeto de la biblioteca.");
       if (h) ed3Do(() => {
-        const t = ed3New(ed3.ref, h.x, h.z);
+        const t = ed3New(ed3.ref, h.x, h.z, 1, ed3.lib.get(ed3.ref)?.suelo ? Math.random() * 6.2832 : 0);
         ed3.items.push(t);
         ed3.sel = t.i;
       });
@@ -1332,8 +1332,9 @@
         if (mz) S2.has(id) ? S2.delete(id) : S2.add(id);
         else if (veg === true) {
           const q = ED3_CATS.find((e) => e[0] === c);
-          if (ed3.bc !== c) ed3.br.dens = q[2], ed3.br.radio = q[3];
-          ed3.bc = c;
+          const o = ed3.lib.get(id), k = o && o.dens ? id : c;
+          if (ed3.bc !== k) ed3.br.dens = o && o.dens || q[2], ed3.br.radio = o && o.pincel || q[3];
+          ed3.bc = k;
         }
         ed3Ui();
       };

@@ -295,5 +295,61 @@ def hacer(nom):
     json.dump({"ancla": marco}, open(os.path.join(OUT, nom + ".json"), "w"))
 
 
-for n in QUE or E:
-    hacer(n)
+def desde_arriba(sale, armar, mats, lado):
+    """Una foto desde arriba de un cuadrado de `lado` metros."""
+    Sc, cam = escena()
+    M = Malla()
+    armar(M)
+    M.objeto(mats())
+    cam.data.ortho_scale = lado; cam.location = (0, 6, 0); cam.rotation_euler = (-math.pi / 2, 0, 0)
+    Sc.render.filepath = os.path.join(OUT, sale + ".png")
+    bpy.ops.render.render(write_still=True)
+    print("##", sale, len(M.f), "caras", flush=True)
+
+
+def cesped(nom):
+    """Mancha de pasto vista desde arriba, más rala hacia el borde: la base de cada mata."""
+    S = E[nom]
+    def armar(M):
+        r = np.random.default_rng(77 + sum(map(ord, nom)))
+        for q in range(95):
+            a, d = r.uniform(0, 6.283), 1.05 * r.uniform(0, 1) ** .62
+            g, k, n0 = r.uniform(0, 6.283), r.uniform(.34, .62), len(M.v)
+            mata({**S, "hojas": [(h, alto, max(1, int(n * .22))) for h, alto, n in S["hojas"][:1]]}, r, M)
+            c, z = math.cos(g), math.sin(g)
+            for i in range(n0, len(M.v)):
+                x, y, w = M.v[i]
+                M.v[i] = np.array([(x * c - w * z) * k + math.cos(a) * d, y * k * .7, (x * z + w * c) * k + math.sin(a) * d])
+    desde_arriba("arriba_" + nom, armar, lambda: [material("tallo")] + [material(h[0], h[0], S) for h in S["hojas"]], 2.6)
+
+
+def hojas_sueltas():
+    T = [("LeafSet027", .085, (1, .93, .8), .85, .8), ("LeafSet016", .09, (2.5, 1.12, .5), .6, .6), ("LeafSet024", .07, (3.0, 1.2, .5), .6, .66)]
+    def armar(M):
+        r = np.random.default_rng(12)
+        P = []
+        while len(P) < 15:
+            p = r.uniform(-.23, .23, 2)
+            if np.hypot(*p) < .235 and all(np.hypot(*(p - q)) > .055 for q in P):
+                P.append(p)
+        for i, p in enumerate(P):
+            k = i % 3
+            pz = piezas(T[k][0]); x0, y0, x1, y1, asp = pz[r.integers(len(pz))]
+            L = T[k][1] * r.uniform(.7, 1.1)
+            g = r.uniform(0, 6.283)
+            d = uni(np.array([math.cos(g), r.normal(0, .12), math.sin(g)])); l = uni(np.cross(d, np.array([r.normal(0, .25), 1, r.normal(0, .25)])))
+            b = np.array([p[0], .02 + i * .002, p[1]]) - d * L / 2
+            u = np.array([0, 1, 0])
+            c = r.uniform(.75, 1.1)
+            M.tira([b + d * L * t + u * L * .12 * (2 * t - 1) ** 2 for t in (0, .25, .5, .75, 1)], l, L * asp, (x0, y0, x1, y1), k + 1, (c, c, c))
+    desde_arriba("hojas_sueltas", armar, lambda: [material("tallo")] + [material(m, m, dict(tono=t, sat=s, val=v)) for m, _, t, s, v in T], .56)
+
+
+for n in QUE or list(E) + ["arriba"]:
+    if n == "arriba":
+        for q in E:
+            if E[q].get("pasto"):
+                cesped(q)
+        hojas_sueltas()
+    else:
+        hacer(n)

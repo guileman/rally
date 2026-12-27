@@ -60,6 +60,48 @@ def guardar(k, a, q):
     TEX[k] = b.getvalue()
 
 
+def ruido(n, c, r):
+    """Ruido suave que cierra en los bordes."""
+    a = r.random((c, c), np.float32)
+    a = np.pad(a, 2, mode="wrap")
+    b = cv2.resize(a, None, fx=n / c, fy=n / c, interpolation=cv2.INTER_CUBIC)
+    k = 2 * n // c
+    return b[k:k + n, k:k + n]
+
+
+# base de las matas: tinte del césped (rojo, verde, azul), saturación, cuánto cubre
+BASE = {"pasto_verde": ((.98, .86, .62), .72, .80), "pasto_espigas": ((1.55, 1.18, .82), .5, .74), "pasto_seco": ((1.95, 1.42, .92), .42, .74), "paja_brava": ((1.8, 1.36, .88), .42, .70)}
+
+
+def tex_base(n):
+    """Pasto visto desde arriba: foto de césped con borde irregular (manda el largo de cada mechón) y hojas sueltas encima."""
+    k = "a_base_" + n
+    if k not in TEX:
+        N = 1024
+        T, sa, cub = BASE[n]
+        g = cv2.imread(glob.glob(os.path.join(ACG, "Grass001", "*_Color.jpg"))[0])
+        g = cv2.resize(g, (N, N), interpolation=cv2.INTER_AREA)
+        g = np.concatenate([np.concatenate([g, g[:, ::-1]], 1), np.concatenate([g[::-1], g[::-1, ::-1]], 1)], 0)[N // 3:N // 3 + N, N // 4:N // 4 + N].astype(np.float32)
+        l = g @ np.array([.11, .59, .3], np.float32)
+        g = (l[..., None] + (g - l[..., None]) * sa) * np.array(T[::-1], np.float32)
+        r = np.random.default_rng(len(n) * 7)
+        y, x = np.mgrid[0:N, 0:N] / N * 2 - 1
+        m = cub + .55 - np.hypot(x, y) * 1.25 + (ruido(N, 6, r) - .5) * .8 + (ruido(N, 17, r) - .5) * .42 + (l / l.mean() - 1) * .30
+        al = np.clip((m - .30) / .10, 0, 1) * np.clip((.79 + (ruido(N, 23, r) - .5) * .20 + (l / l.mean() - 1) * .22 - np.hypot(x, y)) / .07, 0, 1) * (np.hypot(x, y) < .86)
+        g *= (.72 + .28 * np.clip((m - .3) / .5, 0, 1))[..., None]
+        b = cv2.imread(os.path.join(ATL, "arriba_" + n + ".png"), cv2.IMREAD_UNCHANGED)
+        b = cv2.resize(b, (N, N), interpolation=cv2.INTER_AREA).astype(np.float32)
+        q = b[:, :, 3:] / 255
+        R_, G_, B_, s2 = AJUSTE.get(n, (1, 1, 1, 1))
+        c = b[:, :, :3] * np.array([B_, G_, R_], np.float32)
+        a = np.zeros((N, N, 4), np.uint8)
+        sal = al[..., None]
+        a[:, :, 3] = (np.maximum(sal, q)[..., 0] * 255)
+        a[:, :, :3] = ((c * q + g * sal * (1 - q)) / np.maximum(q + sal * (1 - q), .02)).clip(0, 255)
+        guardar(k, sangrar(a), 60)
+    return k
+
+
 def tex_corteza(n, sat=1., val=1.):
     k = "c_%s_%d_%d" % (n, sat * 100, val * 100)
     if k not in TEX:
@@ -156,7 +198,7 @@ def curva(p, d, L, n, r, ru=.08, sube=0.):
     return P
 
 
-def objeto(ident, nombre, cat, partes, col="ninguna", radio=.2, suelo=0, mats=()):
+def objeto(ident, nombre, cat, partes, col="ninguna", radio=.2, suelo=0, mats=(), **mas):
     V = np.concatenate([np.array(p.p) for p in partes])
     a, b = V.min(0), V.max(0)
     # ancho de la copa sin puntas sueltas
@@ -168,7 +210,7 @@ def objeto(ident, nombre, cat, partes, col="ninguna", radio=.2, suelo=0, mats=()
         I = np.array(p.i, "<u2")
         me.append([len(F), len(I)])
         buf += F.tobytes() + I.tobytes() + (b"\0\0" if len(I) % 2 else b"")
-    OBJ.append(dict(id=ident, nombre=nombre, cat=cat, col=col, radio=radio, suelo=suelo, dim=[round(q, 3) for q in dim], mats=[dict(t=k, alfa=int(k[0] == "a")) for k in mats], partes=me, geo=base64.b64encode(buf).decode()))
+    OBJ.append(dict(id=ident, nombre=nombre, cat=cat, col=col, radio=radio, suelo=suelo, dim=[round(q, 3) for q in dim], mats=[dict(t=k, alfa=int(k[0] == "a")) for k in mats], partes=me, geo=base64.b64encode(buf).decode(), **mas))
     print("%-22s %5d triángulos  %s" % (nombre, sum(len(p.i) // 3 for p in partes), [round(q, 1) for q in dim]))
 
 
@@ -209,6 +251,8 @@ def todos():
     pasto("v_pasto_espigas", "Pasto con espigas", "pasto_espigas", 92, 9, 1.05, 1.35)
     pasto("v_pasto_seco", "Pastizal seco", "pasto_seco", 93, 10, 1.05, 1.45)
     pasto("v_paja", "Paja brava", "paja_brava", 94, 6, .22, 1.9)
+    hojas()
+    piedritas()
 
 
 def conifera():
@@ -258,14 +302,86 @@ def pasto(ident, nombre, atlas, sem, n, disp, tam):
     g = r.uniform(0, 3)
     for i in range(n):
         a = g + i * 2.399963
-        ra = disp * math.sqrt((i + .3) / n)
+        ra = disp * (.86 if disp > .5 else 1) * math.sqrt((i + .3) / n)
         b = np.array([math.cos(a) * ra, -.05, math.sin(a) * ra])
         h = i * math.pi / n * 2.0 + r.normal(0, .25)
         nn = np.array([math.cos(h), 0, math.sin(h)])
         up = uni(np.array([0, 1, 0]) + nn * r.normal(0, .16))
         t = tam * r.uniform(.82, 1.12)
         carta(H, b, up, nn, t, i % 4, an, lambda p: np.array([0, 1., 0]), lambda p: float(np.clip(.60 + .75 * p[1] / t, .55, 1)), corte=.8, esc=(r.choice([-1, 1]), 1))
-    objeto(ident, nombre, "pastos", [H], "ninguna", .2, 1, [tex_atlas(atlas)])
+    # base horizontal: casquete muy bajo para que el borde se hunda en el suelo y no flote
+    Q = Parte()
+    R = 1.75 if disp > .5 else 1.1
+    for x, z in [(0, 0)] + [(math.cos(k * math.pi / 7) * f, math.sin(k * math.pi / 7) * f) for f in (.55, 1.0) for k in range(14)]:
+        f = math.hypot(x, z)
+        Q.p.append(np.array([x * R, .055 - .075 * f * f, z * R])); Q.n.append(uni(np.array([x * .1, 1, z * .1]))); Q.t.append((.5 + x * .5, .5 + z * .5)); Q.c.append(.95)
+    for k in range(14):
+        a, b = 1 + k, 1 + (k + 1) % 14
+        Q.i += [0, b, a, a, b, b + 14, a, b + 14, a + 14]
+    objeto(ident, nombre, "pastos", [H, Q], "ninguna", .2, 1, [tex_atlas(atlas), tex_base(atlas)])
+
+
+def hojas():
+    """Hojas sueltas en un plano de 0,5 m, a 3,5 cm del suelo."""
+    a = cv2.imread(os.path.join(ATL, "hojas_sueltas.png"), cv2.IMREAD_UNCHANGED)
+    guardar("a_hojas", sangrar(cv2.resize(a, (512, 512), interpolation=cv2.INTER_AREA)), 78)
+    Q, m = Parte(), .25
+    up = np.array([0, 1., 0])
+    Q.cuad([np.array([x, .035, z]) for x, z in ((-m, m), (m, m), (m, -m), (-m, -m))], [up] * 4, [(0, 0), (1, 0), (1, 1), (0, 1)], [1.] * 4)
+    objeto("v_hojas", "Hojas sueltas", "pastos", [Q], "ninguna", .1, 1, ["a_hojas"], sep=.35, dens=40, pincel=5)
+
+
+def piedritas():
+    """Piedras sueltas de 1 a 5 cm repartidas en 1 m de diámetro, sin colisión."""
+    r = np.random.default_rng(17)
+    c = cv2.imread(glob.glob(os.path.join(ACG, "Rock045", "*_Color.jpg"))[0])
+    c = cv2.resize(c, (512, 512), interpolation=cv2.INTER_AREA).astype(np.float32)
+    c = c / c.mean((0, 1))
+    M = [(186, 180, 168), (168, 148, 124), (180, 144, 118), (212, 205, 190)]     # gris, parda, rojiza, clara
+    f = [np.clip((1 + (c - 1) * 1.25) * np.array(m[::-1], np.float32), 0, 255) for m in M]
+    guardar("p_piedritas", np.concatenate([np.concatenate(f[:2], 1), np.concatenate(f[2:], 1)], 0).astype(np.uint8), 82)
+    t = (1 + 5 ** .5) / 2
+    ico = np.array([(-1, t, 0), (1, t, 0), (-1, -t, 0), (1, -t, 0), (0, -1, t), (0, 1, t), (0, -1, -t), (0, 1, -t), (t, 0, -1), (t, 0, 1), (-t, 0, -1), (-t, 0, 1)]) / math.hypot(1, t)
+    fi = [(0, 11, 5), (0, 5, 1), (0, 1, 7), (0, 7, 10), (0, 10, 11), (1, 5, 9), (5, 11, 4), (11, 10, 2), (10, 7, 6), (7, 1, 8), (3, 9, 4), (3, 4, 2), (3, 2, 6), (3, 6, 8), (3, 8, 9), (4, 9, 5), (2, 4, 11), (6, 2, 10), (8, 6, 7), (9, 8, 1)]
+    oc = np.array([(1, 0, 0), (0, 0, 1), (-1, 0, 0), (0, 0, -1), (0, 1, 0), (0, -1, 0)], float)
+    fo = [(4, 1, 0), (4, 2, 1), (4, 3, 2), (4, 0, 3), (5, 0, 1), (5, 1, 2), (5, 2, 3), (5, 3, 0)]
+    Q, P = Parte(), []
+    sol = uni(np.array([.45, .8, .35]))
+    tam = np.sort(np.concatenate([r.uniform(.036, .05, 14), r.uniform(.021, .036, 20), r.uniform(.01, .02, 28)]))[::-1]
+    for d in tam:
+        for _ in range(60):
+            a, e = r.uniform(0, 6.283), .475 * r.uniform(0, 1) ** .55
+            p = np.array([math.cos(a) * e, math.sin(a) * e])
+            if all(math.hypot(*(p - q)) > (d + dq) * .55 for q, dq in P):
+                break
+        P.append((p, d))
+        V, F = (ico, fi) if d > .02 else (oc, fo)
+        V = V * r.uniform(.78, 1.12, (len(V), 1)) * np.array([1, r.uniform(.5, .78), r.uniform(.68, .95)]) * d / 2
+        g = r.uniform(0, 6.283, 3) * np.array([.12, 1, .12])
+        cy, sy = math.cos(g[1]), math.sin(g[1])
+        V = V @ np.array([[cy, 0, sy], [0, 1, 0], [-sy, 0, cy]]).T
+        V[:, 1] += g[0] * V[:, 0] * .5
+        V[:, 1] -= V[:, 1].min() + d * .09
+        V += np.array([p[0], 0, p[1]])
+        k = r.choice(4, p=[.38, .27, .15, .20])
+        o = r.uniform(.12, .38, 2)
+        for f3 in F:
+            w = V[list(f3)]
+            n = np.cross(w[1] - w[0], w[2] - w[0])
+            if np.dot(n, w.mean(0) - np.array([p[0], V[:, 1].mean(), p[1]])) < 0:
+                w = w[::-1]; n = -n
+            n = uni(n)
+            if n[1] < -.45:
+                continue                # la cara de abajo no se ve
+            b = len(Q.p)
+            e1 = uni(w[1] - w[0]); e2 = np.cross(n, e1)
+            for v in w:
+                q = v - w.mean(0)
+                Q.p.append(v); Q.n.append(uni(n * .7 + uni(v - np.array([p[0], 0, p[1]])) * .5))
+                Q.t.append(((k % 2 + np.clip(o[0] + q @ e1 * 5, .02, .48) * 2) / 2, (1 - k // 2 + np.clip(o[1] + q @ e2 * 5, .02, .48) * 2) / 2))
+                Q.c.append(float(np.clip((.70 + .34 * max(0, n @ sol)) * (.74 + .26 * min(1, v[1] / (d * .35))), .3, 1)))
+            Q.i += [b, b + 1, b + 2]
+    objeto("v_piedritas", "Piedras sueltas", "rocas", [Q], "ninguna", .1, 1, ["p_piedritas"], sep=.7, dens=25, pincel=5)
 
 
 todos()
