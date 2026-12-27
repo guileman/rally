@@ -83,7 +83,7 @@
   };
   // ---- objetos incluidos con el programa: se agregan a la biblioteca una sola vez (si los borrás, no vuelven)
   var ED3_PRE = __ED3_PRE__, ED3_PTX = __ED3_PTX__;
-  var ED3_CATS = [["arboles", "Árboles", 1.2, 14], ["arbustos", "Arbustos", 4, 10], ["pastos", "Pastos y hojas", 25, 6], ["rocas", "Rocas", 2, 8], ["casas", "Construcciones", 0.2, 20], ["tuyos", "Tuyos", 2, 12]];
+  var ED3_CATS = [["arboles", "Árboles", 1.2, 14], ["arbustos", "Arbustos", 4, 10], ["pastos", "Pastos y hojas", 25, 6], ["rocas", "Rocas", 2, 8], ["largada", "Largada y controles", 0.5, 6], ["borde", "Borde del camino", 2, 6], ["campo", "Campo", 1, 8], ["publico", "Público", 4, 10], ["casas", "Construcciones", 0.2, 20], ["tuyos", "Tuyos", 2, 12]];
   var ED3_MIX = [["Pastizal", 28, 7, ["v_pasto_seco", "v_pasto_espigas", "v_paja"]], ["Pradera", 26, 7, ["v_pasto_verde", "v_pasto_espigas", "v_arbusto"]], ["Monte", 9, 14, ["v_algarrobo", "v_espinillo", "v_jarilla", "v_ramas", "v_pasto_seco"]], ["Bosque", 6, 18, ["v_frondoso", "v_roble", "v_arbusto", "v_matorral", "v_pasto_verde", "v_hojas"]], ["Eucaliptal", 5, 16, ["v_eucalipto", "v_pasto_seco"]], ["Pedregal", 6, 9, ["v_roca", "v_laja", "v_grupo_rocas", "v_paja", "v_piedritas"]]];
   var ED3_PESO = { arboles: 1, arbustos: 2, pastos: 7, rocas: 1.2, casas: 0.2, tuyos: 1 };
   var ed3Cat = (o) => o.cat || (o.id === "pre_pino" ? "arboles" : /^pre_casa/.test(o.id) ? "casas" : "tuyos");
@@ -102,7 +102,7 @@
       partes.push(P);
       k += nv * 36 + (ni + ni % 2) * 2;
     });
-    const o = { id: p.id, ver: p.ver, nombre: h ? h.nombre : p.nombre, cat: p.cat, suelo: p.suelo, sep: p.sep, dens: p.dens, pincel: p.pincel, col: h ? h.col : p.col, radio: h ? h.radio : p.radio, esc: h ? h.esc : 1, cap: h ? h.cap : 0, dim: p.dim, thumb: p.thumb, partes, mats: p.mats.map((m) => ({ color: [1, 1, 1], op: 1, tex: new Blob([bin(ED3_PTX[m.t])], { type: "image/webp" }), alfa: !!m.alfa, hoja: !!m.alfa })) };
+    const o = { id: p.id, ver: p.ver, nombre: h ? h.nombre : p.nombre, cat: p.cat, suelo: p.suelo, sep: p.sep, dens: p.dens, pincel: p.pincel, linea: p.linea, mira: p.mira, centrar: p.centrar, somb: p.somb, patas: p.patas, col: h ? h.col : p.col, radio: h ? h.radio : p.radio, esc: h ? h.esc : 1, cap: h ? h.cap : 0, dim: p.dim, thumb: p.thumb, partes, mats: p.mats.map((m) => ({ color: [1, 1, 1], op: 1, tex: new Blob([bin(ED3_PTX[m.t])], { type: "image/webp" }), alfa: !!m.alfa, hoja: !!m.alfa && !p.somb })) };
     o.tris = partes.reduce((s, q) => s + q.idx.length / 3, 0);
     return o;
   }
@@ -472,7 +472,7 @@
     ed3.rm = m;
     return m;
   }
-  var ed3M = null, ed3N = null, ed3Q = null, ED3_UP = new Vector3(0, 1, 0);
+  var ed3M = null, ed3N = null, ed3Q = null, ED3_UP = new Vector3(0, 1, 0), ED3_EJE = new Vector3(0, 0, 1);
   function ed3Mat(t, out) {
     const o = ed3M = ed3M || new Object3D();
     if (t.k === "r") {
@@ -484,6 +484,8 @@
       o.position.set(t.x, ed3H(t.x, t.z) + (t.dy || 0), t.z);
     }
     o.rotation.set(0, t.ry, 0);
+    // tramos de cinta, vallas y alambrado: inclinados con la pendiente
+    if (t.pe) o.quaternion.multiply((ed3Q = ed3Q || new Quaternion()).setFromAxisAngle(ED3_EJE, t.pe));
     if (t.k === "o" && ed3.lib.get(t.ref).suelo) {
       // pastos, arbustos y rocas acompañan la pendiente
       const e = 0.8, n = ed3N = ed3N || new Vector3(), q = ed3Q = ed3Q || new Quaternion();
@@ -505,6 +507,9 @@
       sc.add(ed3.g);
       ed3.meshes.clear();
     }
+    // los arcos propios reemplazan a los del simulador
+    const ga = game.scene.gates && game.scene.gates.group;
+    if (ga) ga.visible = !ed3.items.some((t) => t.ref === "w_largada" || t.ref === "w_llegada");
     const B = /* @__PURE__ */ new Map();
     for (const t of ed3.items) {
       const k = t.k === "r" ? "r:" + t.va : t.k + ":" + t.ref;
@@ -731,7 +736,7 @@
   function ed3Azar() {
     const L = ed3.mezcla ? [...ed3.mz].filter((id) => ED3_VEG[id] || ed3.lib.has(id)) : [];
     if (!L.length) return ed3.ref;
-    const W = L.map((id) => ED3_PESO[ed3CatDe(id)]);
+    const W = L.map((id) => ED3_PESO[ed3CatDe(id)] || 1);
     let r = Math.random() * W.reduce((a, b) => a + b, 0);
     for (let i = 0; i < L.length; i++) if ((r -= W[i]) <= 0) return L[i];
     return L[0];
@@ -754,12 +759,12 @@
       const s = u.min + (u.max - u.min) * Math.pow(Math.random(), roca ? 2 : 1), rad = roca ? s / 2 : 0;
       if (u.evitar && ed3Road(px, pz) < hw + rad) continue;
       const dm = roca ? s * 0.45 : 0.5 / Math.sqrt(u.dens / 100);
-      const ref = roca ? null : ed3Azar() || "_arbol", ct = roca ? null : ed3CatDe(ref), sep = roca ? 0 : Math.max((ed3.lib.get(ref)?.sep || ED3_SEP[ct]) * s, u.que === "veg" && !ed3.mezcla ? dm : 0);
+      const ref = roca ? null : ed3Azar() || "_arbol", ct = roca ? null : ed3CatDe(ref), sep = roca ? 0 : Math.max((ed3.lib.get(ref)?.sep || ED3_SEP[ct] || 2.5) * s, u.que === "veg" && !ed3.mezcla ? dm : 0);
       if (cer.some((t) => {
         const d = Math.hypot(t.x - px, t.z - pz);
         return roca ? d < dm + t.s * 0.45 : d < (ed3CatDe(t.ref) === ct ? sep : ct === "pastos" || ed3CatDe(t.ref) === "pastos" ? 0.35 : 1);
       })) continue;
-      const t = roca ? { i: ed3.nid++, k: "r", va: Math.random() * 4 | 0, x: px, z: pz, ry: Math.random() * 6.2832, s: s / 2, sq: 0.55 + Math.random() * 0.4 * u.vari, sk: Math.max(0, Math.min(0.8, u.hund + (Math.random() - 0.5) * 0.2 * u.vari)), c: s >= u.colMin } : ed3New(ref, px, pz, s, Math.random() * 6.2832);
+      const t = roca ? { i: ed3.nid++, k: "r", va: Math.random() * 4 | 0, x: px, z: pz, ry: Math.random() * 6.2832, s: s / 2, sq: 0.55 + Math.random() * 0.4 * u.vari, sk: Math.max(0, Math.min(0.8, u.hund + (Math.random() - 0.5) * 0.2 * u.vari)), c: s >= u.colMin } : ed3New(ref, px, pz, s, ed3Orienta(ref, px, pz) ?? Math.random() * 6.2832);
       ed3.items.push(t);
       cer.push(t);
       hay++;
@@ -867,16 +872,136 @@
     if (i) i.value = u.radio, i.nextSibling.textContent = u.radio + " m";
     ed3Ring(ed3Hit(ed3Ray(ev)));
   }
+  /** Punto más cercano del eje: s = metros desde la largada, lat = metros al costado (+ derecha). */
+  function ed3Prox(x, z) {
+    const r = ed3.world.road;
+    if (!r) return null;
+    let k = 0, d = 1 / 0;
+    for (let i = 0; i < r.n; i++) {
+      const q = (r.x[i] - x) ** 2 + (r.z[i] - z) ** 2;
+      if (q < d) d = q, k = i;
+    }
+    const e = ed3Punto(k * r.ds, 0);
+    return { s: k * r.ds, lat: -(x - r.x[k]) * e.tz + (z - r.z[k]) * e.tx, tx: e.tx, tz: e.tz, x: r.x[k], z: r.z[k] };
+  }
+  /** Punto a `s` metros de la largada y `lat` metros al costado del eje. Antes de 0 y después del final sigue derecho. */
+  function ed3Punto(s, lat) {
+    const r = ed3.world.road, f = Math.max(0, Math.min(r.n - 1.001, s / r.ds)), i = Math.floor(f), u = f - i, a = Math.max(0, i - 1), b = Math.min(r.n - 1, i + 2);
+    let tx = r.x[b] - r.x[a], tz = r.z[b] - r.z[a];
+    const l = Math.hypot(tx, tz) || 1, ex = s - f * r.ds;
+    tx /= l, tz /= l;
+    const j = Math.min(r.n - 1, i + 1), m = Math.abs(ex) > r.ds ? ex : 0;
+    return { x: r.x[i] + (r.x[j] - r.x[i]) * u + tx * m - tz * lat, z: r.z[i] + (r.z[j] - r.z[i]) * u + tz * m + tx * lat, tx, tz };
+  }
+  /** Giro para que el frente mire al auto que viene ("frente") o a la pista ("camino"). null: sin preferencia. */
+  function ed3Orienta(ref, x, z) {
+    const o = ed3.lib.get(ref), p = o && o.mira && ed3Prox(x, z);
+    if (!p) return null;
+    if (o.mira === "frente") return Math.atan2(-p.tx, -p.tz);
+    return Math.atan2(p.x - x, p.z - z) + (Math.random() - 0.5) * (o.cat === "publico" ? 0.4 : 0);
+  }
+  /** Los arcos se agrandan si el camino es más ancho que la luz entre patas. */
+  var ed3EscArco = (ref) => ed3.lib.get(ref)?.patas ? Math.max(1, (ed3.world.road.halfWidth + 0.3) / 4.3) : 1;
+  function ed3Guia(x, z) {
+    const A = ed3.lnA, B = x == null ? null : ed3Prox(x, z);
+    if (!ed3.guia) {
+      const g = new BufferGeometry();
+      g.setAttribute("position", new BufferAttribute(new Float32Array(400 * 3), 3));
+      ed3.guia = new LineSegments(g, new LineBasicMaterial({ color: 16766720, depthTest: false, transparent: true }));
+      ed3.guia.renderOrder = 999;
+      ed3.guia.frustumCulled = false;
+    }
+    ed3.guia.visible = !!(A && B);
+    if (!A || !B) return;
+    ed3.guia.parent !== ed3.g && ed3.g.add(ed3.guia);
+    const a = ed3.guia.geometry.attributes.position, lat = ed3LatLinea(A.lat);
+    for (let i = 0; i < 400; i++) {
+      const q = ed3Punto(A.s + (B.s - A.s) * ((i >> 1) + (i & 1)) / 200, lat);
+      a.setXYZ(i, q.x, ed3H(q.x, q.z) + 0.4, q.z);
+    }
+    a.needsUpdate = true;
+  }
+  var ed3LatLinea = (lat) => (lat < 0 ? -1 : 1) * Math.max(Math.abs(lat), ed3.world.road.halfWidth + 0.35);
+  function ed3LineaToque(x, z) {
+    if (!ed3Azar()) return ed3Msg("Elegí primero un objeto de la biblioteca.");
+    const p = ed3Prox(x, z);
+    if (!p || Math.abs(p.lat) > 40) return ed3Msg("Tocá más cerca del camino.");
+    if (!ed3.lnA) {
+      ed3.lnA = p;
+      ed3Msg("Inicio marcado. Ahora tocá dónde termina.");
+      return ed3Ui();
+    }
+    const A = ed3.lnA;
+    ed3.lnA = null;
+    ed3Guia();
+    ed3Linea(Math.min(A.s, p.s), Math.max(A.s, p.s), ed3LatLinea(A.lat));
+    ed3Ui();
+  }
+  /** Objetos seguidos entre s0 y s1. Los que son un módulo (cinta, valla...) se encadenan punta con punta siguiendo curvas y pendientes. */
+  function ed3Linea(s0, s1, lat) {
+    const u = ed3.al, N = [], ref = ed3Azar(), o = ed3.lib.get(ref), m = o && o.linea ? o.linea * (o.esc || 1) : 0;
+    for (const L of u.lado === "ambos" ? [lat, -lat] : [lat]) {
+      if (m) {
+        let a = ed3Punto(s0, L), s = s0;
+        for (;;) {
+          let b = null;
+          for (let q = s + 0.1; q < s + m * 3 + 1; q += 0.05) {
+            const p = ed3Punto(q, L);
+            if (Math.hypot(p.x - a.x, p.z - a.z) >= m) {
+              b = p, s = q;
+              break;
+            }
+          }
+          if (!b || s > s1 + m * 0.5) break;
+          const x = (a.x + b.x) / 2, z = (a.z + b.z) / 2, h0 = ed3H(a.x, a.z), h1 = ed3H(b.x, b.z), t = ed3New(ref, x, z, 1, -Math.atan2(b.z - a.z, b.x - a.x) + (L < 0 ? 0 : Math.PI));
+          t.dy = +((h0 + h1) / 2 - ed3H(x, z)).toFixed(3);
+          t.pe = +(Math.atan2(h1 - h0, m) * (L < 0 ? 1 : -1)).toFixed(4);
+          ed3In(x, z) && N.push(t);
+          a = b;
+        }
+      } else for (let s = s0; s <= s1 + 1e-6; s += Math.max(0.3, u.paso)) {
+        const p = ed3Punto(s, L), id = ed3Azar();
+        if (!ed3In(p.x, p.z)) continue;
+        N.push(ed3New(id, p.x, p.z, 1, u.azar ? Math.random() * 6.2832 : (ed3Orienta(id, p.x, p.z) ?? -Math.atan2(p.tz, p.tx) + (L < 0 ? Math.PI : 0)) + u.giro * Math.PI / 180));
+      }
+    }
+    const hay = ed3.items.filter((t) => t.k !== "r").length;
+    if (hay + N.length > ED3_MAXO) return ed3Msg("Serían " + (hay + N.length) + " objetos; el máximo es " + ED3_MAXO + ".");
+    if (!N.length) return ed3Msg("El tramo marcado es más corto que el objeto.");
+    ed3Do(() => ed3.items.push(...N));
+    ed3Msg(N.length + " colocados.");
+  }
+  /** Arcos y señales en su lugar. Si se repite, reemplaza lo que puso antes. */
+  function ed3Largada() {
+    const r = ed3.world.road, L = r.length, e = r.halfWidth, N = [], pon = (id, s, lat) => {
+      const p = ed3Punto(s, lat);
+      if (!ed3.lib.has(id) || !ed3In(p.x, p.z)) return;
+      const t = ed3New(id, p.x, p.z, ed3EscArco(id), ed3Orienta(id, p.x, p.z) ?? 0);
+      t.au = 1;
+      N.push(t);
+    };
+    pon("w_largada", 0, 0);
+    pon("w_senal_largada", 0, e + 2.9);
+    pon("w_carpa", 4, -(e + 5));
+    L > 160 && [1, -1].forEach((q) => pon("w_senal_meta_aviso", L - 100, q * (e + 1.3)));
+    r.closed || pon("w_llegada", L, 0);   // en un circuito cerrado es el mismo arco
+    [1, -1].forEach((q) => pon("w_senal_meta", L - (r.closed ? 6 : 1), q * (e + 2.9)));
+    if (!r.closed) pon("w_senal_stop", L + 30, e + 1.3), pon("w_carpa", L + 33, -(e + 5)), pon("w_senal_fin", L + 45, e + 1.3);
+    ed3Do(() => ed3.items = ed3.items.filter((t) => !t.au).concat(N));
+    ed3Msg(N.length + " objetos en la largada y la llegada.");
+  }
   function ed3Along() {
     const u = ed3.al, r = ed3.world.road, ref = ed3Azar();
     if (!ref) return ed3Msg("Elegí primero un objeto de la biblioteca.");
     const D = ed3Dim(ed3New(ref, 0, 0)), L = r.length, a = Math.max(0, L * u.desde / 100), b = Math.min(L, L * u.hasta / 100), paso = Math.max(0.3, u.paso), N = [];
+    if (ed3.lib.get(ref)?.linea && !ed3.mezcla) return ed3Linea(a, b, (r.halfWidth + Math.max(0.35, u.dist)) * (u.lado === "izq" ? -1 : 1));
     for (let s = a; s <= b + 1e-6; s += paso) for (const lado of u.lado === "ambos" ? [-1, 1] : [u.lado === "izq" ? -1 : 1]) {
       const k = Math.min(r.n - 2, Math.max(1, Math.round(s / r.ds))), tx = r.x[k + 1] - r.x[k - 1], tz = r.z[k + 1] - r.z[k - 1], l = Math.hypot(tx, tz) || 1, off = (r.halfWidth + u.dist) * lado, x = r.x[k] - tz / l * off, z = r.z[k] + tx / l * off;
       if (!ed3In(x, z) || ed3Road(x, z) < r.halfWidth + Math.min(u.dist, 0.2) - 0.3) continue;
-      let ry = -Math.atan2(tz, tx) + u.giro * Math.PI / 180 + (lado < 0 ? Math.PI : 0);
+      const id = ed3Azar();
+      let ry = (ed3Orienta(id, x, z) ?? -Math.atan2(tz, tx) + (lado < 0 ? Math.PI : 0)) + u.giro * Math.PI / 180;
       if (u.azar) ry = Math.random() * 6.2832;
-      N.push(ed3New(ed3Azar(), x, z, 1, ry));
+      N.push(ed3New(id, x, z, 1, ry));
     }
     const hay = ed3.items.filter((t) => t.k !== "r").length;
     if (hay + N.length > ED3_MAXO) return ed3Msg("Serían " + (hay + N.length) + " objetos; el máximo es " + ED3_MAXO + ". Aumentá la separación.");
@@ -907,6 +1032,12 @@
       else {
         const o = t.k === "o" ? ed3.lib.get(t.ref) : { col: t.ref === "_arbol" ? "arbol" : "arbusto", radio: 0.25, esc: 1 };
         if (o.col === "ninguna" || o.col === "arbusto") continue;
+        if (o.patas) {
+          // arcos: solo chocan las patas
+          const c = Math.cos(t.ry), z = Math.sin(t.ry);
+          for (const [px, pz, a, b] of o.patas) L.push({ type: 1, cx: t.x + (px * c + pz * z) * t.s, cz: t.z + (-px * z + pz * c) * t.s, a: a * t.s, b: b * t.s, yaw: -t.ry, yBase: y, yTop: y + D[1] });
+          continue;
+        }
         const c = o.col === "arbol" || o.col === "poste", q = o.radio * t.s;
         L.push({ type: c ? 0 : 1, cx: t.x, cz: t.z, a: c ? q : D[0] / 2, b: c ? q : D[2] / 2, yaw: -t.ry, yBase: y + (t.dy || 0), yTop: y + (t.dy || 0) + D[1] });
       }
@@ -968,11 +1099,11 @@
           if (M.tex) f = base + "_" + k + (M.tex.type === "image/webp" ? ".webp" : M.alfa ? ".png" : ".jpg"), files.push({ name: f, data: new Uint8Array(await M.tex.arrayBuffer()) });
           mats.push({ color: M.color.map(R), op: R(M.op), tex: f, alfa: M.alfa });
         }
-        O.push({ id, nombre: o.nombre, bin: base + ".bin", nv, ni, partes, mats, sombra: som, suelo: !!o.suelo, colision: o.col, radio: o.radio, maxTris: o.cap | 0, dim: o.dim.map((q) => R(q * o.esc)) });
+        O.push({ id, nombre: o.nombre, bin: base + ".bin", nv, ni, partes, mats, sombra: som, suelo: !!o.suelo, colision: o.col, radio: o.radio, sombras: o.somb, maxTris: o.cap | 0, dim: o.dim.map((q) => R(q * o.esc)) });
         await expYield();
       }
       J.objetos = "objetos.json";
-      files.push({ name: J.objetos, data: new TextEncoder().encode(JSON.stringify({ objetos: O, instancias: ob.map((t) => [ids.indexOf(t.ref), R(t.x), R(-t.z), R(t.dy || 0), +t.ry.toFixed(4), R(t.s), R(ed3H(t.x, t.z))]) })) });
+      files.push({ name: J.objetos, data: new TextEncoder().encode(JSON.stringify({ objetos: O, instancias: ob.map((t) => [ids.indexOf(t.ref), R(t.x), R(-t.z), R(t.dy || 0), +t.ry.toFixed(4), R(t.s), R(ed3H(t.x, t.z)), t.pe || 0]) })) });
     }
     return info;
   }
@@ -1169,6 +1300,10 @@
       const h = ed3Hit(ed3Ray(ev)), t = ed3.items.find((q) => q.i === ed3.drag.t.i);
       if (h && t && ed3In(h.x + ed3.drag.dx, h.z + ed3.drag.dz)) t.x = h.x + ed3.drag.dx, t.z = h.z + ed3.drag.dz, ed3Sync();
     }
+    if (ed3.tool === "al" && ed3.lnA && !(ed3.down && ed3.down.mv)) {
+      const h = ed3Hit(ed3Ray(ev));
+      h && ed3Guia(h.x, h.z);
+    }
     if (ed3.ptr === ev.pointerId) ev.stopImmediatePropagation();
   }
   function ed3Up(ev) {
@@ -1187,10 +1322,14 @@
       const h = ed3Hit(ed3Ray(ev));
       if (!ed3.ref) return ed3Msg("Elegí un objeto de la biblioteca.");
       if (h) ed3Do(() => {
-        const t = ed3New(ed3.ref, h.x, h.z, 1, ed3.lib.get(ed3.ref)?.suelo ? Math.random() * 6.2832 : 0);
+        const o = ed3.lib.get(ed3.ref), c = o?.centrar && ed3Prox(h.x, h.z), p = c && Math.abs(c.lat) < 14 ? ed3Punto(c.s, 0) : h;
+        const t = ed3New(ed3.ref, p.x, p.z, ed3EscArco(ed3.ref), ed3Orienta(ed3.ref, p.x, p.z) ?? (o?.suelo ? Math.random() * 6.2832 : 0));
         ed3.items.push(t);
         ed3.sel = t.i;
       });
+    } else if (ed3.tool === "al") {
+      const h = ed3Hit(ed3Ray(ev));
+      h && ed3LineaToque(h.x, h.z);
     } else if (ed3.tool === "sel") ed3.sel = null, ed3SelBox(), ed3Ui();
   }
   function ed3Ring(h) {
@@ -1245,9 +1384,15 @@
   ed3.mezcla = false;
   ed3.br = { que: "piedras", radio: 6, dens: 12, min: 0.3, max: 1.5, hund: 0.3, vari: 1, evitar: true, colMin: 0.5 };
   ed3.bo = { que: "todo", radio: 6, auto: true };
+  ed3.lnA = null;
   ed3.al = { lado: "der", dist: 2, paso: 10, desde: 0, hasta: 100, giro: 0, azar: false };
   function ed3Tool(t) {
     ed3.tool = t;
+    // en Camino la biblioteca arranca mostrando lo que va al borde
+    if (t === "al" && !ed3.fc) ed3.fc = "borde", ed3.fcA = true;
+    else if (t !== "al" && ed3.fcA) ed3.fc === "borde" && (ed3.fc = ""), ed3.fcA = false;
+    ed3.lnA = null;
+    ed3.guia && (ed3.guia.visible = false);
     if (ed3.oc) {
       const left = ed3Bru() ? null : MOUSE.PAN;
       ed3.oc.mouseButtons = { LEFT: left, MIDDLE: MOUSE.DOLLY, RIGHT: MOUSE.ROTATE };
@@ -1429,8 +1574,10 @@
       b1("borrar", "Quitar pintura");
       C.push(sel("Pinta", [["p", "Solo la pista"], ["t", "Solo el terreno"], ["a", "Todo"]], u.d, (v) => u.d = v), num("Radio", u, "radio", 1, ED3_RMAX, 0.5, " m"), u.q === "baches" ? num("Cantidad", u, "dens", 0.1, 1, 0.05, "") : num("Intensidad", u, "op", 0.2, 1, 0.05, ""), H("Textura"), g, hint(u.q === "baches" ? "Hace pozos de verdad, de hasta 11 cm, con barro adentro." : "Las tuyas se cargan en la pestaña Texturas y aparecen acá. Cada una lleva su agarre."), hint("Rueda = tamaño · Ctrl + rueda = acercar · derecho = girar · Ctrl+Z deshace."));
     } else if (ed3.tool === "al") {
-      const u = ed3.al;
-      C.push(sel("Lado", [["der", "Derecho"], ["izq", "Izquierdo"], ["ambos", "Ambos"]], u.lado, (v) => u.lado = v), num("Al borde", u, "dist", 0, 20, 0.25, " m"), num("Cada", u, "paso", 0.5, 100, 0.5, " m"), num("Desde", u, "desde", 0, 100, 1, " %"), num("Hasta", u, "hasta", 0, 100, 1, " %"), num("Giro", u, "giro", 0, 360, 5, "°"), chk("Giro al azar", u, "azar"), btn("Colocar a lo largo del camino", ed3Along, "btn small primary"), ...lib("al"));
+      const u = ed3.al, o = ed3.lib.get(ed3.ref);
+      C.push(btn("🏁 Armar largada y llegada", ed3Largada, "btn small primary"), H("Entre dos puntos"), hint(!ed3.ref ? "Elegí un objeto de la biblioteca, abajo." : ed3.lnA ? "Ahora tocá dónde termina." : "Tocá al costado del camino dónde empieza «" + (o ? o.nombre : "el objeto") + "» y después dónde termina. " + (o && o.linea ? "Se arma seguido, con las curvas y la pendiente." : "Se repite cada " + u.paso + " m.")));
+      ed3.lnA && C.push(btn("Cancelar", () => (ed3.lnA = null, ed3Guia(), ed3Ui())));
+      C.push(...lib("al"), H("O por porcentaje del tramo"), sel("Lado", [["der", "Derecho"], ["izq", "Izquierdo"], ["ambos", "Ambos"]], u.lado, (v) => u.lado = v), num("Al borde", u, "dist", 0, 20, 0.25, " m"), num("Cada", u, "paso", 0.5, 100, 0.5, " m"), num("Desde", u, "desde", 0, 100, 1, " %"), num("Hasta", u, "hasta", 0, 100, 1, " %"), num("Giro", u, "giro", 0, 360, 5, "°"), chk("Giro al azar", u, "azar"), btn("Colocar a lo largo del camino", ed3Along, "btn small primary"));
     } else if (ed3.tool === "tex") {
       const L = [["", "— original —"]].concat([...ed3.tex.values()].map((t) => [t.id, t.nombre])), ap = (fn) => (ed3Do(fn), ed3Ground(), ed3Sync());
       const pk = async (f) => {

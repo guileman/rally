@@ -973,7 +973,7 @@ def _sombra_objetos(V, x0, y0, px, sol):
             j, i, X, Y = w
             m = 0.45 * (1 - _escalon(0.45, 1.25, np.hypot(X - x - hx * 0.2, Y - y - hy * 0.2) / r))
         else:
-            _, x, y, dx, dy, alto, giro = s
+            _, x, y, dx, dy, alto, giro, z0, den = s if len(s) == 9 else (*s, 0.0, 0.95)
             R = math.hypot(dx, dy) / 2 + 2
             w = ventana(min(x, x + hx * alto) - R, max(x, x + hx * alto) + R, min(y, y + hy * alto) - R, max(y, y + hy * alto) + R)
             if w is None:
@@ -982,12 +982,15 @@ def _sombra_objetos(V, x0, y0, px, sol):
             c, z = math.cos(giro), math.sin(giro)
             sd = np.full(X.shape, 99.0, np.float32)
             n = max(2, int(alto * lh / max(0.8, min(dx, dy) * 0.4)) + 1)
+            z1, n = alto - z0, max(2, int((alto - z0) * lh / max(0.12, min(dx, dy) * 0.6)) + 1) if len(s) == 9 else n
+            n = min(n, 60)
             for t in range(n + 1):      # unión de la planta barrida a lo largo de la sombra
-                ax, ay = X - x - hx * alto * t / n, Y - y - hy * alto * t / n
+                ax, ay = X - x - hx * (z0 + z1 * t / n), Y - y - hy * (z0 + z1 * t / n)
                 lx, ly = np.abs(ax * c + ay * z) - dx / 2, np.abs(-ax * z + ay * c) - dy / 2
                 sd = np.minimum(sd, np.hypot(np.maximum(lx, 0), np.maximum(ly, 0)) + np.minimum(np.maximum(lx, ly), 0))
-            m = 0.95 * (1 - _escalon(-0.1, 0.35 + px, sd))
-            m = np.maximum(m, 0.35 * (1 - _escalon(0.0, 1.6, sd)))
+            m = den * (1 - _escalon(-0.1, 0.35 + px, sd)) if len(s) == 7 else den * (1 - _escalon(-0.05, 0.12 + px * 0.6, sd))
+            if len(s) == 7:
+                m = np.maximum(m, 0.35 * (1 - _escalon(0.0, 1.6, sd)))
         V[j, i] *= 1 - m
 
 
@@ -1745,7 +1748,8 @@ def construir_objetos(d, J, col):
             cm = _colision("col_" + nom, *_caja(dx * (0.85 if c == "roca" else 1), dy * (0.85 if c == "roca" else 1), -0.3, alto * (0.9 if c == "roca" else 1)), "ROCK" if c == "roca" else "METAL_BARRIER", "LARGE" if c == "roca" and max(dx, dy) > 1.5 else "MEDIUM")
         modelos.append((O, me, cm))
     n = nc = 0
-    for (k, x, y, dz, giro, s, z) in D["instancias"]:
+    for (k, x, y, dz, giro, s, z, *resto) in D["instancias"]:
+        pend = resto[0] if resto else 0
         O, me, cm = modelos[k]
         h = bv.ray_cast(Vector((x, y, 5000.0)), Vector((0, 0, -1))) if bv else (None, None)
         z = (h[0].z if h[0] is not None else z) + dz
@@ -1761,7 +1765,7 @@ def construir_objetos(d, J, col):
                     nr = nr.normalized() * 0.638 + Vector((0, 0, 0.77))
                 ob.rotation_euler = (Vector((0, 0, 1)).rotation_difference(nr) @ Quaternion((0, 0, 1), giro)).to_euler()
             else:
-                ob.rotation_euler = (0, 0, giro)
+                ob.rotation_euler = (Quaternion((0, 0, 1), giro) @ Quaternion((0, 1, 0), -pend)).to_euler() if pend else (0, 0, giro)
             ob.scale = (s, s, s)
             col.objects.link(ob)
             if q:
@@ -1771,7 +1775,15 @@ def construir_objetos(d, J, col):
                 ob["rbr_tipo"] = "objeto"
         dx, alto, dy = O["dim"]
         an, al, c = max(dx, dy) * s, alto * s, O["colision"]
-        if c == "arbol":
+        if O.get("sombras") is not None:
+            cg, sg = math.cos(giro), math.sin(giro)
+            for q in O["sombras"]:
+                px, py = x + (q[1] * cg - q[2] * sg) * s, y + (q[1] * sg + q[2] * cg) * s
+                if q[0] == "copa":
+                    SOMBRAS.append(("copa", px, py, q[3] * s, q[4] * s, q[5] * s, q[6], 0))
+                else:
+                    SOMBRAS.append(("caja", px, py, q[3] * s, q[4] * s, q[6] * s, giro, q[5] * s, q[7]))
+        elif c == "arbol":
             SOMBRAS.append(("copa", x, y, 0.62 * al, 0.42 * an, 0.36 * al, 0.85, max(0.08, O["radio"] * s)))
         elif c in ("arbusto", "roca"):
             SOMBRAS.append(("copa", x, y, 0.42 * al, 0.42 * an, 0.45 * al, 1.0 if c == "roca" else 0.85, 0))

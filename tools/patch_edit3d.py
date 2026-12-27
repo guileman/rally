@@ -15,8 +15,11 @@ def leer_js():
         pre.append({"id": ident, "nombre": nombre, "col": col, "radio": radio, "ver": hashlib.sha1(b).hexdigest()[:8], "b64": base64.b64encode(b).decode()})
     # vegetación y rocas armadas con tools/vegetacion (fotos de ambientCG, CC0)
     V = json.load(open(os.path.join(ROOT, "src/edit3d/objetos/vegetacion.json"), encoding="utf-8"))
+    Y = json.load(open(os.path.join(ROOT, "src/edit3d/objetos/rally.json"), encoding="utf-8"))   # tools/vegetacion/rally.py
+    V["tex"].update(Y["tex"])
+    V["obj"] += Y["obj"]
     for o in V["obj"]:
-        h = hashlib.sha1((o["geo"] + "".join(V["tex"][m["t"]] for m in o["mats"]) + json.dumps([o["dim"], o["cat"], o["suelo"]])).encode()).hexdigest()[:8]
+        h = hashlib.sha1((o["geo"] + "".join(V["tex"][m["t"]] for m in o["mats"]) + json.dumps([o["dim"], o["cat"], o["suelo"]] + [o.get(k) for k in ("mira", "linea", "somb", "patas", "col") if o["cat"] in ("largada", "borde", "campo", "publico")])).encode()).hexdigest()[:8]
         pre.append({**o, "ver": h})
     js = open(os.path.join(ROOT, "src/edit3d/edit3d.js"), encoding="utf-8").read()
     js += open(os.path.join(ROOT, "src/edit3d/relieve.js"), encoding="utf-8").read()

@@ -17,7 +17,8 @@ Generá un tramo con **Generar circuito y conducir** (o **Test rápido**) y, con
 - **Insertar y mover** objetos propios (`.glb`, `.fbx`, `.obj`, `.stl`), con tamaño real y colisión.
 - **Biblioteca incluida** de árboles, arbustos, pastos y rocas (12 a 560 triángulos, fotos de [ambientCG](https://ambientcg.com), CC0; se arman con `tools/vegetacion`).
 - **Brochas** de piedras y vegetación, con mezclas de especies, y modo borrar.
-- **Camino:** repetir un objeto a lo largo de la pista.
+- **Camino:** armar largada y llegada con un botón; cinta, vallas y alambrado entre dos puntos marcados, siguiendo curvas y pendientes; o repetir un objeto a lo largo de la pista.
+- **Objetos de rally:** 25 modelos propios (arcos, controles, vallas, fardos, público…), hechos con `tools/vegetacion/rally.py`.
 - **Texturas** propias para la pista, las piedras y cada zona de terreno.
 
 ## Exportar a RBR sin abrir Blender
