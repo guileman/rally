@@ -5,6 +5,7 @@
     c_ripio_fino: { nombre: "Ripio compactado", g: "Ripio", surf: 0, piso: "GRAVEL_FINE_SHALLOW", suelo: "GRAVEL" },
     c_ripio_suelto: { nombre: "Ripio suelto", g: "Ripio", surf: 0, piso: "GRAVEL_COARSE_DEEP", suelo: "GRAVEL" },
     c_ripio_tierra: { nombre: "Ripio con tierra", g: "Ripio", surf: 0, piso: "GRAVEL_MEDIUM_SHALLOW", otro: "DIRT_HARD", suelo: "GRAVEL" },
+    c_ripio_gris: { nombre: "Ripio gris partido", g: "Ripio", surf: 0, piso: "GRAVEL_MEDIUM_SHALLOW", otro: "DIRT_HARD", suelo: "GRAVEL" },
     c_tierra: { nombre: "Tierra compactada", g: "Tierra", surf: 1, piso: "DIRT_HARD", suelo: "DIRT" },
     c_tierra_huellas: { nombre: "Tierra blanda con huellas", g: "Tierra", surf: 1, piso: "DIRT_SOFT", suelo: "DIRT" },
     c_pav_nuevo: { nombre: "Pavimento nuevo", g: "Pavimento", surf: 4, piso: "TARMAC_FINE_CLEAN", suelo: "ASPHALT" },
@@ -16,6 +17,7 @@
     c_ripio_fino: [[178, 147, 115], [172, 134, 100]],
     c_ripio_suelto: [[172, 146, 118], [170, 130, 95]],
     c_ripio_tierra: [[174, 142, 110], [168, 128, 93]],
+    c_ripio_gris: [[162, 157, 152], [182, 171, 161]],
     c_tierra: [[172, 140, 108], [168, 129, 95]],
     c_tierra_huellas: [[160, 128, 98], [152, 114, 82]],
     c_pav_nuevo: [[168, 141, 113], [160, 122, 88]],
@@ -41,24 +43,61 @@
     }
     tr.sort((a, b) => a[2] - b[2]);
     for (const [off, v, r, g, as, ct, fa, fb, lu] of tr) {
-      const X = (off / W + 0.5) * S, Y = (1 - v) * S, R = r * px, e = Math.ceil(R * 1.9 + 2), co = Math.cos(g), si = Math.sin(g), C = G5[P5.findIndex((q) => ct <= q)], k0 = 0.86 + 0.28 * lu, ca = Math.cos(fa), sa = Math.sin(fa), bo = Math.max(0.12, 1 / R);
-      for (let y = Math.floor(Y - e); y <= Y + e; y++) for (let x = Math.max(0, Math.floor(X - e)); x <= Math.min(S - 1, X + e); x++) {
-        const p = (((y % S) + S) % S * S + x) * 4;
-        const cubre = (dx, dy) => {
-          const a = (dx * co + dy * si) / R, b = (-dx * si + dy * co) / (R * as), t = Math.atan2(b, a);
-          return Math.hypot(a, b) / (1 + 0.13 * Math.sin(2 * t + fa) + 0.1 * Math.sin(3 * t + fb) + 0.05 * Math.sin(5 * t + fa + fb));
-        };
-        const dx = x + 0.5 - X, dy = y + 0.5 - Y, d = cubre(dx, dy), sd = cubre(dx - R * 0.38, dy - R * 0.38);
-        const so = 0.5 * (1 - rlSS(0.75, 1.35, sd));
-        if (so > 0) for (let c = 0; c < 3; c++) D[p + c] *= 1 - so;
-        if (d >= 1 + bo) continue;
-        // luz desde arriba a la izquierda; una arista parte la piedra en dos caras
-        const nx = dx / R, ny = dy / R, ar = nx * ca + ny * sa, l = k0 * (1.02 - 0.3 * (nx + ny) * 0.7 - 0.16 * rlSS(0.1, 0.22, ar) - 0.16 * rlSS(0.7, 1, d)) * (0.93 + 0.14 * rlHash(x, y, 77)), al = 1 - rlSS(1 - bo, 1 + bo, d);
-        for (let c = 0; c < 3; c++) D[p + c] += (C[c] * l - D[p + c]) * al;
-      }
+      cmPiedra(D, S, (off / W + 0.5) * S, (1 - v) * S, r * px, g, as, G5[P5.findIndex((q) => ct <= q)], 0.86 + 0.28 * lu, fa, fb, 0.5, 1, 0);
     }
   }
-  var cmCorto = (n) => n.replace("Pavimento", "Pav.").replace("Tierra compactada", "Tierra firme").replace("Tierra blanda con huellas", "T. blanda").replace("Ripio compactado", "R. firme").replace("Ripio suelto", "R. suelto").replace("Ripio con tierra", "R. y tierra");
+  /** Dibuja una piedra: centro y radio en píxeles, giro, aplastado, color, luz, dos fases del contorno, sombra al pie, opacidad y
+      cantidad de lados (0 = canto rodado). */
+  function cmPiedra(D, S, X, Y, R, g, as, C, k0, fa, fb, som, op, lad, vol = 1) {
+    const e = Math.ceil(R * 1.9 + 2), co = Math.cos(g), si = Math.sin(g), ca = Math.cos(fa), sa = Math.sin(fa), bo = Math.max(0.12, 1 / R), pa = lad ? 6.2832 / lad : 0;
+    const cubre = (dx, dy) => {
+      const a = (dx * co + dy * si) / R, b = (-dx * si + dy * co) / (R * as), t = Math.atan2(b, a), d = Math.hypot(a, b);
+      if (!lad) return d / (1 + 0.13 * Math.sin(2 * t + fa) + 0.1 * Math.sin(3 * t + fb) + 0.05 * Math.sin(5 * t + fa + fb));
+      const u = ((t + fb + 0.3 * Math.sin(t + fa) + 12.5664) % pa) - pa / 2;
+      return d * Math.cos(u) / (1.12 * Math.cos(pa / 2) + 0.1 * Math.sin(2 * t + fa));
+    };
+    for (let y = Math.floor(Y - e); y <= Y + e; y++) for (let x = Math.max(0, Math.floor(X - e)); x <= Math.min(S - 1, X + e); x++) {
+      const p = (((y % S) + S) % S * S + x) * 4, dx = x + 0.5 - X, dy = y + 0.5 - Y;
+      if (dx * dx + dy * dy > e * e) continue;
+      const d = cubre(dx, dy);
+      if (som > 0) {
+        const so = som * (1 - rlSS(0.75, 1.35, cubre(dx - R * 0.38, dy - R * 0.38)));
+        if (so > 0) for (let c = 0; c < 3; c++) D[p + c] *= 1 - so;
+      }
+      if (d >= 1 + bo) continue;
+      // luz desde arriba a la izquierda; una arista parte la piedra en dos caras
+      const nx = dx / R, ny = dy / R, ar = nx * ca + ny * sa, l = k0 * (1.02 - vol * (0.3 * (nx + ny) * 0.7 + 0.16 * rlSS(0.1, 0.22, ar) + 0.16 * rlSS(0.7, 1, d))) * (0.93 + 0.14 * rlHash(x, y, 77)), al = op * (1 - rlSS(1 - bo, 1 + bo, d));
+      for (let c = 0; c < 3; c++) D[p + c] += (C[c] * l - D[p + c]) * al;
+    }
+  }
+  // cada tramo del ripio gris tiene su carácter: parejo, muy pedregoso, terroso y con la huella corrida
+  var CM_GRIS = [0, 0.2, -0.2, 0.05];
+  /** Cuánta piedra partida hay en un punto, 0..1: se junta en el medio y en los bordes, falta donde pisan las ruedas y va en
+      manchones. ao = distancia al eje, hu = huella, n2 y n4 = ruidos del tramo. */
+  var cmPartida = (ao, hw, hu, n2, n4, ca) => Math.max(0.12, Math.min(1, 0.6 + 0.25 * rlSS(hw * 0.6, hw * 0.95, ao) + 0.12 * (1 - rlSS(0.2, 0.5, ao)) - (0.44 - ca * 0.8) * hu + (n2 - 0.5) * 1.2 + (n4 - 0.5) * 0.8 + ca));
+  /** Piedra partida gris incrustada en la tierra, de 5 mm a 5 cm, con algunas sueltas, blancas y pedacitos de ladrillo. */
+  function cmPartido(D, S, W, hw, va, G, f2, f4) {
+    const px = S / W, PAL = [[130, 133, 137], [152, 152, 150], [110, 113, 118], [168, 163, 156], [90, 93, 98], [140, 122, 108], [232, 227, 220], [198, 124, 96]], PP = [0.3, 0.55, 0.74, 0.87, 0.93, 0.965, 0.992, 1];
+    const n = Math.round(1900 * W * W), tr = [];
+    for (let i = 0; i < n; i++) {
+      const u = rlHash(i, 1, 900), punta = u < 0.12, s = punta ? 900 : 940 + va * 37, H = (q) => rlHash(i, q, s);
+      const v = punta ? (H(2) - 0.5) * 0.12 : 0.06 + 0.88 * H(2), off = (H(3) - 0.5) * W, vm = (v + 1) % 1;
+      const w1 = 0.1 * Math.sin(6.2832 * (v + 0.13)) + 0.05 * Math.sin(6.2832 * (3 * v + 0.4)), w2 = 0.09 * Math.sin(6.2832 * (v + 0.3)) + 0.05 * Math.sin(6.2832 * (2 * v + 0.7)), hu = 1 - rlSS(0.2, 0.62, Math.min(Math.abs(off + 0.8 + w1), Math.abs(off - 0.8 + w2)));
+      const p = Math.min(G - 1, vm * G | 0) * G + Math.min(G - 1, (off / W + 0.5) * G | 0), de = cmPartida(Math.abs(off), hw, hu, f2[p], f4[p], CM_GRIS[va % 4] * cmVent(vm));
+      if (H(4) > de) continue;
+      const g = H(5), r = 0.003 + 0.0058 * H(6) + 0.015 * g * g * g * g;
+      // las grandes y las de los manchones quedan sueltas arriba; el resto, tapadas a medias por el polvo
+      tr.push([off, v, r, H(7), H(8), H(9), H(10), H(11), H(12), H(13) < 0.08 + 0.3 * de * de]);
+    }
+    tr.sort((a, b) => a[9] - b[9] || a[2] - b[2]);
+    const C = [0, 0, 0];
+    for (const [off, v, r, a, b, ct, fa, fb, lu, su] of tr) {
+      const Q = PAL[PP.findIndex((q) => ct <= q)], po = su ? 0.05 : 0.12 + 0.4 * a, R = r * px;
+      C[0] = Q[0] + (182 - Q[0]) * po, C[1] = Q[1] + (171 - Q[1]) * po, C[2] = Q[2] + (161 - Q[2]) * po;
+      cmPiedra(D, S, (off / W + 0.5) * S, (1 - v) * S, R, a * 6.2832, 0.55 + 0.42 * b, C, 0.88 + 0.26 * lu, fa * 6.2832, fb * 6.2832, su ? 0.42 : 0.16, Math.min(1, R / 1.3), 4 + (b * 3 | 0), su ? 0.9 : 0.5);
+    }
+  }
+  var cmCorto = (n) => n.replace("Pavimento", "Pav.").replace("Tierra compactada", "Tierra firme").replace("Tierra blanda con huellas", "T. blanda").replace("Ripio compactado", "R. firme").replace("Ripio suelto", "R. suelto").replace("Ripio gris partido", "R. gris").replace("Ripio con tierra", "R. y tierra");
   var CM_NV = 4, CM_BORDE = 0.9, cmCache = /* @__PURE__ */ new Map();
   /** Qué tramo va en cada lugar: al azar, sin repetir el anterior ni el previo. */
   var cmOrden = (() => {
@@ -272,13 +311,22 @@
             }
             if (viejo && ao < hw) cuenta[(yy * 16 / S | 0) * 16 + (x * 16 / S | 0)] += m;
           } else {
-            const suelto = id === "c_ripio_suelto", mezcla = id === "c_ripio_tierra", tierra = CM[id].g === "Tierra", fl = id === "c_tierra_huellas";
+            const suelto = id === "c_ripio_suelto", mezcla = id === "c_ripio_tierra", tierra = CM[id].g === "Tierra", fl = id === "c_tierra_huellas", grisP = id === "c_ripio_gris";
             toma(R, x, yy, n1, u3, 1);
             const hr = hOut;
             toma(T, x, yy, 1 - n1, o3, 2);
             const ht = hOut, bo = ss(hw * 0.72, hw, ao);
             let t, l = 1 + (n4 - 0.5) * 0.22;
-            if (!tierra) {
+            if (grisP) {
+              // arenilla gris entre las piedras y tierra clara y lisa en la huella; las piedras se dibujan después
+              const de = cmPartida(ao, hw, hu, n2, n4, CM_GRIS[va % 4] * ve);
+              t = ss(-0.14, 0.14, 0.62 - 0.62 * de + (n3 - 0.5) * 0.7 - (hr - 0.5) * 0.9);
+              // la tierra apisonada es lisa: casi sin grietas ni terrones, con arena fina
+              const gr = 0.94 + 0.12 * rlHash(x, y, 311 + va);
+              for (let c = 0; c < 3; c++) o3[c] = (T.me[c] + (o3[c] - T.me[c]) * 0.28) * gr;
+              l = 1 + (n4 - 0.5) * 0.14 + (n3 - 0.5) * 0.1 + 0.03 * hu;
+              if (de < 0.42) cuenta[(yy * 16 / S | 0) * 16 + (x * 16 / S | 0)]++;
+            } else if (!tierra) {
               // el ripio se junta en el medio y en los bordes; en la huella asoma la tierra
               t = ss(-0.12, 0.12, (suelto ? -0.3 + hu * 0.75 : mezcla ? 0.1 + hu * 0.5 : 0.02 + hu * 0.8) + (n2 - 0.5) * (mezcla ? 3.4 : 1.1) - hr * (suelto ? 0.8 : 1));
               l *= suelto ? 1.05 - 0.1 * hu : 1 + 0.07 * hu;
@@ -289,7 +337,7 @@
               t = 1 - ss(-0.06, 0.06, hr - (fl ? 1 : 0.92) + (n3 - 0.5) * 0.35 + (n2 - 0.5) * 0.7 + bo * 0.25 - hu * 0.3);
               l *= fl ? 0.93 - 0.02 * hu : 1 + 0.08 * hu;
             }
-            const q = tierra ? [1, 1, 1] : kt;
+            const q = tierra || grisP ? [1, 1, 1] : kt;
             r = (u3[0] * (1 - t) + o3[0] * q[0] * t) * l, g = (u3[1] * (1 - t) + o3[1] * q[1] * t) * l, b = (u3[2] * (1 - t) + o3[2] * q[2] * t) * l;
             if (fl) {
               // marcas de neumático del mismo color que la tierra: solo se ve el relieve del taco, y a tramos
@@ -308,6 +356,7 @@
         }
         if ((y & 63) === 0) await expYield();
       }
+      id === "c_ripio_gris" && cmPartido(D, S, W, hw, va, G, f2, f4);
       CM_PIED[id] && cmPiedras(D, S, W, hw, va, id);
       for (let p = 0; p < S * S; p += 7) tot[0] += D[p * 4], tot[1] += D[p * 4 + 1], tot[2] += D[p * 4 + 2];
       cx.putImageData(im, 0, 0);
