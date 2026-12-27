@@ -747,7 +747,7 @@
   function ed3Azar() {
     const L = ed3.mezcla ? [...ed3.mz].filter((id) => ED3_VEG[id] || ed3.lib.has(id)) : [];
     if (!L.length) return ed3.ref;
-    const W = L.map((id) => ed3.lib.get(id)?.peso || ED3_PESO[ed3CatDe(id)] || 1);
+    const W = L.map((id) => (ed3.lib.get(id)?.peso || ED3_PESO[ed3CatDe(id)] || 1) * (ed3.mzp[id] ?? 1));
     let r = Math.random() * W.reduce((a, b) => a + b, 0);
     for (let i = 0; i < L.length; i++) if ((r -= W[i]) <= 0) return L[i];
     return L[0];
@@ -772,7 +772,7 @@
       const s = u.min + (u.max - u.min) * Math.pow(Math.random(), roca ? 2 : 1), rad = roca ? s / 2 : 0;
       if (u.evitar && ed3Road(px, pz) < hw + rad) continue;
       const dm = roca ? s * 0.45 : 0.5 / Math.sqrt(u.dens / 100);
-      const ct = roca ? null : ed3CatDe(ref), sep = roca ? 0 : Math.max((ed3.lib.get(ref)?.sep || ED3_SEP[ct] || 2.5) * s, u.que === "veg" && !ed3.mezcla ? dm : 0);
+      const ct = roca ? null : ed3CatDe(ref), sep = roca ? 0 : Math.max((ed3.lib.get(ref)?.sep || ED3_SEP[ct] || 2.5) * s, u.que !== "piedras" && !ed3.mezcla ? dm : 0);
       if (cer.some((t) => {
         const d = Math.hypot(t.x - px, t.z - pz);
         return roca ? d < dm + t.s * 0.45 : d < (ed3CatDe(t.ref) === ct ? sep : ct === "pastos" || ed3CatDe(t.ref) === "pastos" ? 0.35 : 1);
@@ -1360,12 +1360,23 @@
   }
   // ---- panel
   ed3.mz = new Set();
+  // cuánto sale de cada uno en la mezcla: 0,3 poco · 1 normal · 3 mucho
+  ed3.mzp = {};
   ed3.mezcla = false;
   ed3.br = { que: "piedras", radio: 6, dens: 12, min: 0.3, max: 1.5, hund: 0.3, vari: 1, evitar: true, colMin: 0.5 };
   ed3.bo = { que: "todo", radio: 6, auto: true };
   ed3.lnA = null;
   ed3.al = { lado: "der", dist: 2, paso: 10, desde: 0, hasta: 100, giro: 0, azar: false };
+  var ED3_VERDE = ["arboles", "arbustos", "pastos", "lejos"];
   function ed3Tool(t) {
+    // Vegetación y Piedras son la misma brocha con distinta carga
+    if (t === "ve" || t === "br") {
+      const u = ed3.br, ant = u.que;
+      ed3.brG = ed3.brG || { veg: { radio: 7, dens: 25, min: 0.8, max: 1.25 }, piedras: { radio: 6, dens: 12, min: 0.3, max: 1.5 }, obj: { radio: 10, dens: 1, min: 0.9, max: 1.1 } };
+      const q = t === "ve" ? "veg" : ant === "obj" ? "obj" : "piedras";
+      ed3BrQue(q);
+      t = "br";
+    } else ed3.mezcla = ed3.tool === "br" ? false : ed3.mezcla;
     ed3.tool = t;
     // en Camino la biblioteca arranca mostrando lo que va al borde
     if (t === "al" && !ed3.fc) ed3.fc = "borde", ed3.fcA = true;
@@ -1379,6 +1390,22 @@
     }
     ed3.ring && (ed3.ring.visible = false);
     ed3Ui();
+  }
+  /** Cambia la carga de la brocha: cada una recuerda su tamaño, densidad y modo. */
+  function ed3BrQue(q) {
+    const u = ed3.br, G = ed3.brG, K = ["radio", "dens", "min", "max"];
+    if (u.que !== q) {
+      for (const k of K) G[u.que][k] = u[k];
+      G[u.que].mez = ed3.mezcla, G[u.que].ref = ed3.ref;
+      Object.assign(u, Object.fromEntries(K.map((k) => [k, G[q][k]])), { que: q });
+      ed3.mezcla = !!G[q].mez;
+      if (G[q].ref) ed3.ref = G[q].ref;
+    } else if (ed3.tool !== "br") ed3.mezcla = !!G[q].mez;
+    // que siempre haya algo elegido para empezar a pintar
+    const c = ed3.ref && (ED3_VEG[ed3.ref] || ed3.lib.has(ed3.ref)) ? ed3CatDe(ed3.ref) : "", ve = ED3_VERDE.includes(c);
+    if (q === "veg" && !ve) ed3.ref = ed3.lib.has("v_pasto_verde") ? "v_pasto_verde" : "_arbusto";
+    if (q === "obj" && (!c || ve)) ed3.ref = ed3.lib.has("v_roca") ? "v_roca" : ed3.ref;
+    if (ed3.fc && ED3_VERDE.includes(ed3.fc) !== (q === "veg")) ed3.fc = "";
   }
   function ed3Count() {
     const e = document.getElementById("ed3cnt");
@@ -1395,7 +1422,7 @@
   function ed3Ui() {
     const box = document.getElementById("ed3body");
     if (!box || !ed3.on) return;
-    document.querySelectorAll("#ed3tabs button").forEach((b) => b.classList.toggle("on", b.dataset.t === ed3.tool));
+    document.querySelectorAll("#ed3tabs button").forEach((b) => b.classList.toggle("on", b.dataset.t === (ed3.tool === "br" && ed3.br.que === "veg" ? "ve" : ed3.tool)));
     document.getElementById("ed3undo").disabled = !ed3.undo.length;
     document.getElementById("ed3redo").disabled = !ed3.redo.length;
     const E = (t, p = {}, ...c) => {
@@ -1465,19 +1492,41 @@
       const G2 = {};
       for (const id in ED3_VEG) (G2[id === "_arbol" ? "arboles" : "arbustos"] ||= []).push([id, ED3_VEG[id].nombre, null]);
       for (const o of ed3.lib.values()) (G2[ed3Cat(o)] ||= []).push([o.id, o.nombre, o.thumb]);
-      for (const [c, n] of ED3_CATS) {
+      const cats = veg === true ? ED3_CATS.filter((c) => ED3_VERDE.includes(c[0]) === (ed3.br.que === "veg")) : ED3_CATS;
+      for (const [c, n] of cats) {
         if (!G2[c] || ed3.fc && ed3.fc !== c) continue;
         const g = E("div", { className: "ed3g" });
         // los simples (cono) van al final
         for (const [id, nom2, th] of G2[c].sort((a, b) => (a[2] ? 0 : 1) - (b[2] ? 0 : 1))) g.append(E("button", { className: act(id) ? "on" : "", title: nom2, onclick: toca(id, c) }, th ? E("img", { src: th, alt: "", loading: "lazy" }) : E("i", { textContent: id === "_arbol" ? "🌲" : "🌿" }), E("span", { textContent: nom2 })));
-        C2.push(H(n), g);
+        const ids = G2[c].filter((q) => q[2]).map((q) => q[0]), to = ids.length && ids.every((id) => S2.has(id));
+        C2.push(H(n), mz && ids.length > 1 && E("div", { className: "ed3b" }, btn(to ? "Desmarcar todos" : "Marcar todos", () => {
+          for (const id of ids) to ? S2.delete(id) : S2.add(id);
+          if (veg === true && !to && S2.size === ids.length) {
+            const q = ED3_CATS.find((e) => e[0] === c);
+            ed3.br.dens = q[2], ed3.br.radio = q[3];
+          }
+          ed3Ui();
+        })), g);
       }
-      const mixs = E("div", { className: "ed3b" }, ...ED3_MIX.map(([n, d, r, L]) => btn(n, () => {
+      const mixs = E("div", { className: "ed3b" }, ...ED3_MIX.filter(([n]) => veg !== true || n === "Pedregal" === (ed3.br.que === "obj")).map(([n, d, r, L]) => btn(n, () => {
         ed3.mezcla = true;
         ed3.mz = new Set(L.filter((id) => ed3.lib.has(id)));
+        ed3.mzp = {};
         if (veg === true) ed3.br.dens = d, ed3.br.radio = r;
         ed3Ui();
       })));
+      // lo marcado, con cuánto sale de cada uno
+      const N3 = [[0.3, "Poco"], [1, "Normal"], [3, "Mucho"]], marc = mz && S2.size ? E("div", { className: "ed3m" }, ...[...S2].filter((id) => ED3_VEG[id] || ed3.lib.has(id)).map((id) => {
+        const o = ed3.lib.get(id), n = o ? o.nombre : ED3_VEG[id].nombre, s = E("select", { "aria-label": "Cantidad de " + n }, ...N3.map(([a, b]) => E("option", { value: a, textContent: b })));
+        s.value = ed3.mzp[id] ?? 1;
+        s.onchange = () => ed3.mzp[id] = +s.value;
+        return E("div", {}, o && o.thumb ? E("img", { src: o.thumb, alt: "" }) : E("i", { textContent: "🌿" }), E("span", { textContent: n }), s, E("button", { textContent: "✕", title: "Quitar " + n, onclick: () => (S2.delete(id), ed3Ui()) }));
+      })) : null;
+      if (veg === true) return [E("div", { className: "ed3s" }, ...[[false, "Un solo tipo"], [true, "Varios al azar"]].map(([v, t]) => E("button", { textContent: t, className: mz === v ? "on" : "", onclick: () => {
+        if (v && !S2.size && ed3.ref) S2.add(ed3.ref);
+        ed3.mezcla = v;
+        ed3Ui();
+      } }))), hint(mz ? S2.size ? "Se reparten al azar entre los marcados, con giro y tamaño distintos. Tocá abajo para marcar o desmarcar." : "Marcá abajo los que querés mezclar, o elegí una mezcla armada." : "Pintando: " + (ed3.lib.get(ed3.ref)?.nombre || ED3_VEG[ed3.ref]?.nombre || "elegí uno abajo") + "."), mz && mixs, mz && marc, sel("Mostrar", [["", "Todo"], ...cats.map((c) => [c[0], c[1]])], ed3.fc || "", (v) => (ed3.fc = v, ed3Ui())), ...C2.filter(Boolean), ...mz ? [] : ficha()];
       return [H("Biblioteca de objetos"), btn("＋ Cargar objeto 3D", () => pick(SUPPORTED_EXT.map((e) => "." + e).concat([".mtl", ".bin", ".png", ".jpg", ".jpeg"]).join(","), true, async (f) => {
         const o = await ed3AddObj(f);
         ed3.ref = o.id;
@@ -1523,33 +1572,38 @@
     } else if (ed3.tool === "ins") C.push(hint(ed3.ref ? "Tocá el terreno para colocar el objeto elegido." : "Elegí un objeto y tocá el terreno para colocarlo."), ...lib());
     else if (ed3.tool === "br") {
       const u = ed3.br;
-      const set = (q) => {
-        if (q === u.que) return;
-        const p = q === "piedras";
-        Object.assign(u, { que: q, radio: p ? 6 : 12, dens: p ? 12 : 2, min: p ? 0.3 : 0.8, max: p ? 1.5 : 1.2 });
-      };
-      C.push(sel("Brocha de", [["piedras", "Piedras"], ["veg", "Vegetación / objetos"]], u.que, (v) => (set(v), ed3Ui())), num("Radio", u, "radio", 1, ED3_RMAX, 0.5, " m"));
+      const LB = u.que === "piedras" ? [] : lib(true);
+      // primero qué se pinta (un tipo o varios) y después las medidas
+      u.que === "veg" ? C.push(H("Brocha de vegetación"), ...LB.splice(0, 2)) : C.push(sel("Brocha de", [["piedras", "Piedras"], ["obj", "Rocas y objetos de la biblioteca"]], u.que, (v) => (ed3BrQue(v), ed3Ui())));
+      C.push(num("Radio", u, "radio", 1, ED3_RMAX, 0.5, " m"));
       C.push(num("Densidad", u, "dens", 0.2, 60, 0.2, " /100 m²"), num("Tamaño mínimo", u, "min", 0.1, 5, 0.1, u.que === "piedras" ? " m" : "×", () => u.max = Math.max(u.max, u.min)), num("Tamaño máximo", u, "max", 0.1, 6, 0.1, u.que === "piedras" ? " m" : "×", () => u.min = Math.min(u.min, u.max)));
       if (u.que === "piedras") C.push(num("Enterradas", u, "hund", 0, 0.7, 0.05, ""), num("Variación", u, "vari", 0, 1, 0.1, ""), num("Chocan desde", u, "colMin", 0.1, 6, 0.1, " m"));
-      C.push(chk("No pintar sobre el camino", u, "evitar"), hint(u.que === "piedras" ? "Las piedras más chicas que «Chocan desde» son decorativas. La textura se elige en la pestaña Texturas." : "Pinta el objeto elegido abajo, o varios mezclados."));
-      if (u.que === "veg") C.push(...lib(true));
+      C.push(chk("No pintar sobre el camino", u, "evitar"), hint(u.que === "piedras" ? "Las piedras más chicas que «Chocan desde» son decorativas. La textura se elige en la pestaña Texturas." : "Arrastrá con el botón izquierdo sobre el terreno para pintar."));
+      if (u.que !== "piedras") C.push(...LB);
       C.push(hint("Botón izquierdo = pintar · rueda = tamaño de la brocha · Ctrl + rueda = acercar · derecho = girar · W A S D = moverse."));
     } else if (ed3.tool === "bo") {
       const u = ed3.bo;
       C.push(sel("Borrar", [["todo", "Todo"], ["piedras", "Piedras"], ["veg", "Árboles y arbustos"], ["obj", "Casas y objetos"]], u.que, (v) => u.que = v), num("Radio", u, "radio", 1, ED3_RMAX, 0.5, " m"), chk("Borrar también lo que generó el mapa", u, "auto"), hint("Pasá la brocha roja por la base de lo que querés quitar. Con Ctrl+Z vuelve."), hint("Botón izquierdo = borrar · rueda = tamaño de la brocha · Ctrl + rueda = acercar · derecho = girar · W A S D = moverse."));
       if (ed3.bor.length) C.push(btn("Recuperar todo lo del mapa", () => (ed3Do(() => ed3.bor = []), ed3Auto(), ed3Ui())));
     } else if (ed3.tool === "re") {
-      const u = ed3.re, sb = u.o === "s" || u.o === "b", ro = ED3_ROCAS.has(u.f);
-      C.push(sel("Acción", [["s", "Subir"], ["b", "Bajar / excavar"], ["a", "Aplanar"], ["u", "Suavizar"]], u.o, (v) => (u.o = v, ed3Ui())), sel("Mueve", [["t", "Solo el terreno"], ["p", "La pista (todo el ancho)"], ["a", "Terreno y pista juntos"]], u.d, (v) => (u.d = v, ed3Ui())));
+      const u = ed3.re, sb = u.o === "s" || u.o === "b", er = u.o === "e", ro = ED3_ROCAS.has(u.f);
+      // cada erosión arranca con su medida; al salir vuelven las de antes
+      const eros = (o) => {
+        if (o === "e") u.g0 = u.g0 || [u.h, u.radio], [u.radio, u.h] = ED3_EROS[u.e].slice(2);
+        else if (u.g0) [u.h, u.radio] = u.g0, u.g0 = null;
+      };
+      C.push(sel("Acción", [["s", "Subir"], ["b", "Bajar / excavar"], ["e", "Erosión por agua"], ["a", "Aplanar"], ["u", "Suavizar"]], u.o, (v) => (eros(u.o = v), ed3Ui())), sel("Mueve", [["t", "Solo el terreno"], ["p", "La pista (todo el ancho)"], ["a", "Terreno y pista juntos"]], u.d, (v) => (u.d = v, ed3Ui())));
       if (sb) C.push(sel("Forma", Object.entries(ED3_FORMAS), u.f, (v) => {
         // las rocas que asoman son bajas y van sobre la pista
         if (v === "aflora") u.h0 = u.f === v ? u.h0 : u.h, u.h = 0.15, u.d === "t" && (u.d = "p"), u.radio = Math.min(u.radio, 4), u.o = "s";
         else if (u.f === "aflora") u.h = u.h0 || 2;
         u.f = v, ed3Ui();
       }), u.f === "aflora" ? num("Altura", u, "h", 0.03, 0.6, 0.01, " m") : num(u.o === "s" ? "Altura" : "Profundidad", u, "h", 0.1, 25, 0.1, " m"));
+      if (er) C.push(sel("Forma", Object.entries(ED3_EROS).map(([k, q]) => [k, q[0]]), u.e, (v) => (u.e = v, eros("e"), ed3Ui())), num(ED3_EROS[u.e][1] === "s" ? "Altura" : "Profundidad", u, "h", 0.05, u.e === "surcos" ? 1.5 : 25, 0.05, " m"));
       C.push(num("Radio", u, "radio", 1, ED3_RMAX, 0.5, " m"));
+      if (er) C.push(chk("Pintar tierra erosionada", u, "lava"));
       if (u.o === "s" && ro) C.push(chk("Pintar textura de roca", u, "roca"));
-      C.push(hint(u.f === "aflora" && sb ? "Lajas irregulares que sobresalen del suelo, con su textura. «La pista» = solo sobre el camino; «Terreno y pista juntos» = también en la banquina. Pasá la brocha de a poco: más de 20 cm frena el auto." : { t: "El nivel de la pista no cambia: el relieve empieza en la banquina.", p: "La pista sube o baja pareja en todo su ancho, con taludes a los costados. Sirve para lomos, saltos y vados.", a: "Mueve todo lo que toca la brocha, incluida la pista." }[u.d]), hint(u.o === "a" ? "Lleva todo a la altura del punto donde empezás." : ro && sb && !ED3_FIJAS.has(u.f) ? "Un clic = una roca. Arrastrando, cada golpe deja una distinta." : "Dentro de un mismo trazo la altura no se acumula; para subir más, pasá otra vez."), hint("Rueda = tamaño · Ctrl + rueda = acercar · derecho = girar · Ctrl+Z deshace."));
+      C.push(hint(er ? ED3_EROS[u.e][4] : sb && /escalon|terrazas/.test(u.f) ? "Arrastrá: el desnivel queda a la derecha del trazo, y a la izquierda el suelo no cambia." : u.f === "aflora" && sb ? "Lajas irregulares que sobresalen del suelo, con su textura. «La pista» = solo sobre el camino; «Terreno y pista juntos» = también en la banquina. Pasá la brocha de a poco: más de 20 cm frena el auto." : { t: "El nivel de la pista no cambia: el relieve empieza en la banquina.", p: er || ED3_TRAZO.has(u.f) ? "Se marca solo sobre el camino, sin tocar los costados." : "La pista sube o baja pareja en todo su ancho, con taludes a los costados. Sirve para lomos, saltos y vados.", a: "Mueve todo lo que toca la brocha, incluida la pista." }[u.d]), hint(u.o === "a" ? "Lleva todo a la altura del punto donde empezás." : ro && sb && !ED3_FIJAS.has(u.f) ? "Un clic = una roca. Arrastrando, cada golpe deja una distinta." : "Dentro de un mismo trazo la altura no se acumula; para subir más, pasá otra vez."), hint("Rueda = tamaño · Ctrl + rueda = acercar · derecho = girar · Ctrl+Z deshace."));
     } else if (ed3.tool === "pi") {
       cmMinis();
       const gp = E("div", { className: "ed3g" }), bp = (id, n, im) => gp.append(E("button", { className: (ed3.pista || "") === id ? "on" : "", title: n, onclick: () => (ed3Do(() => ed3.pista = id || null), ed3Ground(), ed3Ui()) }, im ? E("img", { src: im, alt: "" }) : E("i", { textContent: id ? "…" : "🛰" }), E("span", { textContent: cmCorto(n) })));

@@ -19,6 +19,7 @@ Tocá **Generar circuito** y después **Editar en 3D** (o **Conducir**). El circ
 - **Insertar y mover** objetos propios (`.glb`, `.fbx`, `.obj`, `.stl`), con tamaño real y colisión.
 - **Biblioteca incluida** de árboles, arbustos, pastos y rocas (12 a 560 triángulos), más una versión lejana de cada uno (4 a 40 triángulos, una sola textura) para cubrir cerros (fotos de [ambientCG](https://ambientcg.com), CC0; se arman con `tools/vegetacion`).
 - **Suelo por ruido** (`src/edit3d/suelo.js`): tierra, pasto, bosque y roca en mosaicos de 8 m; las laderas de más de 60° salen de roca. Rocas que asoman en el camino con la brocha de relieve.
+- **Erosión por agua** (`src/edit3d/relieve.js`): cárcavas, surcos, cauces, barrancas y cerros con quebradas que siguen el trazo de la brocha, con su tierra erosionada. Brocha de vegetación de un tipo o de varios al azar, con proporciones.
 - **Brochas** de piedras y vegetación, con mezclas de especies, y modo borrar.
 - **Camino:** armar largada y llegada con un botón; cinta, vallas y alambrado entre dos puntos marcados, siguiendo curvas y pendientes; o repetir un objeto a lo largo de la pista.
 - **Tipos de pista:** 4 ripios, 2 tierras y 3 pavimentos generados por ruido, de borde a borde, en 4 tramos salteados que empalman entre sí (`src/edit3d/pista.js`); cada uno con su piso físico en RBR.

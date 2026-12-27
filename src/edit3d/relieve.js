@@ -3,7 +3,44 @@
   // relieve se evalúa en una grilla dispersa de 0,5 m que se suma a la altura del mundo (world.__esc.f); la pintura, en un
   // mapa (textura, peso) que usa el sombreador del terreno. Así deshacer, guardar y exportar parten siempre de lo mismo.
   var RL_D = 0.5, RL_N = 32;
-  var ED3_FORMAS = { loma: "Loma suave", meseta: "Meseta (cima plana)", pico: "Pico", escarpa: "Cerro rocoso", redonda: "Roca redondeada", angulosa: "Roca angulosa", capas: "Roca en capas", aflora: "Roca que asoma en el camino" };
+  var ED3_FORMAS = { loma: "Loma suave", meseta: "Meseta (cima plana)", pico: "Pico", escarpa: "Cerro rocoso", redonda: "Roca redondeada", angulosa: "Roca angulosa", capas: "Roca en capas", aflora: "Roca que asoma en el camino", escalon: "Escalón / talud (a un lado)", terrazas: "Terrazas (a un lado)", ondulado: "Ondulado irregular" };
+  // Erosión por agua: [nombre, sube o baja, radio, alto, ayuda]
+  var ED3_EROS = {
+    carcava: ["Cárcava (zanjón de paredes altas)", "b", 6, 2.5, "Zanjón sinuoso de paredes casi verticales, con entradas de agua a los costados. Arrastrá desde donde nace, ladera arriba, hacia abajo: se ensancha y se hace más hondo en el camino."],
+    surcos: ["Surcos de escurrimiento", "b", 6, 0.35, "Varios canalitos paralelos que se juntan y se separan. Arrastrá en el sentido de la pendiente. Con 10 a 15 cm sirve para un camino lavado por la lluvia: elegí «La pista»."],
+    cauce: ["Cauce de arroyo seco", "b", 9, 1.6, "Lecho ancho y casi plano, con bancos de arena, barrancas a los costados y un albardón bajo. Arrastrá a lo largo del arroyo."],
+    barranca: ["Barranca comida por el agua", "s", 14, 5, "Pared con entrantes y derrumbe al pie. Sube el terreno a la derecha del trazo; a la izquierda queda el bajo."],
+    quebradas: ["Cerro con quebradas", "s", 20, 9, "Un clic = un cerro surcado por quebradas que bajan desde la cima y se ramifican. Arrastrando sale una cadena."]
+  };
+  // formas que siguen el trazo: necesitan una dirección
+  var ED3_TRAZO = /* @__PURE__ */ new Set(["carcava", "surcos", "cauce", "barranca", "escalon", "terrazas"]);
+  /** Forma a lo largo del trazo. l = metros al costado (derecha positiva), s = metros recorridos, r = radio, z = semilla. */
+  function rlLargo(f, l, s, r, z) {
+    const N = (x, k) => rlRuido(x + 50, k * 17.3 + 0.5, z), y = l / r, cre = (x, k) => 1 - Math.abs(2 * N(x, k) - 1);
+    if (f === "carcava") {
+      const L = l - r * 0.5 * (N(s / (r * 1.7), 3) - 0.5), d = L < 0 ? 10 : 20, ri = cre(s / (r * 0.5), d), W = r * (0.36 + 0.2 * N(s / (r * 0.9), d + 1) + 0.36 * ri * ri * ri * ri) * (0.45 + 0.55 * rlSS(0, r * 3, s)), x = Math.abs(L) / W;
+      // pared parada arriba, derrumbe al pie y canal en el fondo
+      return x >= 1 ? 0 : (0.62 * (1 - rlSS(0.74, 1, x)) + 0.38 * (1 - Math.min(1, x / 0.8))) * (0.4 + 0.6 * rlSS(0, r * 4, s)) * (0.9 + 0.2 * N(s / (r * 0.4), 5));
+    }
+    if (f === "surcos") {
+      const P = Math.max(1.7, r / 3.5), q = l / P + 1.5 * (rlRuido(s / (P * 3.2) + 9, l / (P * 2.2) + 40, z) - 0.5), i = Math.floor(q), c = Math.abs(q - i - 0.5) * 2;
+      return (1 - rlSS(0.05, 0.85, c)) * (0.35 + 0.65 * N(s / (P * 5), 30 + i)) * (1 - rlSS(0.6, 1, Math.abs(y) + 0.25 * (N(s / r, 7) - 0.5)));
+    }
+    if (f === "cauce") {
+      const L = l - r * 0.5 * (N(s / (r * 2.2), 3) - 0.5), W = r * (0.58 + 0.2 * N(s / (r * 1.1), L < 0 ? 11 : 12)), x = Math.abs(L) / W;
+      if (x > 1) return x < 1.45 ? -0.09 * Math.sin((x - 1) / 0.45 * Math.PI) : 0;
+      return (1 - rlSS(0.7, 1, x)) * (0.82 + 0.18 * (1 - x)) - 0.3 * rlSS(0.52, 0.72, rlFbm(s / (r * 0.8) + 30, L / (r * 0.3) + 60, z)) * (1 - rlSS(0.45, 0.7, x));
+    }
+    if (f === "barranca") {
+      const ri = cre(s / (r * 0.38), 4), e = r * (0.3 * ri * ri * ri + 0.16 * (N(s / (r * 0.9), 5) - 0.5)), q = (l - e) / r;
+      if (q < 0) return 0.2 * Math.max(0, 1 + q / 0.2) ** 1.5 * (0.6 + 0.8 * N(s / (r * 0.25), 6));
+      return Math.max(0.2, rlSS(-0.03, 0.1, q)) * (0.92 + 0.16 * (rlFbm(s / (r * 0.4), l / (r * 0.4) + 70, z) - 0.5)) * (1 - rlSS(0.4, 1, y));
+    }
+    if (f === "escalon") return rlSS(-0.16, 0.16, y) * (1 - rlSS(0.45, 1, y));
+    // terrazas: cuatro escalones y bajada suave por atrás
+    const t = Math.max(0, Math.min(3.999, (y + 0.1 * (N(s / r, 8) - 0.5)) / 0.6 * 4)), e = Math.floor(t);
+    return y <= 0 ? 0 : (e + rlSS(0, 0.3, t - e)) / 4 * (1 - rlSS(0.65, 1, y));
+  }
   var ED3_ROCAS = /* @__PURE__ */ new Set(["escarpa", "redonda", "angulosa", "capas", "aflora"]), ED3_FIJAS = /* @__PURE__ */ new Set(["escarpa", "aflora"]);
   var ED3_PAL = {
     p_asfalto: { nombre: "Asfalto", kind: "asphalt", suelo: "ASPHALT", surf: 4, metros: 1.6 },
@@ -19,11 +56,12 @@
     p_seco: { nombre: "Pasto seco", kind: "dryGrass", suelo: "GRASS", surf: 2, metros: 2.4 },
     p_hojas: { nombre: "Hojarasca", kind: "forestFloor", suelo: "FOREST", surf: 3, metros: 3 },
     p_roca: { nombre: "Roca", kind: "rock", suelo: "ROCK", surf: 8, metros: 8, su: "roca" },
-    p_aflora: { nombre: "Roca en el camino", kind: "rock", suelo: "ROCK", surf: 8, metros: 8, su: "aflora" }
+    p_aflora: { nombre: "Roca en el camino", kind: "rock", suelo: "ROCK", surf: 8, metros: 8, su: "aflora" },
+    p_erosion: { nombre: "Tierra erosionada", kind: "dirt", suelo: "DIRT", surf: 1, metros: 8, su: "erosion" }
   };
   ed3.tz = [];
   ed3.pt = [];
-  ed3.re = { o: "s", d: "t", f: "loma", radio: 8, h: 2, roca: true };
+  ed3.re = { o: "s", e: "carcava", lava: true, d: "t", f: "loma", radio: 8, h: 2, roca: true };
   ed3.pi = { q: "p_asfalto", d: "p", radio: 4, op: 1, dens: 0.5 };
   var rlSS = (a, b, x) => (x = Math.max(0, Math.min(1, (x - a) / (b - a))), x * x * (3 - 2 * x));
   var rlHash = (a, b, c) => {
@@ -98,6 +136,13 @@
       const t = Math.min(0.999, Math.pow(q, 0.6)) * 4, e = Math.floor(t);
       return (e + rlSS(0, 0.3, t - e)) / 4;
     }
+    if (f === "quebradas") {
+      // quebradas que bajan de la cima; a media ladera se abren en otras más chicas
+      const v = u * (0.88 + 0.3 * rlRuido(dx * 1.4 + 9, dz * 1.4 + 5, s));
+      if (v >= 1) return 0;
+      const a = Math.atan2(dz, dx), n = 5 + (rlHash(s, 3, 5) * 3 | 0), g = rlHash(s, 4, 5) * 6.28, w = 1.7 * (rlRuido(dx * 2.6 + 20, dz * 2.6 + 20, s + 1) - 0.5), k1 = 1 - Math.abs(Math.sin(a * n / 2 + g + w)), k2 = 1 - Math.abs(Math.sin(a * n + g * 2 + 2.1 * w + 0.8));
+      return Math.pow(1 - v, 0.95) * (1 - 0.62 * rlSS(0.06, 0.5, v) * k1 * k1 - 0.34 * rlSS(0.3, 0.65, v) * k2 * k2) + 0.03 * (1 - v) * (rlRuido(dx * 9, dz * 9, s + 2) - 0.5);
+    }
     const w = u < 1 ? (1 + Math.cos(Math.PI * u)) / 2 : 0;
     return w;
   }
@@ -128,8 +173,16 @@
   }
   /** Aplica un punto de un trazo de relieve. st guarda lo ya aplicado en el trazo (dentro de un trazo no se acumula). */
   function rlPunto(T, st, x, z, n) {
-    const w = ed3.world, b = w.bounds, G = w.__rl, rd = w.road, hw = rd ? rd.halfWidth : 0, E = hw + (rd ? rd.shoulder || 0 : 0), pista = T.d === "p" && T.f !== "baches" && T.f !== "aflora";
-    let cx = x, cz = z, R = T.r * 1.25;
+    const w = ed3.world, b = w.bounds, G = w.__rl, rd = w.road, hw = rd ? rd.halfWidth : 0, E = hw + (rd ? rd.shoulder || 0 : 0), pista = T.d === "p" && T.f !== "baches" && T.f !== "aflora" && !ED3_TRAZO.has(T.f);
+    let cx = x, cz = z, R = T.r * 1.25, ux = 0, uz = 0, lg = 0;
+    const tz = ED3_TRAZO.has(T.f) && T.o !== "a" && T.o !== "u";
+    if (tz) {
+      // necesita dos puntos: el tramo va del anterior a este
+      if (!n) return st.s = 0, [x, x, z, z];
+      const a = T.p[n - 1];
+      ux = x - a[0], uz = z - a[1], lg = Math.hypot(ux, uz) || 1e-3, ux /= lg, uz /= lg, R += lg;
+      st.d = st.d || /* @__PURE__ */ new Map();
+    }
     if (pista) {
       const c = ed3Cerca(x, z);
       if (!c || c.d > E + T.r) return null;
@@ -167,7 +220,20 @@
         continue;
       }
       let q;
-      if (T.f === "baches") q = Math.hypot(dx, dz) < 1 ? rlBache(px, pz, T.n) : 0;
+      if (tz) {
+        // manda el tramo más cercano; en las puntas la forma se apaga
+        const a = T.p[n - 1], ex = px - a[0], ez = pz - a[1], t = ex * ux + ez * uz, c = Math.max(0, Math.min(lg, t)), D = Math.hypot(ex - ux * c, ez - uz * c);
+        if (D > T.r * 1.2) continue;
+        const D0 = st.d.get(k);
+        if (D0 !== void 0 && D0 <= D) continue;
+        st.d.set(k, D);
+        q = rlLargo(T.f, ez * ux - ex * uz < 0 ? -D : D, st.s + c, T.r, T.s) * (1 - rlSS(0, T.r * 0.6, Math.abs(t - c))) * (1 - rlSS(1, 1.2, D / T.r)) * m;
+        const o = st.get(k) || 0;
+        st.set(k, q), rlSuma(G, i, j, sg * T.h * (q - o));
+        continue;
+      }
+      if (T.f === "ondulado") q = rlSS(0.25, 0.75, rlFbm(px / (T.r * 0.38), pz / (T.r * 0.38), T.s)) * (1 - rlSS(0.55, 1, Math.hypot(dx, dz)));
+      else if (T.f === "baches") q = Math.hypot(dx, dz) < 1 ? rlBache(px, pz, T.n) : 0;
       else if (T.f === "aflora") q = rlLosa(px, pz, T.s) * (1 - rlSS(0.55, 1, Math.hypot(dx, dz) + (rlRuido(px * 0.6, pz * 0.6, 19) - 0.5) * 0.4));
       else {
         if (esc !== 1 || ED3_ROCAS.has(T.f)) {
@@ -184,6 +250,7 @@
       const o = st.get(k) || 0;
       if (q > o) st.set(k, q), rlSuma(G, i, j, sg * T.h * (q - o));
     }
+    if (tz) st.s += lg;
     if (cam) for (let c = 0; c < cam.length; c += 3) rlSuma(G, cam[c], cam[c + 1], cam[c + 2]);
     return [cx - R, cx + R, cz - R, cz + R];
   }
@@ -459,7 +526,7 @@
     }
   }
   // ---- trazo en curso
-  var rlPaso = (T) => T.f === "baches" ? 0.5 : ED3_ROCAS.has(T.f) && !ED3_FIJAS.has(T.f) ? 0.85 : 0.25;
+  var rlPaso = (T) => T.f === "baches" ? 0.5 : ED3_ROCAS.has(T.f) && !ED3_FIJAS.has(T.f) || T.f === "quebradas" ? 0.85 : 0.25;
   function ed3TrazoIni(h) {
     if (!ed3.world.__esc) return ed3Msg("El relieve y la pintura funcionan en tramos generados desde el mapa.");
     const P = [[+h.x.toFixed(2), +h.z.toFixed(2)]], s = Math.random() * 1e6 | 0;
@@ -468,9 +535,10 @@
     ed3.world.__esc.f = ed3Delta;
     rlSuperficie();
     if (ed3.tool === "re") {
-      const u = ed3.re, T = { o: u.o, d: u.d, f: u.o === "s" || u.o === "b" ? u.f : "meseta", r: u.radio, h: u.h, s, p: P };
+      const u = ed3.re, er = u.o === "e", T = { o: er ? ED3_EROS[u.e][1] : u.o, d: u.d, f: er ? u.e : u.o === "s" || u.o === "b" ? u.f : "meseta", r: u.radio, h: u.h, s, p: P };
       if (u.o === "a") T.y = +ed3.world.heightNoMicro(h.x, h.z).toFixed(3);
       ed3.tz.push(T), ed3.tr.re = T;
+      if (er && u.lava) ed3.pt.push(ed3.tr.pi = { q: "p_erosion", d: u.d === "p" ? "p" : u.d, r: +(T.r * { carcava: 0.85, surcos: 0.95, cauce: 0.9, barranca: 0.75, quebradas: 0.95 }[u.e]).toFixed(2), a: u.e === "surcos" ? 0.6 : 0.9, p: P });
       if (u.o === "s" && ED3_ROCAS.has(T.f) && u.roca) ed3.pt.push(ed3.tr.pi = { q: T.f === "aflora" ? "p_aflora" : "p_roca", d: u.d, f: T.f, s, r: T.f === "aflora" ? T.r : +(T.r * 1.08).toFixed(2), p: P });
     } else {
       const u = ed3.pi, ba = u.q === "baches";

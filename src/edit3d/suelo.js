@@ -52,12 +52,23 @@
   var suListo = /* @__PURE__ */ new Map();
   async function suLienzo(clase, S) {
     const k = clase + ":" + S + ":" + (PK.info || "");
-    if (!suListo.has(k)) suListo.set(k, suHacer(clase, S).then((U) => {
+    if (!suListo.has(k)) suListo.set(k, (clase === "erosion" ? suErosion(S) : suHacer(clase, S)).then((U) => {
       const D = new Uint8ClampedArray(S * S * 4), G = new Uint8Array(S * S);
       for (let p = 0; p < G.length; p++) D[p * 4] = U.F[p * 3], D[p * 4 + 1] = U.F[p * 3 + 1], D[p * 4 + 2] = U.F[p * 3 + 2], D[p * 4 + 3] = 255, G[p] = Math.max(0, Math.min(255, U.M[p] * 255));
       return { im: new ImageData(D, S, S), G };
     }));
     return suListo.get(k);
+  }
+  /** Tierra lavada por el agua: la de siempre, sin pasto, ocre, con costra clara donde se secó, arrastres y grietas finas. */
+  async function suErosion(S) {
+    const U = await suHacer("tierra", S), G = Math.min(1024, S), a = suParejo(suRuido(G, 4, 311, 5)), b = suRuido(G, 14, 317, 4), c = suRuido(G, 40, 331, 2), k = G / S, ss = rlSS;
+    let me = 0;
+    for (let p = 0; p < U.F.length; p++) me += U.F[p] / U.F.length;
+    for (let y = 0; y < S; y++) for (let x = 0; x < S; x++) {
+      const p = y * S + x, g = (y * k | 0) * G + (x * k | 0), cla = ss(0.45, 0.85, a[g] + (b[g] - 0.5) * 0.9) * 0.8, gri = (1 - ss(0.0, 0.035, Math.abs(b[g] - 0.5))) * 0.3 * ss(0.4, 0.7, a[g]), L = (U.F[p * 3] + U.F[p * 3 + 1] + U.F[p * 3 + 2]) / 3 / me, l = (0.35 + 0.65 * L) * (1 - gri) * (0.92 + 0.16 * c[g]);
+      U.F[p * 3] = (164 + 34 * cla) * l, U.F[p * 3 + 1] = (133 + 36 * cla) * l, U.F[p * 3 + 2] = (102 + 40 * cla) * l;
+    }
+    return U;
   }
   /** Una clase de suelo ("tierra", "pasto", "roca", "bosque", "aflora": roca que asoma en el camino). Devuelve color S x S x 3, relieve para la mezcla (0..1) y metros. */
   async function suHacer(clase, S, seco) {
