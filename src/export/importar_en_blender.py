@@ -686,6 +686,11 @@ def _revelar(c):
     return np.clip(c * np.array([0.90, 0.90, 0.93], np.float32), 0, 1)
 
 
+def _tope(c):
+    """El color por vértice no puede pasar de 1: si un canal se pasa, baja todo el color y así no cambia el tono (antes los suelos claros salían grises)."""
+    return c / np.maximum(1.0, c.max(-1, keepdims=True))
+
+
 def _propio(own, foto):
     """Color propio de la textura con un 30 % del matiz de la foto satelital (misma cuenta que el simulador). Todo lineal."""
     lu = np.array([0.2126, 0.7152, 0.0722], np.float32)
@@ -1059,6 +1064,9 @@ def hornear_luz(d, J, bloques, camino, sol_ob):
     ao = 1 - np.clip(c1 * 1.6, 0, 0.35) - np.clip(c2 * 0.45, 0, 0.35)
     filo = np.clip(-c1 * 1.4, 0, 0.14)
     luz = 0.44 * ao + 0.56 * np.minimum(lam, 1.5) * vis + filo
+    # paredones a la sombra: reciben la luz del cielo y del suelo, no quedan negros
+    pared = _escalon(0.7, 0.5, nz)
+    luz = luz * (1 - pared) + np.maximum(luz, 0.4 + 0.3 * luz) * pared
     # detalle: manchas fractales deformadas, grietas celulares y surcos de erosión en lo empinado
     det = np.zeros_like(H)
     franja = 256
@@ -1096,7 +1104,7 @@ def hornear_luz(d, J, bloques, camino, sol_ob):
             at.data.foreach_get("color", c)
             c = c.reshape(-1, 4)
             X, Y = co[:, 0], co[:, 1]
-            hum = (0.6 if ob is camino else 1.0) * np.clip(c1[j, i] * 2.2 + c2[j, i] * 0.7, 0, 1) * (0.55 + 0.45 * _escalon(-0.3, 0.4, _deformado(X, Y, 9.0, 91)))
+            hum = (1 - 0.8 * pared[j, i]) * (0.6 if ob is camino else 1.0) * np.clip(c1[j, i] * 2.2 + c2[j, i] * 0.7, 0, 1) * (0.55 + 0.45 * _escalon(-0.3, 0.4, _deformado(X, Y, 9.0, 91)))
             pol = np.clip(-c2[j, i] * 0.9 - c1[j, i], 0, 1)
             ver = np.clip(-(gx[j, i] * -sol[0] + gy[j, i] * -sol[1]), 0, 0.5) * (0.0 if ob is camino else 0.8) * _escalon(0.0, 0.5, _deformado(X, Y, 7.0, 95)) * (nz[j, i] > 0.75)
             f = (1 - 0.34 * min(1.3, k) * hum[:, None] * np.array([0.92, 1.0, 1.06])) * (1 + 0.14 * k * pol[:, None] * np.array([1.0, 0.96, 0.86])) * (1 + k * ver[:, None] * np.array([-0.30, 0.02, -0.34]))
@@ -1134,7 +1142,7 @@ class _Niveles:
         self.trees = {}
         self.mats = {}
 
-    def arbol(self, n, archivo, masc, suelo):
+    def arbol(self, n, archivo, masc, suelo, directa=False):
         if n in self.trees:
             return self.trees[n]
         if not masc:
@@ -1149,7 +1157,8 @@ class _Niveles:
         im.pixels.foreach_get(px)
         bpy.data.images.remove(im)
         px = px.reshape(S, S, 4)
-        px[:, :, 3] = self.PISO + (1 - self.PISO) * _escalon(0.3, 0.7, g[::-1])
+        # los suelos por ruido ya traen sus claros: ahí se ve la tierra de abajo, con el borde bien marcado
+        px[:, :, 3] = 0.1 + 0.9 * g[::-1] if directa else self.PISO + (1 - self.PISO) * _escalon(0.3, 0.7, g[::-1])
         nom = n + "_mezcla"
         nu = bpy.data.images.new(nom, S, S, alpha=True)
         nu.alpha_mode = "CHANNEL_PACKED"
@@ -1191,14 +1200,14 @@ class _Niveles:
         at = next(q for q in nt.nodes if q.bl_idname == "ShaderNodeAttribute" and q.attribute_name == "suelo")
         nt.links.new(at.outputs["Alpha"], sh.inputs["Specular Strength"])
 
-    def aplicar(self, me, sel, idx, t1, uv1, suf, n, archivo, masc, suelo):
+    def aplicar(self, me, sel, idx, t1, uv1, suf, n, archivo, masc, suelo, directa=False):
         """Caras "sel": segunda textura n. El peso es el alfa por esquina."""
         if not sel.any():
             return
         k = (suf, n)
         m = self.mats.get(k)
         if m is None:
-            m = self.mats[k] = _material_suelo("rbr_%s_%s" % k, t1, uv1, self.arbol(n, archivo, masc, suelo), "UVsuelo2")
+            m = self.mats[k] = _material_suelo("rbr_%s_%s" % k, t1, uv1, self.arbol(n, archivo, masc, suelo, directa), "UVsuelo2")
             if suelo in ("MUD", "ASPHALT") and masc and ASPECTO["detalle"] > 0:
                 self.brillo(m, n, masc, suelo)
         i = me.materials.find(m.name)
@@ -1394,7 +1403,7 @@ def suelo_fino(d, J, bloques, camino):
                 continue
             _sin_repetir(d, t, "pintura_" + t["nombre"], 10 + t["id"])
 
-    def pinta(X, Y, dist_c, W=None):
+    def pinta(X, Y, dist_c, W=None, emp=None):
         """Color del suelo como en el simulador: cerca del camino manda el color del ripio y la tierra; lejos, la foto."""
         m = lin(color(X, Y))
         ripio = _propio(cp, m)[0]
@@ -1410,6 +1419,11 @@ def suelo_fino(d, J, bloques, camino):
             own = (W @ cc + t * ct) / np.maximum(W.sum(1)[:, None] + t, 1e-3)
             o, kl = _propio(own, m)
             suelo = m * 0.9 + o * kl * 0.1
+            if emp is not None and emp.any():
+                # laderas de roca: manda el color de la roca, la foto apenas la aclara u oscurece
+                r, kl = _propio(cc[1], m)
+                e = 0.85 * emp[:, None]
+                suelo = suelo * (1 - e) + r * np.clip(kl, 0.4, 2.2) ** 0.35 * e
         q = _escalon(hw + 0.25 * sh, hw + 1.1 * sh, dist_c)[:, None]
         return _revelar(np.clip(cam * (1 - q) + suelo * q, 0, 1) ** (1 / 2.2))
     CL = (("pasto", "GRASS"), ("roca", "ROCK"), ("bosque", "FOREST"))
@@ -1431,11 +1445,16 @@ def suelo_fino(d, J, bloques, camino):
         co, vi = _coords(me)
         n4 = vi.reshape(-1, 4)
         W = _bilineal(mez, (co[:, 0] - M["x0"]) / M["paso"], (-co[:, 1] - M["z0"]) / M["paso"])
-        # las laderas empinadas son roca
+        # las laderas empinadas son roca: empieza a los 50 grados y a los 60 es roca pura. Vale la cara más parada de las que
+        # tocan el vértice, porque la normal promedio suaviza los barrancos
         nor = np.empty(len(me.vertices) * 3, np.float32)
         me.vertex_normals.foreach_get("vector", nor)
         nor = nor.reshape(-1, 3)
-        emp = np.clip((0.82 - nor[:, 2]) / 0.2, 0, 1)
+        nf = np.empty(len(me.polygons) * 3, np.float32)
+        me.polygons.foreach_get("normal", nf)
+        nz = np.abs(nor[:, 2])
+        np.minimum.at(nz, n4.ravel(), np.repeat(np.abs(nf[2::3]), 4))
+        emp = np.clip((0.643 - nz) / 0.143, 0, 1)
         W = W * (1 - emp)[:, None]
         W[:, 1] += emp
         cara = W[n4].sum(1).argmax(-1)
@@ -1444,14 +1463,14 @@ def suelo_fino(d, J, bloques, camino):
         propio = w[np.arange(len(vi)), cl]
         otro = np.where(np.arange(3)[None] == cl[:, None], 0, w).max(1)
         # en el límite entre dos clases la mezcla llega a 0 y se ve la tierra de base: no hay costuras
-        mz = np.clip((propio - otro) * 1.5, 0, 1)
+        mz = _escalon(0.02, 0.5, propio - otro) if G["pasto"].get("proc") else np.clip((propio - otro) * 1.5, 0, 1)
         # manchones: la tierra asoma entre el pasto, la hojarasca y la roca, y el tono cambia de un lugar a otro
         a, e = _manchas(co[:, 0], co[:, 1], 11), _manchas(co[:, 0], co[:, 1], 23)
-        mz = mz * (0.25 + 0.75 * _escalon(0.3, 0.52, a))[vi]
+        mz = mz * ((0.5 + 0.5 * _escalon(0.25, 0.45, a)) if G["pasto"].get("proc") else (0.25 + 0.75 * _escalon(0.3, 0.52, a)))[vi]
         tono = (0.88 + 0.24 * e)[:, None] * (1 + (a[:, None] - 0.5) * np.array([0.05, 0.01, -0.05]))
         P = co[vi]
         c = np.ones((len(vi), 4), np.float32)
-        c[:, :3] = (pinta(co[:, 0], co[:, 1], _lejos(eje_c, co[:, 0], co[:, 1], hw + 1.2 * sh), W) / claro * tono)[vi]
+        c[:, :3] = _tope(pinta(co[:, 0], co[:, 1], _lejos(eje_c, co[:, 0], co[:, 1], hw + 1.2 * sh), W, emp) / claro * tono)[vi]
         c[:, 3] = mz
         _capa(me, "UVsuelo", P[:, :2] / G["tierra"]["metros"])
         uv2 = P[:, :2].copy()
@@ -1469,7 +1488,7 @@ def suelo_fino(d, J, bloques, camino):
         idx = cara.astype(np.int32)
         me.materials.clear()
         for k, (q0, f0) in enumerate(CL):
-            niv.aplicar(me, cara == k, idx, base, "UVsuelo", "suelo", "suelo_" + q0, G[q0]["file"], G[q0].get("masc"), f0)
+            niv.aplicar(me, cara == k, idx, base, "UVsuelo", "suelo", "suelo_" + q0, G[q0]["file"], G[q0].get("masc"), f0, bool(G[q0].get("proc")))
         for e in esp:
             h = dist(q, e)
             if h.any():
@@ -1530,8 +1549,8 @@ def suelo_fino(d, J, bloques, camino):
         tie = _escalon(0.48, 0.72, a) * (0.0 if propia else 0.5)
         c[:, 3] = np.maximum(b, tie)[vi]
         sombra = ((0.88 + 0.24 * e)[:, None] * (1 + (a[:, None] - 0.5) * np.array([0.05, 0.0, -0.05])))[vi]
-        c[:, :3] *= sombra
-        limpio = np.clip(centro / claro * sombra, 0, 1) if tira else None
+        c[:, :3] = _tope(c[:, :3] * sombra)
+        limpio = _tope(centro / claro * sombra) if tira else None
         _capa(me, "UVpista", uv_l if tira else u1[vi])
         _capa(me, "UVsuelo2", co[vi, :2] / G["tierra"]["metros"])
         me.materials.clear()
@@ -1750,6 +1769,41 @@ def colisiones_arboles(J, col, puntos):
     print("Colisiones de vegetación:", na)
 
 
+LEJOS_ZONA = 160.0
+
+
+def _mallas_lejos(lejos, col):
+    for (i, j), L in sorted(lejos.items()):
+        while L:
+            V, N, U, Q, b, k, mat = [], [], [], [], 0, 0, L[0][0][2]
+            while k < len(L) and b < 50000:
+                (F, q, _), R, p = L[k]
+                V.append(F[:, :3] @ R.T + np.array(p, np.float32))
+                N.append(np.tile(np.array([0, 0, 1], np.float32), (len(F), 1)))
+                U.append(F[q.ravel(), 6:8])
+                Q.append(q + b)
+                b += len(F)
+                k += 1
+            L = L[k:]
+            V, N, U, Q = np.concatenate(V).astype(np.float32), np.concatenate(N), np.concatenate(U).astype(np.float32), np.concatenate(Q).astype(np.int32)
+            o = V[:, :3].mean(0)
+            me = bpy.data.meshes.new("lejos_%d_%d" % (i, j))
+            me.vertices.add(len(V))
+            me.vertices.foreach_set("co", (V - o).ravel())
+            me.loops.add(len(Q) * 3)
+            me.loops.foreach_set("vertex_index", Q.ravel())
+            me.polygons.add(len(Q))
+            me.polygons.foreach_set("loop_start", np.arange(len(Q), dtype=np.int32) * 3)
+            me.materials.append(mat)
+            me.uv_layers.new(name="UVMap").data.foreach_set("uv", U.ravel())
+            me.update(calc_edges=True)
+            me.normals_split_custom_set_from_vertices(N.tolist())
+            ob = bpy.data.objects.new(me.name, me)
+            ob.location = o.tolist()
+            ob["rbr_tipo"] = "objeto"
+            col.objects.link(ob)
+
+
 def construir_objetos(d, J, col):
     """Objetos cargados en el editor 3D: malla + material RBR + colisión, una copia enlazada por instancia."""
     if not J.get("objetos") or np is None:
@@ -1758,7 +1812,7 @@ def construir_objetos(d, J, col):
     D = cargar_json(d, J["objetos"])
     rbr = _rbr_modulo("shaders.texture") is not None
     bv = _bvh_suelo(col)
-    modelos = []
+    modelos, vistos, lejos = [], {}, {}
     for O in D["objetos"]:
         with open(os.path.join(d, O["bin"]), "rb") as f:
             b = f.read()
@@ -1769,6 +1823,9 @@ def construir_objetos(d, J, col):
         mats = []
         for k, M in enumerate(O["mats"]):
             n = "%s_%d" % (nom, k)
+            if O.get("lejos") and M["tex"] in vistos:
+                mats.append(vistos[M["tex"]])
+                continue
             if M["tex"]:
                 img = _imagen(d, M["tex"], n)
             else:
@@ -1790,6 +1847,8 @@ def construir_objetos(d, J, col):
                 ti.image = img
                 m.node_tree.links.new(ti.outputs["Color"], m.node_tree.nodes["Principled BSDF"].inputs["Base Color"])
                 mats.append(m)
+            if O.get("lejos"):
+                vistos[M["tex"]] = mats[-1]
         fcs, mi = [], []
         for P in O["partes"]:
             q = I[P["i0"]:P["i0"] + P["ni"]].reshape(-1, 3).astype(np.int64) + P["v0"]
@@ -1798,6 +1857,10 @@ def construir_objetos(d, J, col):
             mi.append(np.full(len(q), P["mat"], np.int32))
         q = np.concatenate(fcs)
         mi = np.concatenate(mi)
+        if O.get("lejos"):
+            # se juntan por zonas en una sola malla: miles de plantas en pocos objetos
+            modelos.append((O, (F, q, mats[0]), None))
+            continue
         me = bpy.data.meshes.new(nom)
         me.vertices.add(len(F))
         me.vertices.foreach_set("co", F[:, :3].astype(np.float32).ravel())
@@ -1847,6 +1910,19 @@ def construir_objetos(d, J, col):
         O, me, cm = modelos[k]
         h = bv.ray_cast(Vector((x, y, 5000.0)), Vector((0, 0, -1))) if bv else (None, None)
         z = (h[0].z if h[0] is not None else z) + dz
+        if O.get("lejos"):
+            g = Quaternion((0, 0, 1), giro)
+            if O.get("suelo") and h[1] is not None:
+                nr = h[1].copy() if h[1].z > 0 else -h[1]
+                if nr.z < 0.77:
+                    nr.z = 0
+                    nr = nr.normalized() * 0.638 + Vector((0, 0, 0.77))
+                g = Vector((0, 0, 1)).rotation_difference(nr) @ g
+            lejos.setdefault((math.floor(x / LEJOS_ZONA), math.floor(y / LEJOS_ZONA)), []).append((me, np.array(g.to_matrix(), np.float32) * s, (x, y, z)))
+            al, an = O["dim"][1] * s, max(O["dim"][0], O["dim"][2]) * s
+            SOMBRAS.append(("copa", x, y, 0.62 * al, 0.42 * an, 0.36 * al, 0.85, 0.15) if al > 2.4 else ("mata", x, y, 0.45 * an))
+            n += 1
+            continue
         for m, q in ((me, False), (cm, True)):
             if m is None:
                 continue
@@ -1902,6 +1978,7 @@ def construir_objetos(d, J, col):
             _oculta(ob)
             nc += 1
         n += 1
+    _mallas_lejos(lejos, col)
     print("Objetos del editor: %d (%d modelos), %d colisiones" % (n, len(modelos), nc))
 
 

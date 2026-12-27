@@ -159,7 +159,7 @@
       px[q * 4 + 2] = f * (1 - 0.85 * t);
       px[q * 4 + 3] = 255;
     }
-    const out = { mezcla: { file: "texturas/mezcla_suelo.png", nx: sp.nx, nz: sp.nz, paso: sp.dx, x0: sp.x0, z0: sp.z0 }, claro: 0.62 };
+    const out = { mezcla: { file: "texturas/mezcla_suelo.png", nx: sp.nx, nz: sp.nz, paso: sp.dx, x0: sp.x0, z0: sp.z0 }, claro: 0.7 };
     files.push({ name: out.mezcla.file, data: await expRgbaToPng(px, sp.nx, sp.nz) });
     const tierra = world.options && world.options.roadSurface === SURF.DIRT, S = 1024;
     const capa = (kind, seed) => expCapa(kind, seed, S), media = (F) => {
@@ -192,8 +192,12 @@
     for (const [id, kind, seed, croma] of [["tierra", "dirt", 3, 0.8], ["pasto", sg && sd / sg > 0.5 ? "dryGrass" : "grass", 1, 0.3], ["bosque", "forestFloor", 5, 0.6], ["roca", "rock", 6, 0.7]]) {
       const C = await capa(kind, seed), m = media(C.F), l = (m[0] + m[1] + m[2]) / 3;
       if (id === "tierra") suelta = C;
-      out[id] = { file: await pinta("texturas/fino_" + id + ".jpg", C.F, S, neutro(m), croma), metros: +(C.m * (C.real ? 1.15 : 1.5)).toFixed(2), color: frac(m), masc: await gris("texturas/masc_" + id + ".jpg", id === "tierra" ? "mud" : kind) };
-      if (id === "roca") out.piedra = { file: await pinta("texturas/fino_piedra.jpg", C.F, S, [112 / l, 112 / l, 112 / l], 0.8), metros: out.roca.metros };
+      if (id === "roca") out.piedra = { file: await pinta("texturas/fino_piedra.jpg", C.F, S, [112 / l, 112 / l, 112 / l], 0.8), metros: +(C.m * (C.real ? 1.15 : 1.5)).toFixed(2) };
+      // mosaico de 8 m armado por ruido (suelo.js): conserva los colores propios respecto de su promedio
+      const U = await suHacer(id, 2048, kind === "dryGrass"), mu = media(U.F), g8 = new Uint8Array(U.S * U.S), mf = "texturas/masc_" + id + ".jpg";
+      for (let p = 0; p < g8.length; p++) g8[p] = Math.max(0, Math.min(255, U.M[p] * 255));
+      files.push({ name: mf, data: await expGris(g8, U.S) });
+      out[id] = { file: await pinta("texturas/fino_" + id + ".jpg", U.F, U.S, neutro(mu), 0.9), metros: U.m, color: frac(mu), masc: mf, proc: true, doble: true };
       await expYield();
     }
     // pista: un cuadrado del ancho del camino, con ripio a escala real y dos huellas compactadas donde asoma la tierra

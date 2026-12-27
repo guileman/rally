@@ -1,13 +1,13 @@
 #!/usr/bin/env python3
 """Arma los árboles, arbustos y pastos livianos (pocos triángulos, textura fotográfica) con los atlas de racimos.py.
-Uso: armar.py <carpeta ambientcg> <carpeta atlas> <salida.json> [--vista carpeta]"""
+Uso: armar.py <carpeta ambientcg> <carpeta atlas> <salida.json>
+     armar.py <carpeta ambientcg> <carpeta atlas> <objetos.json> --serrano   agrega solo los pastos serranos a un archivo ya armado"""
 import sys, os, math, json, base64, io, glob, zlib
 import numpy as np
 import cv2
 from PIL import Image
 
 ACG, ATL, SAL = sys.argv[1:4]
-VISTA = sys.argv[sys.argv.index("--vista") + 1] if "--vista" in sys.argv else None
 uni = lambda v: v / (np.linalg.norm(v) + 1e-9)
 TEX, OBJ = {}, []
 
@@ -70,7 +70,8 @@ def ruido(n, c, r):
 
 
 # base de las matas: tinte del césped (rojo, verde, azul), saturación, cuánto cubre
-BASE = {"pasto_verde": ((.98, .86, .62), .72, .80), "pasto_espigas": ((1.55, 1.18, .82), .5, .74), "pasto_seco": ((1.95, 1.42, .92), .42, .74), "paja_brava": ((1.8, 1.36, .88), .42, .70)}
+BASE = {"pasto_verde": ((.98, .86, .62), .72, .80), "pasto_espigas": ((1.55, 1.18, .82), .5, .74), "pasto_seco": ((1.95, 1.42, .92), .42, .74), "paja_brava": ((1.8, 1.36, .88), .42, .70),
+        "serrano": ((1.36, 1.14, .80), .5, .66), "serrano_verde": ((1.2, 1.0, .68), .62, .76)}
 
 
 def tex_base(n):
@@ -251,8 +252,15 @@ def todos():
     pasto("v_pasto_espigas", "Pasto con espigas", "pasto_espigas", 92, 9, 1.05, 1.35)
     pasto("v_pasto_seco", "Pastizal seco", "pasto_seco", 93, 10, 1.05, 1.45)
     pasto("v_paja", "Paja brava", "paja_brava", 94, 6, .22, 1.9)
+    serranos()
     hojas()
     piedritas()
+
+
+def serranos():
+    pasto("v_serrano", "Pasto serrano", "serrano", 95, 9, .95, 1.55)
+    pasto("v_serrano_mata", "Mata serrana", "serrano", 96, 5, .2, 1.95)
+    pasto("v_serrano_verde", "Pasto serrano verde", "serrano_verde", 97, 9, 1.0, 1.35)
 
 
 def conifera():
@@ -384,6 +392,16 @@ def piedritas():
     objeto("v_piedritas", "Piedras sueltas", "rocas", [Q], "ninguna", .1, 1, ["p_piedritas"], sep=.7, dens=25, pincel=5)
 
 
+if "--serrano" in sys.argv:
+    J = json.load(open(SAL))
+    serranos()
+    J["tex"].update({k: base64.b64encode(v).decode() for k, v in TEX.items()})
+    N = {o["id"] for o in OBJ}
+    J["obj"] = [o for o in J["obj"] if o["id"] not in N]
+    i = max(k for k, o in enumerate(J["obj"]) if o["cat"] == "pastos" and o["id"] != "v_hojas") + 1
+    J["obj"][i:i] = OBJ
+    json.dump(J, open(SAL, "w"), ensure_ascii=False)
+    sys.exit()
 todos()
 if os.path.exists(os.path.join(ATL, "rocas.json")):
     D = json.load(open(os.path.join(ATL, "rocas.json")))

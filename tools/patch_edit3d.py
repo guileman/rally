@@ -26,6 +26,7 @@ def leer_js():
     js += open(os.path.join(ROOT, "src/edit3d/paquete.js"), encoding="utf-8").read()
     js += open(os.path.join(ROOT, "src/edit3d/pista.js"), encoding="utf-8").read()
     js += open(os.path.join(ROOT, "src/edit3d/tramo.js"), encoding="utf-8").read()
+    js += open(os.path.join(ROOT, "src/edit3d/suelo.js"), encoding="utf-8").read()
     assert js.count("__ED3_PRE__") == 1
     return js.replace("__ED3_PTX__", json.dumps(V["tex"])).replace("__ED3_PRE__", json.dumps(pre, ensure_ascii=False))
 
@@ -79,10 +80,21 @@ rep("""<option value="0">Ripio</option><option value="1">Tierra</option></select
 rep("    t.value = String(settings.roadSurface | 0);\n", "    t.value = String(settings.roadSurface | 0);\n    try {\n      const p = localStorage.getItem(\"rbrte.pista\");\n      CM[p] && (t.value = p);\n    } catch {\n    }\n")
 rep("      settings.roadSurface = parseInt(t.value, 10) || 0;\n", "      const cm = CM[t.value];\n      settings.roadSurface = cm ? cm.surf === 1 ? 1 : 0 : parseInt(t.value, 10) || 0;\n      try {\n        cm ? localStorage.setItem(\"rbrte.pista\", t.value) : localStorage.removeItem(\"rbrte.pista\");\n      } catch {\n      }\n")
 # pintura en el sombreador del terreno
-rep("      tLayB: { value: texs.layB },\n", "      tLayB: { value: texs.layB },\n      tPint: { value: ED3_T0() },\n      tPLay: { value: ED3_T1() },\n      uPint: { value: new Vector4() },\n      uPSc: { value: new Array(16).fill(0.3) },\n")
+rep("      tLayB: { value: texs.layB },\n", "      tLayB: { value: texs.layB },\n      tPint: { value: ED3_T0() },\n      tPLay: { value: ED3_T1() },\n      uPint: { value: new Vector4() },\n      uPSc: { value: new Array(16).fill(0.3) },\n      uPena: { value: 0 },\n")
 rep("  function makeCoarseSampler(c) {\n", "  var ED3_T0 = () => { const t = new DataTexture(new Uint8Array(2), 1, 1, RGFormat); t.needsUpdate = true; return t; }, ED3_T1 = () => { const t = new DataArrayTexture(new Uint8Array(4), 1, 1, 1); t.needsUpdate = true; return t; };\n  function makeCoarseSampler(c) {\n")
-rep("uniform sampler2D tAlb, tSplat, tAux;\nuniform highp sampler2DArray tLayA, tLayB;\n", "uniform sampler2D tAlb, tSplat, tAux;\nuniform highp sampler2DArray tLayA, tLayB, tPLay;\nuniform highp sampler2D tPint;\nuniform vec4 uPint;\nuniform float uPSc[16];\n")
+rep("uniform sampler2D tAlb, tSplat, tAux;\nuniform highp sampler2DArray tLayA, tLayB;\n", "uniform sampler2D tAlb, tSplat, tAux;\nuniform highp sampler2DArray tLayA, tLayB, tPLay;\nuniform highp sampler2D tPint;\nuniform vec4 uPint;\nuniform float uPSc[16];\nuniform float uPena;\n")
+# las laderas se ven de roca a partir de los 48 grados; a los 60, roca pura (suelo.js) con su color propio
+rep("max(smoothstep(0.82, 0.62, Ng.y), smoothstep(0.25, 0.75, AUX.a))", "max(smoothstep(0.68, 0.5, Ng.y), smoothstep(0.25, 0.75, AUX.a))")
 rep("  diffuseColor.rgb = col;\n  tRough = mix(0.92", """  float pinK = 0.0;
+  float penK = uPena * (1.0 - roadAll) * smoothstep(0.66, 0.5, Ng.y + (tvn(xz * 0.7) - 0.5) * 0.06);
+  if (penK > 0.0) {
+    vec3 b3 = pow(abs(Ng), vec3(4.0)); float ex = b3.x / max(b3.x + b3.z, 1e-4);
+    vec4 r1 = textureGrad(tPLay, vec3(wp.zy * 0.125, 15.0), vec2(pdx.y, wyx) * 0.125, vec2(pdy.y, wyy) * 0.125), r2 = textureGrad(tPLay, vec3(wp.xy * 0.125 + 0.37, 15.0), vec2(pdx.x, wyx) * 0.125, vec2(pdy.x, wyy) * 0.125);
+    vec4 rc = mix(r2, r1, smoothstep(0.35, 0.65, ex));
+    float pt = mix(1.1, -0.1, penK);
+    pinK = smoothstep(pt - 0.15, pt + 0.15, rc.a);
+    col = mix(col, rc.rgb * (0.75 + 0.3 * tvn(xz * 0.11) + 0.15 * tvn(wp.xy * 0.5)), pinK);
+  }
   if (uPint.w > 0.5) {
     vec2 pu = (xz - uPint.xy) / uPint.z - 0.5; ivec2 pb = ivec2(floor(pu)), ps = textureSize(tPint, 0); vec2 pf = fract(pu);
     vec3 an = abs(Ng); vec2 q = xz, qx = pdx, qy = pdy;
@@ -99,8 +111,9 @@ rep("  diffuseColor.rgb = col;\n  tRough = mix(0.92", """  float pinK = 0.0;
       vec3 pc = pc4.rgb / pw;
       // mezcla por altura: con poco peso solo asoman las partes altas de la textura
       float pt = mix(1.1, -0.1, clamp(pw, 0.0, 1.0));
-      pinK = smoothstep(pt - 0.1, pt + 0.1, pc4.a / pw);
-      col = mix(col, pc * (0.8 + 0.25 * tvn(xz * 0.19) + 0.15 * tvn(xz * 0.63)), pinK);
+      float pk = smoothstep(pt - 0.1, pt + 0.1, pc4.a / pw);
+      col = mix(col, pc * (0.8 + 0.25 * tvn(xz * 0.19) + 0.15 * tvn(xz * 0.63)), pk);
+      pinK = max(pinK, pk);
     }
   }
   diffuseColor.rgb = col;

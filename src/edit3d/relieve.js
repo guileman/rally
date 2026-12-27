@@ -3,8 +3,8 @@
   // relieve se evalúa en una grilla dispersa de 0,5 m que se suma a la altura del mundo (world.__esc.f); la pintura, en un
   // mapa (textura, peso) que usa el sombreador del terreno. Así deshacer, guardar y exportar parten siempre de lo mismo.
   var RL_D = 0.5, RL_N = 32;
-  var ED3_FORMAS = { loma: "Loma suave", meseta: "Meseta (cima plana)", pico: "Pico", escarpa: "Cerro rocoso", redonda: "Roca redondeada", angulosa: "Roca angulosa", capas: "Roca en capas" };
-  var ED3_ROCAS = /* @__PURE__ */ new Set(["escarpa", "redonda", "angulosa", "capas"]);
+  var ED3_FORMAS = { loma: "Loma suave", meseta: "Meseta (cima plana)", pico: "Pico", escarpa: "Cerro rocoso", redonda: "Roca redondeada", angulosa: "Roca angulosa", capas: "Roca en capas", aflora: "Roca que asoma en el camino" };
+  var ED3_ROCAS = /* @__PURE__ */ new Set(["escarpa", "redonda", "angulosa", "capas", "aflora"]), ED3_FIJAS = /* @__PURE__ */ new Set(["escarpa", "aflora"]);
   var ED3_PAL = {
     p_asfalto: { nombre: "Asfalto", kind: "asphalt", suelo: "ASPHALT", surf: 4, metros: 1.6 },
     p_roto: { nombre: "Asfalto roto", kind: "roto", suelo: "ASPHALT", surf: 4, metros: 5 },
@@ -18,7 +18,8 @@
     p_silvestre: { nombre: "Pasto silvestre", kind: "wild", suelo: "GRASS", surf: 2, metros: 2.4 },
     p_seco: { nombre: "Pasto seco", kind: "dryGrass", suelo: "GRASS", surf: 2, metros: 2.4 },
     p_hojas: { nombre: "Hojarasca", kind: "forestFloor", suelo: "FOREST", surf: 3, metros: 3 },
-    p_roca: { nombre: "Roca", kind: "rock", suelo: "ROCK", surf: 8, metros: 6 }
+    p_roca: { nombre: "Roca", kind: "rock", suelo: "ROCK", surf: 8, metros: 8, su: "roca" },
+    p_aflora: { nombre: "Roca en el camino", kind: "rock", suelo: "ROCK", surf: 8, metros: 8, su: "aflora" }
   };
   ed3.tz = [];
   ed3.pt = [];
@@ -112,16 +113,29 @@
     }
     return m;
   }
+  /** Lajas que asoman: piezas irregulares fijas en el mundo, cada una con su altura e inclinación. 0..1 */
+  function rlLosa(x, z, s) {
+    const C = 1.8, X = x / C + (rlRuido(x * 0.9, z * 0.9, s + 41) - 0.5) * 0.9, Z = z / C + (rlRuido(x * 0.9, z * 0.9, s + 42) - 0.5) * 0.9, i0 = Math.floor(X), j0 = Math.floor(Z);
+    let a = 9, b = 9, k = 0, ax = 0, az = 0;
+    for (let i = i0 - 1; i <= i0 + 1; i++) for (let j = j0 - 1; j <= j0 + 1; j++) {
+      const u = X - i - 0.15 - 0.7 * rlHash(i, j, s + 43), v = Z - j - 0.15 - 0.7 * rlHash(i, j, s + 44), d = Math.hypot(u, v);
+      if (d < a) b = a, a = d, k = i * 7919 + j, ax = u, az = v;
+      else if (d < b) b = d;
+    }
+    const h = rlHash(k, 1, s + 45), g = rlHash(k, 2, s + 46) * 6.2832;
+    if (h < 0.4) return 0;
+    return Math.max(0, Math.min(1, (0.35 + 0.65 * (h - 0.4) / 0.6) * rlSS(0.02, 0.3, b - a) * (1 + 0.6 * (ax * Math.cos(g) + az * Math.sin(g)))));
+  }
   /** Aplica un punto de un trazo de relieve. st guarda lo ya aplicado en el trazo (dentro de un trazo no se acumula). */
   function rlPunto(T, st, x, z, n) {
-    const w = ed3.world, b = w.bounds, G = w.__rl, rd = w.road, hw = rd ? rd.halfWidth : 0, E = hw + (rd ? rd.shoulder || 0 : 0), pista = T.d === "p" && T.f !== "baches";
+    const w = ed3.world, b = w.bounds, G = w.__rl, rd = w.road, hw = rd ? rd.halfWidth : 0, E = hw + (rd ? rd.shoulder || 0 : 0), pista = T.d === "p" && T.f !== "baches" && T.f !== "aflora";
     let cx = x, cz = z, R = T.r * 1.25;
     if (pista) {
       const c = ed3Cerca(x, z);
       if (!c || c.d > E + T.r) return null;
       cx = rd.x[c.k], cz = rd.z[c.k], R = T.r + E + 7;
     }
-    const s = (T.s | 0) + n * 101, esc = ED3_ROCAS.has(T.f) && T.f !== "escarpa" ? 0.75 + 0.45 * rlHash(s, 5, 5) : 1, g = rlHash(s, 6, 5) * 6.2832, co = Math.cos(g), si = Math.sin(g);
+    const s = (T.s | 0) + n * 101, esc = ED3_ROCAS.has(T.f) && !ED3_FIJAS.has(T.f) ? 0.75 + 0.45 * rlHash(s, 5, 5) : 1, g = rlHash(s, 6, 5) * 6.2832, co = Math.cos(g), si = Math.sin(g);
     const i0 = Math.max(1, Math.floor((cx - R - b.xMin) / RL_D)), i1 = Math.min((b.xMax - b.xMin) / RL_D - 1, Math.ceil((cx + R - b.xMin) / RL_D)), j0 = Math.max(1, Math.floor((cz - R - b.zMin) / RL_D)), j1 = Math.min((b.zMax - b.zMin) / RL_D - 1, Math.ceil((cz + R - b.zMin) / RL_D));
     const base = w.heightNoMicro, cam = T.o === "u" ? [] : null, sg = T.o === "b" ? -1 : 1;
     for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) {
@@ -154,6 +168,7 @@
       }
       let q;
       if (T.f === "baches") q = Math.hypot(dx, dz) < 1 ? rlBache(px, pz, T.n) : 0;
+      else if (T.f === "aflora") q = rlLosa(px, pz, T.s) * (1 - rlSS(0.55, 1, Math.hypot(dx, dz) + (rlRuido(px * 0.6, pz * 0.6, 19) - 0.5) * 0.4));
       else {
         if (esc !== 1 || ED3_ROCAS.has(T.f)) {
           const a = (dx * co - dz * si) / esc, c = (dx * si + dz * co) / esc;
@@ -183,7 +198,7 @@
     const M = ptMapa();
     let i = M.refs.indexOf(ref);
     if (i < 0) {
-      if (M.refs.length > 15) return ed3Msg("Hasta 15 texturas pintadas por tramo."), 0;
+      if (M.refs.length > 14) return ed3Msg("Hasta 14 texturas pintadas por tramo."), 0;
       i = M.refs.push(ref) - 1;
     }
     return i;
@@ -196,6 +211,7 @@
       const px = M.x0 + (i + 0.5) * M.c, pz = M.z0 + (j + 0.5) * M.c, u = Math.hypot(px - x, pz - z) / T.r;
       let v;
       if (T.f === "baches") v = u < 1 ? Math.min(1, rlBache(px, pz, T.n) * 1.5) : 0;
+      else if (T.f === "aflora") v = rlSS(0.02, 0.2, rlLosa(px, pz, T.s)) * (1 - rlSS(0.6, 1, u + (rlRuido(px * 0.6, pz * 0.6, 19) - 0.5) * 0.4));
       else if (ED3_ROCAS.has(T.f)) v = 1 - rlSS(0.6, 0.95, u + (rlFbm(px * 0.5, pz * 0.5, 31) - 0.5) * 0.7);
       else v = 1 - rlSS(0.66, 1, u + (rlFbm(px * 0.8, pz * 0.8, 17) - 0.5) * 0.45);
       if (v > 0 && T.d !== "a" && rd) {
@@ -236,6 +252,7 @@
       } else cx.fillStyle = "#888", cx.fillRect(0, 0, S, S);
       return cv;
     }
+    if (P.su) return cx.putImageData((await suLienzo(P.su, S)).im, 0, 0), cv;
     const im = cx.createImageData(S, S);
     if (P.kind === "roto") {
       const A = await expCapa("asphalt", 2, S), R = await expCapa("gravel", 4, S), per = (x, y, f, s) => {
@@ -262,6 +279,7 @@
   }
   async function ptMasc(ref, S, D) {
     const P = ED3_PAL[ref];
+    if (P && P.su) return (await suLienzo(P.su, S)).G;
     if (P) return pkMasc(P.kind === "roto" ? "asphalt" : P.kind, S);
     // textura propia sin mapa de altura: lo claro se toma como alto
     const h = new Uint32Array(256), c = new Float32Array(256), G = new Uint8Array(S * S), l = (p) => (D[p * 4] + D[p * 4 + 1] + D[p * 4 + 2]) / 3 | 0;
@@ -286,6 +304,29 @@
   async function ptVista() {
     const U = ed3Mat3D(), M = ed3.world && ed3.world.__pt;
     if (!U || !U.uPint) return;
+    const S = 512;
+    if (!ed3.pl) {
+      const t = new DataArrayTexture(new Uint8Array(S * S * 4 * 16).fill(128), S, S, 16);
+      t.colorSpace = SRGBColorSpace;
+      t.wrapS = t.wrapT = RepeatWrapping;
+      t.generateMipmaps = true;
+      t.minFilter = LinearMipmapLinearFilter;
+      t.magFilter = LinearFilter;
+      t.anisotropy = 8;
+      ed3.pl = { t, r: [] };
+    }
+    const capa = async (i, ref) => {
+      const cv = await ptLienzo(ref, S), D = cv.getContext("2d").getImageData(0, 0, S, S).data, G = await ptMasc(ref, S, D);
+      for (let p = 0; p < S * S; p++) D[p * 4 + 3] = G[p];
+      ed3.pl.t.image.data.set(D, i * S * S * 4);
+      ed3.pl.t.needsUpdate = true;
+    };
+    // roca de las laderas de más de 60 grados: ocupa siempre la última capa
+    if (!ed3.pl.pe) ed3.pl.pe = capa(15, "p_roca");
+    ed3.pl.pe.then(() => {
+      U.tPLay.value = ed3.pl.t;
+      U.uPena.value = 1;
+    });
     if (!M || !ed3.pt.length) {
       U.uPint.value.w = 0;
       ed3.cmSig && cmVista();
@@ -299,30 +340,16 @@
       t.unpackAlignment = 1;
     }
     M.tx.needsUpdate = true;
-    const S = 512;
-    if (!ed3.pl) {
-      const t = new DataArrayTexture(new Uint8Array(S * S * 4 * 16).fill(128), S, S, 16);
-      t.colorSpace = SRGBColorSpace;
-      t.wrapS = t.wrapT = RepeatWrapping;
-      t.generateMipmaps = true;
-      t.minFilter = LinearMipmapLinearFilter;
-      t.magFilter = LinearFilter;
-      t.anisotropy = 8;
-      ed3.pl = { t, r: [] };
-    }
     for (let i = 1; i < M.refs.length; i++) {
       const m = ptMetros(M.refs[i]);
       U.uPSc.value[i] = 1 / m;
       if (ed3.pl.r[i] === M.refs[i]) continue;
-      const ref = ed3.pl.r[i] = M.refs[i], cv = await ptLienzo(ref, S);
-      const D = cv.getContext("2d").getImageData(0, 0, S, S).data, G = await ptMasc(ref, S, D);
-      for (let p = 0; p < S * S; p++) D[p * 4 + 3] = G[p];
-      ed3.pl.t.image.data.set(D, i * S * S * 4);
-      ed3.pl.t.needsUpdate = true;
+      await capa(i, ed3.pl.r[i] = M.refs[i]);
     }
     if (ed3.world.__pt !== M) return;
     U.tPint.value = M.tx;
     U.tPLay.value = ed3.pl.t;
+    CM_ROA.value = M.refs.indexOf("p_aflora");
     U.uPint.value.set(M.x0, M.z0, M.c, 1);
   }
   /** Rehace las mallas del terreno que toca la caja q=[x0,x1,z0,z1] (null = todo). */
@@ -432,7 +459,7 @@
     }
   }
   // ---- trazo en curso
-  var rlPaso = (T) => T.f === "baches" ? 0.5 : ED3_ROCAS.has(T.f) && T.f !== "escarpa" ? 0.85 : 0.25;
+  var rlPaso = (T) => T.f === "baches" ? 0.5 : ED3_ROCAS.has(T.f) && !ED3_FIJAS.has(T.f) ? 0.85 : 0.25;
   function ed3TrazoIni(h) {
     if (!ed3.world.__esc) return ed3Msg("El relieve y la pintura funcionan en tramos generados desde el mapa.");
     const P = [[+h.x.toFixed(2), +h.z.toFixed(2)]], s = Math.random() * 1e6 | 0;
@@ -444,7 +471,7 @@
       const u = ed3.re, T = { o: u.o, d: u.d, f: u.o === "s" || u.o === "b" ? u.f : "meseta", r: u.radio, h: u.h, s, p: P };
       if (u.o === "a") T.y = +ed3.world.heightNoMicro(h.x, h.z).toFixed(3);
       ed3.tz.push(T), ed3.tr.re = T;
-      if (u.o === "s" && ED3_ROCAS.has(T.f) && u.roca) ed3.pt.push(ed3.tr.pi = { q: "p_roca", d: u.d === "a" ? "a" : u.d, f: T.f, r: +(T.r * 1.08).toFixed(2), p: P });
+      if (u.o === "s" && ED3_ROCAS.has(T.f) && u.roca) ed3.pt.push(ed3.tr.pi = { q: T.f === "aflora" ? "p_aflora" : "p_roca", d: u.d, f: T.f, s, r: T.f === "aflora" ? T.r : +(T.r * 1.08).toFixed(2), p: P });
     } else {
       const u = ed3.pi, ba = u.q === "baches";
       if (ba) ed3.tz.push(ed3.tr.re = { o: "b", d: u.d, f: "baches", n: u.dens, r: u.radio, h: 0.11, s, p: P });
@@ -511,9 +538,9 @@
     for (let i = 0; i < M.nx * M.nz; i++) px[i * 4] = M.a[i * 2 + 1] > 8 ? M.a[i * 2] : 0, px[i * 4 + 1] = M.a[i * 2 + 1] > 8 ? M.a[i * 2 + 1] : 0, px[i * 4 + 3] = 255;
     files.push({ name: "pintura.png", data: await expRgbaToPng(px, M.nx, M.nz) });
     // textura "neutra" (media gris) y su color aparte: en RBR el color por vértice es común a las dos texturas de la mezcla
-    const S = 1024, claro = 0.62;
+    const claro = 0.62;
     for (const i of us) {
-      const ref = M.refs[i];
+      const ref = M.refs[i], S = ED3_PAL[ref] && ED3_PAL[ref].su ? 2048 : 1024;
       if (CM[ref]) {
         // tipo de pista: lleva sus tramos y se apoya a lo largo del camino
         if (ed3.world.road) lista.push({ ...await cmExport(files, ed3.world.road.halfWidth, ref), id: i });
@@ -531,7 +558,7 @@
       cx.putImageData(im, 0, 0);
       const b = await new Promise((ok) => cv.toBlob(ok, "image/jpeg", 0.92)), f = "texturas/pintura_" + n + ".jpg", fm = "texturas/mascp_" + n + ".jpg";
       files.push({ name: f, data: new Uint8Array(await b.arrayBuffer()) }, { name: fm, data: await expGris(masc, S) });
-      lista.push({ id: i, nombre: P ? n : t.nombre, file: f, metros: P ? P.metros : t.metros, suelo: P ? P.suelo : t.suelo, masc: fm, color: m.map((x) => +(x / 255 / cl).toFixed(4)) });
+      lista.push({ id: i, nombre: P ? n : t.nombre, file: f, metros: P ? P.metros : t.metros, suelo: P ? P.suelo : t.suelo, masc: fm, ...P && P.su ? { proc: true, doble: true } : {}, color: m.map((x) => +(x / 255 / cl).toFixed(4)) });
     }
     J.pintura = { file: "pintura.png", nx: M.nx, nz: M.nz, paso: M.c, x0: M.x0, z0: M.z0, lista };
     return lista.length;

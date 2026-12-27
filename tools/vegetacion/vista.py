@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Vista previa sin iluminación (como lo dibuja RBR). vista.py <objetos.json> <salida.png> [ids separados por coma] [alto de cámara] [separación]
-vista.py <objetos.json> --mini   agrega a cada objeto su miniatura."""
+vista.py <objetos.json> --mini   agrega la miniatura a los objetos que no la tienen."""
 import sys, json, base64, os, tempfile, math
 import numpy as np, bpy
 from mathutils import Vector
@@ -45,6 +45,7 @@ if MINI:
     import cv2
     S.render.film_transparent = True; S.render.resolution_x = S.render.resolution_y = 256; S.render.image_settings.color_mode = "RGBA"; bpy.data.objects["p"].hide_render = True; c.type = "ORTHO"; c.clip_end = 500
     for O in J["obj"]:
+        if O.get("thumb"): continue
         for k, L in OB.items():
             for o in L: o.hide_render = k != O["id"]
         a, h, b = O["dim"]; w = max(a, b); c.ortho_scale = max(w * .98, h) * 1.04; co.location = (0, -60, h / 2 + 12); co.rotation_euler = (Vector((0, 0, h / 2)) - co.location).to_track_quat("-Z", "Y").to_euler()

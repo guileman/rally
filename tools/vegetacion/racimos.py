@@ -28,6 +28,9 @@ E = {
     "pasto_espigas": dict(pasto=1, hojas=[("Foliage001", .72, 46), ("Foliage003", .95, 9), ("Foliage002", 1.0, 7)], tono=(1.35, 1.08, .7), sat=.72, val=1.25),
     "pasto_seco": dict(pasto=1, hojas=[("Foliage001", .85, 62), ("Foliage002", 1.0, 11), ("Foliage003", .9, 5)], tono=(2.2, 1.5, .8), sat=.55, val=1.3),
     "paja_brava": dict(pasto=1, fino=1, hojas=[("Foliage001", 1.0, 120), ("Foliage002", 1.05, 9)], tono=(2.1, 1.45, .85), sat=.6, val=1.2),
+    # mata serrana: hojas finas verdes y secas mezcladas, y varas derechas con espiga oscura
+    "serrano": dict(pasto=1, fino=1, recto=1, hojas=[("Foliage001", .8, 120), ("Foliage001", .55, 70)], tono=(1.85, 1.42, .74), sat=.62, val=1.1, espigas=17),
+    "serrano_verde": dict(pasto=1, recto=1, hojas=[("Foliage001", .62, 120)], tono=(1.45, 1.25, .66), sat=.75, val=1.1, espigas=6),
 }
 GIRO = {"LeafSet019": "der"}
 
@@ -209,7 +212,7 @@ def rama(S, r, M):
 
 
 def mata(S, r, M):
-    mh = {h[0]: i + 1 for i, h in enumerate(S["hojas"])}
+    mh = {h: i + 1 for i, h in enumerate(dict.fromkeys(q[0] for q in S["hojas"]))}
     for m, alto, n in S["hojas"]:
         pz = piezas(m)
         for _ in range(int(n * 1.35 * r.uniform(.85, 1.15))):
@@ -224,6 +227,8 @@ def mata(S, r, M):
             ab = p[0] * .95 + r.normal(0, .24 if not esp else .12)
             d = uni(np.array([ab, 1, r.normal(0, .3)]))
             cu = r.uniform(.25, 1.25) * (.45 if esp else 1) * (1 if S.get("fino") else .85)
+            if S.get("recto"):
+                cu *= .5; d = uni(d * np.array([.55, 1, .7]))
             P = [p]
             k = 9
             for i in range(k):
@@ -232,7 +237,24 @@ def mata(S, r, M):
             g = r.uniform(-1.1, 1.1)
             lado = uni(np.cross(d, np.array([math.sin(g), 0, math.cos(g)])))
             q = r.uniform(.68, 1.15)
-            M.tira(P, lado, w, (x0, y0, x1, y1), mh[m], (q * r.uniform(.88, 1.12), q, q * r.uniform(.85, 1.1)))
+            sec = r.random() < .35 and S.get("espigas")
+            M.tira(P, lado, w, (x0, y0, x1, y1), mh[m], (q * (1.45 if sec else r.uniform(.88, 1.12)), q * (1.08 if sec else 1), q * r.uniform(.85, 1.1)))
+    for _ in range(S.get("espigas", 0)):
+        x = np.clip(r.normal(0, .15), -.34, .34)
+        L = r.uniform(.78, 1.2)
+        P = curva(np.array([x, -.02, r.normal(0, .1)]), uni(np.array([x * .45 + r.normal(0, .05), 1, r.normal(0, .05)])), L, 16, .02, r, .018)
+        a = r.uniform(.5, .62)
+        R = [.0022 if i / 16 < a else .0026 for i in range(17)]
+        k = int(a * 16)
+        M.tubo(P[:k + 1], R[:k + 1], len(mh) + 1)
+        M.tubo(P[k:], R[k:], len(mh) + 2)
+        # la espiga: barbas finas pegadas al tallo, apenas abiertas
+        for _ in range(120):
+            u = k + (16 - k) * r.uniform(0, 1); i = min(int(u), 15); p = P[i] + (P[i + 1] - P[i]) * (u - i)
+            gr = math.sin(math.pi * min(1, .12 + .85 * (u - k) / (16 - k))) ** .5
+            d = uni(uni(P[i + 1] - P[i]) + r.normal(0, .2, 3))
+            q = r.uniform(.7, 1.5)
+            M.tira([p, p + d * r.uniform(.018, .04) * (.5 + .5 * gr)], uni(np.cross(d, np.array([0, 0, 1.]))), r.uniform(.0025, .0045) * gr, None, len(mh) + 2, (q, q, q))
 
 
 def escena():
@@ -268,7 +290,9 @@ def hacer(nom):
         M = Malla()
         if S.get("pasto"):
             mata(S, r, M)
-            mats = [material("tallo")] + [material(h[0], h[0], S) for h in S["hojas"]]
+            mats = [material("tallo")] + [material(h, h, S) for h in dict.fromkeys(q[0] for q in S["hojas"])]
+            if S.get("espigas"):
+                mats += [material("vara", None, ((.10, .085, .03), (.22, .18, .07))), material("espiga", None, ((.030, .016, .012), (.13, .075, .05)))]
         else:
             rama(S, r, M)
             mats = [material("tallo", None, ((.10, .085, .07), (.30, .27, .235)) if nom == "seco" else None)] + [material(h, h, S) for h in S["h"]]
@@ -351,5 +375,7 @@ for n in QUE or list(E) + ["arriba"]:
             if E[q].get("pasto"):
                 cesped(q)
         hojas_sueltas()
+    elif n.startswith("arriba_"):
+        cesped(n[7:])
     else:
         hacer(n)
