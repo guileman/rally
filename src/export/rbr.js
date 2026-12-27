@@ -424,7 +424,8 @@
     }
     // ---- driveline (extendida antes del inicio y después de la llegada)
     progress(0.72, "Trazando la driveline…");
-    const PRE = 50, POST = 150, DS = 4;
+    // el camino ya trae hasta 50 m planos en cada punta (S0 = largada, S1 = llegada); la driveline completa 50 m antes y 150 después
+    const S0 = closed ? 0 : road.s0 || 0, S1 = closed ? L : road.s1 ?? L, LT = S1 - S0, PRE = Math.max(0, 50 - S0), POST = Math.max(20, 150 - (L - S1)), DS = 4;
     const ptAt = (s) => {
       if (s >= 0 && s <= L) return at(s);
       let sw2 = s;
@@ -438,10 +439,16 @@
       return { x, z, y: Math.max(e.y, hf(x, z)) };
     };
     const ss = [];
-    for (let s = -PRE; s < 0; s += DS) ss.push(s);
+    for (let s = -PRE; s < -0.5; s += DS) ss.push(s);
     for (let s = 0; s < L; s += DS) ss.push(s);
     ss.push(L);
     for (let s = L + DS; s <= L + POST + 1e-6; s += DS) ss.push(s);
+    // un punto justo en la largada y otro en la llegada
+    for (const q of [S0, S1]) {
+      let k = 0;
+      for (let i = 1; i < ss.length; i++) if (Math.abs(ss[i] - q) < Math.abs(ss[k] - q)) k = i;
+      ss[k] = q;
+    }
     const pts = ss.map((s) => {
       const p = ptAt(s);
       return [expR3(p.x), expR3(-p.z), expR3(p.y + 0.05)];
@@ -457,9 +464,10 @@
       }
       return bi;
     };
-    const events = [["inicio", 0], ["parcial_1", L / 3], ["parcial_2", 2 * L / 3], ["llegada", L], ["fin_del_tramo", L + POST]].map(([n, s]) => ({ name: n, dist: +s.toFixed(1), index: nearest(s) }));
-    const t0 = tang(0), c0 = ptAt(-8);
+    const events = [["inicio", S0], ["parcial_1", S0 + LT / 3], ["parcial_2", S0 + 2 * LT / 3], ["llegada", S1], ["fin_del_tramo", L + POST]].map(([n, s]) => ({ name: n, dist: +s.toFixed(1), index: nearest(s) }));
+    const t0 = tang(S0), c0 = ptAt(S0 - 8);
     const car = { pos: [expR3(c0.x), expR3(-c0.z), expR3(Math.max(c0.y, hf(c0.x, c0.z)) + 0.4)], dir: [expR3(t0[0]), expR3(-t0[1])], yawDeg: +(Math.atan2(-t0[1], t0[0]) * 180 / Math.PI).toFixed(2) };
+    if (!closed && (S0 < 45 || L - S1 < 45)) warnings.push("No hubo lugar para los 50 m planos de " + (S0 < 45 ? "la largada (quedaron " + Math.round(S0) + " m)" : "") + (S0 < 45 && L - S1 < 45 ? " y " : "") + (L - S1 < 45 ? "la llegada (quedaron " + Math.round(L - S1) + " m)" : "") + ": se cruzan con el camino o con el borde del mapa.");
     if (closed) warnings.push("El circuito es cerrado: en Richard Burns Rally el tramo va de punta a punta. Se exportó una sola vuelta.");
     // ---- casas
     progress(0.8, "Exportando casas y árboles…");
@@ -553,7 +561,7 @@
       terrain: { file: "terreno_alturas.f32", fino: "terreno_fino.bin", celdasFinas: nf, division: N, dtype: "float32 little-endian", nx, nz, dx: expR3(dx), dy: expR3(dz), xMin: expR3(b.xMin), yMax: expR3(-b.zMin), rowOrder: "fila 0 = norte", blockCells, minZ: expR3(H.reduce((a, c) => Math.min(a, c), 1 / 0)), maxZ: expR3(H.reduce((a, c) => Math.max(a, c), -1 / 0)) },
       texture: texInfo,
       surfaceMap: { file: "superficies_color.png", width: sw, height: sh, legend: EXP_SURF.map((s, i) => ({ id: i, name: s[0], nombre: s[1], rgb: s[2] })) },
-      road: { length: expR3(L), halfWidth: hw, shoulder, closed, tipo: world.options && world.options.roadSurface === SURF.DIRT ? "DIRT" : "GRAVEL" },
+      road: { length: expR3(LT), halfWidth: hw, shoulder, closed, tipo: world.options && world.options.roadSurface === SURF.DIRT ? "DIRT" : "GRAVEL" },
       roadMesh,
       sueloFino: suelo,
       driveline: { points: pts, spacing: DS, extensionBefore: PRE, extensionAfter: POST, events },

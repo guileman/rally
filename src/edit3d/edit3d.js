@@ -872,7 +872,7 @@
     if (i) i.value = u.radio, i.nextSibling.textContent = u.radio + " m";
     ed3Ring(ed3Hit(ed3Ray(ev)));
   }
-  /** Punto más cercano del eje: s = metros desde la largada, lat = metros al costado (+ derecha). */
+  /** Punto más cercano del eje: s = metros sobre el eje (la largada está en road.s0), lat = metros al costado (+ derecha). */
   function ed3Prox(x, z) {
     const r = ed3.world.road;
     if (!r) return null;
@@ -973,17 +973,17 @@
   }
   /** Arcos y señales en su lugar. Si se repite, reemplaza lo que puso antes. */
   function ed3Largada() {
-    const r = ed3.world.road, L = r.length, e = r.halfWidth, N = [], pon = (id, s, lat) => {
+    const r = ed3.world.road, S0 = r.s0 || 0, L = r.s1 ?? r.length, e = r.halfWidth, N = [], pon = (id, s, lat) => {
       const p = ed3Punto(s, lat);
       if (!ed3.lib.has(id) || !ed3In(p.x, p.z)) return;
       const t = ed3New(id, p.x, p.z, ed3EscArco(id), ed3Orienta(id, p.x, p.z) ?? 0);
       t.au = 1;
       N.push(t);
     };
-    pon("w_largada", 0, 0);
-    pon("w_senal_largada", 0, e + 2.9);
-    pon("w_carpa", 4, -(e + 5));
-    L > 160 && [1, -1].forEach((q) => pon("w_senal_meta_aviso", L - 100, q * (e + 1.3)));
+    pon("w_largada", S0, 0);
+    pon("w_senal_largada", S0, e + 2.9);
+    pon("w_carpa", S0 + 4, -(e + 5));
+    L - S0 > 160 && [1, -1].forEach((q) => pon("w_senal_meta_aviso", L - 100, q * (e + 1.3)));
     r.closed || pon("w_llegada", L, 0);   // en un circuito cerrado es el mismo arco
     [1, -1].forEach((q) => pon("w_senal_meta", L - (r.closed ? 6 : 1), q * (e + 2.9)));
     if (!r.closed) pon("w_senal_stop", L + 30, e + 1.3), pon("w_carpa", L + 33, -(e + 5)), pon("w_senal_fin", L + 45, e + 1.3);
@@ -993,7 +993,7 @@
   function ed3Along() {
     const u = ed3.al, r = ed3.world.road, ref = ed3Azar();
     if (!ref) return ed3Msg("Elegí primero un objeto de la biblioteca.");
-    const D = ed3Dim(ed3New(ref, 0, 0)), L = r.length, a = Math.max(0, L * u.desde / 100), b = Math.min(L, L * u.hasta / 100), paso = Math.max(0.3, u.paso), N = [];
+    const D = ed3Dim(ed3New(ref, 0, 0)), S0 = r.s0 || 0, L = (r.s1 ?? r.length) - S0, a = S0 + Math.max(0, L * u.desde / 100), b = S0 + Math.min(L, L * u.hasta / 100), paso = Math.max(0.3, u.paso), N = [];
     if (ed3.lib.get(ref)?.linea && !ed3.mezcla) return ed3Linea(a, b, (r.halfWidth + Math.max(0.35, u.dist)) * (u.lado === "izq" ? -1 : 1));
     for (let s = a; s <= b + 1e-6; s += paso) for (const lado of u.lado === "ambos" ? [-1, 1] : [u.lado === "izq" ? -1 : 1]) {
       const k = Math.min(r.n - 2, Math.max(1, Math.round(s / r.ds))), tx = r.x[k + 1] - r.x[k - 1], tz = r.z[k + 1] - r.z[k - 1], l = Math.hypot(tx, tz) || 1, off = (r.halfWidth + u.dist) * lado, x = r.x[k] - tz / l * off, z = r.z[k] + tx / l * off;
