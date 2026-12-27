@@ -12,7 +12,9 @@ GitHub no ejecuta el programa: descargá [`index.html`](index.html) (botón **Do
 
 ## Editar en 3D
 
-Generá un tramo con **Generar circuito y conducir** (o **Test rápido**) y, con el auto en pantalla, tocá **✏ Editar en 3D** en la columna izquierda.
+Tocá **Generar circuito** y después **Editar en 3D** (o **Conducir**). El circuito queda generado al volver al editor.
+
+- **Tramo completo en un archivo** (`.rbrtramo`): trazado, ajustes, relieve, pintura, objetos y texturas, con 💾 en el editor 3D o «Guardar archivo» en el de mapa.
 
 - **Insertar y mover** objetos propios (`.glb`, `.fbx`, `.obj`, `.stl`), con tamaño real y colisión.
 - **Biblioteca incluida** de árboles, arbustos, pastos y rocas (12 a 560 triángulos, fotos de [ambientCG](https://ambientcg.com), CC0; se arman con `tools/vegetacion`).
@@ -21,7 +23,7 @@ Generá un tramo con **Generar circuito y conducir** (o **Test rápido**) y, con
 - **Tipos de pista:** 3 ripios, 2 tierras y 3 pavimentos generados por ruido, de borde a borde, en 4 tramos salteados que empalman entre sí (`src/edit3d/pista.js`); cada uno con su piso físico en RBR.
 - **Largada y llegada planas:** los tramos abiertos llevan 50 m de pista recta y a nivel antes de la largada y después de la llegada (`tools/patch_largada.py`).
 - **Objetos de rally:** 25 modelos propios (arcos, controles, vallas, fardos, público…), hechos con `tools/vegetacion/rally.py`.
-- **Texturas** propias para la pista, las piedras y cada zona de terreno.
+- **Texturas** propias para la pista, y las piedras.
 
 ## Exportar a RBR sin abrir Blender
 

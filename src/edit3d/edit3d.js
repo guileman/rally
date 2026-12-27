@@ -69,7 +69,7 @@
     clearTimeout(ed3.st);
     ed3.dirty = false;
     const F = ed3Frame();
-    await ed3Put("scene", { id: ed3.key, geo: F.geo, at: Date.now(), pista: ed3.pista, piedras: ed3.piedras, zonas: ed3.zonas, ...ed3Trz((x, z) => F.to(x, z), ed3.tz, ed3.pt), bor: ed3.bor.map((c) => {
+    await ed3Put("scene", { id: ed3.key, geo: F.geo, at: Date.now(), p0: ed3.world.__te && ed3.world.__te.path ? [ed3.world.__te.path[0].lon, ed3.world.__te.path[0].lat] : null, pista: ed3.pista, piedras: ed3.piedras, zonas: ed3.zonas, ...ed3Trz((x, z) => F.to(x, z), ed3.tz, ed3.pt), bor: ed3.bor.map((c) => {
       const [x, z] = F.to(c.x, c.z);
       return { ...c, x, z };
     }), items: ed3.items.map((t) => {
@@ -166,10 +166,10 @@
       let sc = S.find((s) => s.id === ed3.key);
       if (!sc && F.geo) {
         // la traza cambió: se busca la última escena guardada en este mismo lugar
-        const pts = (s) => s.items.concat(s.bor || [], ...[...s.tz || [], ...s.pt || []].map((T) => T.p.map((p) => ({ x: p[0], z: p[1] })))), near = S.filter((s) => s.geo && pts(s).length && pts(s).filter((t) => {
+        const pts = (s) => s.items.concat(s.bor || [], ...[...s.tz || [], ...s.pt || []].map((T) => T.p.map((p) => ({ x: p[0], z: p[1] })))), near = S.filter((s) => s.geo && (pts(s).length ? true : s.p0 && ((q) => q[0] > b.xMin && q[0] < b.xMax && q[1] > b.zMin && q[1] < b.zMax)(F.from(s.p0[0], s.p0[1]))) && pts(s).filter((t) => {
           const [x, z] = F.from(t.x, t.z);
           return x > b.xMin && x < b.xMax && z > b.zMin && z < b.zMax;
-        }).length > pts(s).length * 0.6).sort((p, q) => q.at - p.at);
+        }).length >= pts(s).length * 0.6).sort((p, q) => q.at - p.at);
         sc = near[0];
         if (sc) ed3.aviso = "Se recuperaron los objetos de una versión anterior de este tramo.";
       }
@@ -1117,48 +1117,13 @@
   }
   // ---- copia de seguridad (biblioteca + escena) en un solo archivo .rbrte
   async function ed3Backup() {
-    const bl = [], enc = async (v) => {
-      if (v instanceof Blob) return { $b: bl.push(new Uint8Array(await v.arrayBuffer())) - 1, t: v.type };
-      if (ArrayBuffer.isView(v)) return { $a: bl.push(new Uint8Array(v.buffer, v.byteOffset, v.byteLength)) - 1, c: v.constructor.name };
-      if (Array.isArray(v)) return Promise.all(v.map(enc));
-      if (v && typeof v === "object") {
-        const o = {};
-        for (const k in v) if (k[0] !== "_" || k in ED3_VEG) o[k] = await enc(v[k]);
-        return o;
-      }
-      return v;
-    };
+    const E = tmEmpaque();
     await ed3SaveNow();
-    const D = { f: "rbrte/1", lib: await enc([...ed3.lib.values()]), tex: await enc([...ed3.tex.values()]), scene: await ed3All("scene") };
-    D.n = bl.map((b) => b.byteLength);
-    const h = new TextEncoder().encode(JSON.stringify(D)), a = document.createElement("a");
-    a.href = URL.createObjectURL(new Blob([new Uint32Array([h.byteLength]), h, ...bl]));
-    a.download = "rbr-track-editor-" + (/* @__PURE__ */ new Date()).toISOString().slice(0, 10) + ".rbrte";
-    a.click();
-    setTimeout(() => URL.revokeObjectURL(a.href), 4e3);
+    const D = { f: "rbrte/1", lib: await E.enc([...ed3.lib.values()]), tex: await E.enc([...ed3.tex.values()]), scene: await ed3All("scene") };
+    tmBajar(E.blob(D), "rbr-track-editor-" + (/* @__PURE__ */ new Date()).toISOString().slice(0, 10) + ".rbrte");
   }
   async function ed3Restore(file) {
-    const B = await file.arrayBuffer(), n = new DataView(B).getUint32(0, true);
-    let D;
-    try {
-      D = JSON.parse(new TextDecoder().decode(new Uint8Array(B, 4, n)));
-    } catch {
-    }
-    if (!D || D.f !== "rbrte/1") throw new Error("No es una copia de RBR Track Editor.");
-    const of = [];
-    let p = 4 + n;
-    for (const q of D.n) of.push([p, q]), p += q;
-    const C = { Float32Array, Uint32Array }, dec = (v) => {
-      if (Array.isArray(v)) return v.map(dec);
-      if (v && typeof v === "object") {
-        if ("$b" in v) return new Blob([B.slice(of[v.$b][0], of[v.$b][0] + of[v.$b][1])], { type: v.t });
-        if ("$a" in v && C[v.c]) return new C[v.c](B.slice(of[v.$a][0], of[v.$a][0] + of[v.$a][1]));
-        const o = {};
-        for (const k in v) o[k] = dec(v[k]);
-        return o;
-      }
-      return v;
-    };
+    const { D, dec } = await tmDesempacar(file);
     for (const o of dec(D.lib)) ed3.lib.set(o.id, o), await ed3Put("lib", o);
     for (const o of dec(D.tex)) ed3.tex.set(o.id, o), await ed3Put("tex", o);
     const hay = new Set((await ed3All("scene")).map((s) => s.id));
@@ -1609,7 +1574,7 @@
         for (const q of f) ed3.tid = (await ed3AddTex(q)).id;
         ed3Msg("Textura cargada. Poné cuántos metros cubre.");
       }), "btn small primary"), H("Aplicar"), sel("Pista", LP, ed3.pista || "", (v) => ap(() => ed3.pista = v || null)), sel("Piedras", L, ed3.piedras || "", (v) => ap(() => ed3.piedras = v || null)), ...ed3.zl.map((Z) => sel(Z.nombre, L, ed3.zonas[Z.id] || "", (v) => ap(() => v ? ed3.zonas[Z.id] = v : delete ed3.zonas[Z.id]))));
-      if (!ed3.zl.length) C.push(hint("Para texturar otras partes del suelo, dibujá zonas de terreno en el mapa y volvé a generar el tramo."));
+      if (!ed3.zl.length) C.push(hint("Para texturar otras partes del suelo, pintalas con la brocha de la pestaña Pintar."));
       const g = E("div", { className: "ed3g" });
       for (const t of ed3.tex.values()) g.append(E("button", { className: ed3.tid === t.id ? "on" : "", title: t.nombre, onclick: () => (ed3.tid = t.id, ed3Ui()) }, E("img", { src: t.thumb, alt: "" }), E("span", { textContent: t.nombre })));
       C.push(H("Biblioteca de texturas"), g);
@@ -1631,7 +1596,7 @@
         ed3Sync();
         ed3Ui();
       }));
-      C.push(H("Copia de seguridad"), hint("Tus objetos y texturas se guardan en este navegador. Hacé una copia para no perderlos o para pasarlos a otra PC."), E("div", { className: "ed3b" }, btn("Guardar copia", ed3Backup), btn("Abrir copia", () => pick(".rbrte", false, (f) => ed3Restore(f[0])))));
+      C.push(H("Copia de seguridad"), hint("Para guardar solo este tramo usá 💾, arriba. Tus objetos y texturas se guardan en este navegador. Hacé una copia para no perderlos o para pasarlos a otra PC."), E("div", { className: "ed3b" }, btn("Guardar copia", ed3Backup), btn("Abrir copia", () => pick(".rbrte", false, (f) => ed3Restore(f[0])))));
     }
     const y = box.scrollTop;
     box.replaceChildren(...C.filter(Boolean));

@@ -25,6 +25,7 @@ def leer_js():
     js += open(os.path.join(ROOT, "src/edit3d/relieve.js"), encoding="utf-8").read()
     js += open(os.path.join(ROOT, "src/edit3d/paquete.js"), encoding="utf-8").read()
     js += open(os.path.join(ROOT, "src/edit3d/pista.js"), encoding="utf-8").read()
+    js += open(os.path.join(ROOT, "src/edit3d/tramo.js"), encoding="utf-8").read()
     assert js.count("__ED3_PRE__") == 1
     return js.replace("__ED3_PTX__", json.dumps(V["tex"])).replace("__ED3_PRE__", json.dumps(pre, ensure_ascii=False))
 
@@ -119,7 +120,7 @@ css = """#ed3{user-select:none;position:absolute;right:0;top:0;bottom:0;width:mi
 i = s.index("</style>")
 s = s[:i] + css + s[i:]
 rep('  <button class="hud panel" id="btnExport"', """  <button class="hud panel" id="btnEdit3d" title="Insertar y mover objetos, pintar piedras y vegetación, cambiar texturas" style="top:224px;left:14px;padding:4px 10px;font-size:12px;pointer-events:auto;cursor:pointer;color:inherit">✏ Editar en 3D</button>
-  <div id="ed3"><header><b>Editar en 3D</b><button class="btn small" id="ed3undo" title="Deshacer (Ctrl+Z)" aria-label="Deshacer">↶</button><button class="btn small" id="ed3redo" title="Rehacer (Ctrl+Y)" aria-label="Rehacer">↷</button><button class="btn small" id="ed3exp">📦 Exportar</button><button class="btn small primary" id="ed3out">Listo</button><button class="btn small" id="ed3min" aria-label="Achicar panel">▾</button></header>
+  <div id="ed3"><header><b>Editar en 3D</b><button class="btn small" id="ed3undo" title="Deshacer (Ctrl+Z)" aria-label="Deshacer">↶</button><button class="btn small" id="ed3redo" title="Rehacer (Ctrl+Y)" aria-label="Rehacer">↷</button><button class="btn small" id="ed3save" title="Guardar el tramo completo en un archivo (trazado, relieve, objetos y texturas)" aria-label="Guardar tramo completo">💾</button><button class="btn small" id="ed3exp">📦 Exportar</button><button class="btn small primary" id="ed3out">Listo</button><button class="btn small" id="ed3min" aria-label="Achicar panel">▾</button></header>
     <div id="ed3tabs"><button data-t="sel">Mover</button><button data-t="ins">Insertar</button><button data-t="br">Brocha</button><button data-t="bo">Borrar</button><button data-t="re">Relieve</button><button data-t="pi">Pintar</button><button data-t="al">Camino</button><button data-t="tex">Texturas</button></div>
     <div id="ed3body"></div><footer><div id="ed3msg" role="status"></div><div id="ed3cnt"></div></footer></div>
   <button class="hud panel" id="btnExport\"""")

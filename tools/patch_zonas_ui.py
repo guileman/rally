@@ -1146,8 +1146,7 @@ def patch_help(t):
     t = re.sub(r"<!--ZUI-HELP-BEGIN-->.*?<!--ZUI-HELP-END-->\n\n?", "", t, flags=re.S)
     if t.count(HELP_ANCHOR_NAV) != 1 or t.count(HELP_ANCHOR_SEC) != 1:
         return None
-    t = t.replace(HELP_ANCHOR_NAV, HELP_NAV + HELP_ANCHOR_NAV)
-    t = t.replace(HELP_ANCHOR_SEC, HELP_SEC + "\n" + HELP_ANCHOR_SEC)
+    # el panel de zonas ya no se muestra (patch_tramo.py): la ayuda va sin esa sección
     return t
 
 
@@ -1173,7 +1172,6 @@ if os.path.exists(md):
            "el último vértice; Esc cancela. Se guarda con la pista y se aplica al conducir y al exportar. "
            "Detalle en [ayuda web](ayuda.html#ed-zonas).\n<!--ZUI-MD-END-->\n\n")
     m = re.search(r"^## 3\. ", t, flags=re.M)
-    t = t[:m.start()] + blk + t[m.start():] if m else t.rstrip("\n") + "\n\n" + blk
     open(md, "w", encoding="utf-8").write(t)
 
 # ayuda ya incrustada en index.html por patch_export.py (cadena JSON EXP_HELP)

@@ -51,7 +51,6 @@ figure.shot{margin:12px 0;padding:0}figure.shot img{display:block;max-width:100%
   <a class="sub" href="#ed-trazado">Dibujar el trazado</a>
   <a class="sub" href="#ed-nodo">Forma del nodo</a>
   <a class="sub" href="#ed-pista">Guardar e importar</a>
-  <!--ZUI-NAV-BEGIN--><a class="sub" href="#ed-zonas">Zonas y entorno</a><!--ZUI-NAV-END-->
   <a class="sub" href="#ed-gen">Generación</a>
   <a href="#editar3d">Editar en 3D</a>
   <a href="#auto">Exportar sin abrir Blender</a>
@@ -81,7 +80,7 @@ figure.shot{margin:12px 0;padding:0}figure.shot img{display:block;max-width:100%
 <ol>
   <li>Abrí el archivo <code>.html</code> con doble clic en Chrome o Edge.</li>
   <li><b>▶ Test rápido</b> para manejar enseguida en un tramo de prueba, o <b>🗺 Crear tramo</b> para armar el tuyo.</li>
-  <li>En el editor marcá los puntos sobre el mapa y tocá <b>Generar circuito y conducir</b> o <b>Generar circuito y exportar</b>.</li>
+  <li>En el editor marcá los puntos sobre el mapa y tocá <b>Generar circuito</b>. Después usá <b>Conducir</b>, <b>Editar en 3D</b> o <b>Exportar a RBR</b>.</li>
 </ol>
 <div class="note">El mapa real necesita internet. Sin conexión funciona el <b>Demo sin conexión</b> (paisaje sintético). Los tramos, las teclas y los parámetros de física se guardan en este navegador.</div>
 <p>Hay dos archivos: el <b>simulador completo</b> (<code>rbr-track-editor-*.html</code>) y el <b>exportador</b> (<code>exportador-circuito-rbr.html</code>), que solo genera y exporta, sin conducir.</p>
@@ -150,43 +149,6 @@ figure.shot{margin:12px 0;padding:0}figure.shot img{display:block;max-width:100%
   <li><b>Importar…</b> acepta GPX, KML, GeoJSON o JSON. <b>Exportar la pista actual</b>: GPX, KML, GeoJSON o JSON.</li>
 </ul>
 
-<!--ZUI-HELP-BEGIN-->
-<h3 id="ed-zonas">Zonas y entorno</h3>
-<p>El panel <b>Zonas y entorno</b> (a la derecha, debajo de «Forma del nodo») decide qué se genera alrededor del camino y permite dibujar zonas propias sobre el mapa. Todo se guarda con la pista y se aplica tanto al <b>conducir</b> como al <b>exportar</b>.</p>
-<table>
-<tr><th>Opción</th><th>Qué hace</th></tr>
-<tr><td><b>Construcciones</b></td><td><b>Automático</b>: casas y edificios como hasta ahora. <b>Sin construcciones</b>: no se genera ninguna (ni colisión ni casas en el zip de exportación).</td></tr>
-<tr><td><b>Vegetación</b></td><td><b>Automática</b>: árboles y pasto según el mapa, como hasta ahora. <b>Manual (zonas)</b>: no hay vegetación automática; solo crece dentro de las zonas de vegetación que dibujes.</td></tr>
-</table>
-<h4>Dibujar una zona</h4>
-<ol>
-  <li>Tocá <b>+ Zona de vegetación</b> o <b>+ Zona de terreno</b> (o el botón <b>Zonas</b> de la barra del mapa). El mapa pasa al modo <b>Zonas</b>: los clics ya no agregan puntos al trazado.</li>
-  <li>Marcá los vértices del polígono con clics (o toques) sobre el mapa. Arrastrar el mapa lo sigue desplazando.</li>
-  <li>Para cerrar: <b>doble clic</b>, clic en el <b>primer vértice</b>, <kbd>Enter</kbd> o <b>✓ Cerrar zona</b>. Hacen falta al menos 3 vértices.</li>
-  <li><kbd>Retroceso</kbd> / <kbd>Supr</kbd> (o clic derecho, o <b>⌫</b>) borra el último vértice; <kbd>Esc</kbd> o <b>✕</b> cancela la zona.</li>
-  <li>Elegí los parámetros en el formulario de la zona seleccionada (abajo de la lista de zonas).</li>
-</ol>
-<h4>Editar zonas</h4>
-<ul>
-  <li>En modo <b>Zonas</b>: clic dentro de una zona la selecciona (también tocándola en la lista). Arrastrá un <b>vértice</b> para moverlo; arrastrá el <b>punto medio</b> de un lado para agregar un vértice; <kbd>Supr</kbd> o <b>Borrar vértice</b> quita el vértice seleccionado.</li>
-  <li><b>Borrar zona</b> la elimina. <b>Encuadrar</b> centra el mapa en ella.</li>
-  <li>En los modos Dibujar, Mover todo y Calcar camino las zonas se ven pero no se editan. <kbd>Esc</kbd> (sin zona seleccionada) vuelve a Dibujar.</li>
-  <li>Colores: <b style="color:#5ad17a">verde</b> vegetación, <b style="color:#d0904f">marrón</b> terreno, <b style="color:#c3c9d1">gris con puntos</b> zona rocosa. Una zona de vegetación con borde punteado está inactiva porque Vegetación está en Automática.</li>
-</ul>
-<h4>Parámetros</h4>
-<table>
-<tr><th>Zona</th><th>Campo</th><th>Qué es</th></tr>
-<tr><td rowspan="4">Vegetación</td><td>Especie</td><td>Latifoliado (hoja ancha), pino, eucalipto, arbustos o pastizal alto.</td></tr>
-<tr><td>Tamaño</td><td>Escala de altura, de 0,5 a 2 (1 = normal).</td></tr>
-<tr><td>Variación</td><td>Diferencia de tamaño entre ejemplares, de 0 a 50 %.</td></tr>
-<tr><td>Densidad</td><td>0 = nada, 1 = bosque normal, 2 = muy denso.</td></tr>
-<tr><td rowspan="3">Terreno</td><td>Tipo de suelo</td><td>Grava, tierra, pasto, barro, arena, roca o asfalto: cambia el color base y el agarre.</td></tr>
-<tr><td>Rugosidad</td><td>Relieve adicional del suelo, de 0 (liso) a 3 (muy rugoso). Es geometría real: también sale en la exportación a Blender / RBR.</td></tr>
-<tr><td>Zona rocosa</td><td>Pinta el suelo con textura de piedra (en el simulador y en <code>textura_suelo.png</code>), agrega más piedras sueltas y usa como mínimo rugosidad 2.</td></tr>
-</table>
-<div class="note">Las zonas se guardan con la pista (Guardar, tramos guardados, exportar/importar JSON) y se recuperan al abrirla. Los formatos GPX, KML y GeoJSON solo llevan el trazado, sin zonas. Las pistas viejas, sin zonas, se abren con Construcciones y Vegetación en Automático.</div>
-<!--ZUI-HELP-END-->
-
 <h3 id="ed-gen">Generación</h3>
 <table>
 <tr><th>Parámetro</th><th>Qué hace</th></tr>
@@ -204,8 +166,9 @@ figure.shot{margin:12px 0;padding:0}figure.shot img{display:block;max-width:100%
 </table>
 <p>Botones de generación:</p>
 <ul>
-  <li><b>Generar circuito y conducir</b>: genera el tramo y abre el simulador.</li>
-  <li><b>Generar circuito y exportar</b>: genera el tramo y descarga directamente el <code>.zip</code> para Blender / RBR, sin conducir. Usa opciones fijas (malla automática, textura hasta 4096, 1500 árboles, camino de alta resolución y casas). Para elegir las opciones, generá con el otro botón y usá <b>📦 Exportar</b> dentro del simulador.</li>
+  <li><b>Generar circuito</b>: genera el tramo y te deja en el editor, con el circuito listo.</li>
+  <li><b>Conducir</b> y <b>Editar en 3D</b>: entran al circuito generado. Al volver al editor sigue generado: solo hay que repetir si cambiás el trazado o los ajustes (el botón pasa a «Volver a generar»).</li>
+  <li><b>Exportar a RBR</b>: descarga el <code>.zip</code> para Blender / RBR (si hace falta, antes genera). Usa opciones fijas (malla automática, textura hasta 4096, 1500 árboles, camino de alta resolución y casas). Para elegirlas, usá <b>📦 Exportar</b> dentro del simulador.</li>
 </ul>
 <div class="note">La generación descarga imágenes y elevaciones del área: en tramos largos tarda. Los datos se guardan en caché y regenerar el mismo tramo es mucho más rápido.</div>
 
@@ -226,9 +189,9 @@ figure.shot{margin:12px 0;padding:0}figure.shot img{display:block;max-width:100%
 <li><b>Entre dos puntos:</b> elegí el objeto, tocá al costado del camino dónde empieza y después dónde termina. La cinta, las vallas, el alambrado, el hormigón, los neumáticos y los fardos se arman seguidos, con las curvas y la pendiente; el resto se repite según «Cada».</li>
 <li><b>Por porcentaje:</b> lo mismo en todo el tramo o en una parte.</li></ul></li>
 <li><b>Objetos de rally:</b> están en «Largada y controles», «Borde del camino», «Campo» y «Público». Los carteles quedan de frente al auto que viene, y el público mira a la pista. Chocan los arcos, la carpa, las vallas, el hormigón, el fardo grande y la tranquera; la cinta, los carteles, las banderas, el alambrado y la gente no chocan.</li>
-<li><b>Texturas:</b> cargá JPG o PNG, poné cuántos metros cubre y el tipo de suelo, y aplicala a la pista, a las piedras o a cada zona de terreno dibujada en el mapa.</li>
+<li><b>Texturas:</b> cargá JPG o PNG, poné cuántos metros cubre y el tipo de suelo, y aplicala a la pista, o a las piedras; para otras partes del suelo, usá la brocha de Pintar.</li>
 </ul>
-<p>Todo se guarda solo, en este navegador. En la pestaña Texturas, <b>Guardar copia</b> baja un archivo .rbrte con tu biblioteca y tus tramos editados.</p>
+<p>Todo se guarda solo, en este navegador. Para llevarte un tramo o tener un respaldo, usá <b>💾</b> (arriba en el editor 3D) o <b>Guardar archivo</b> (tarjeta «Pista» del editor de mapa): baja un archivo <code>.rbrtramo</code> con el trazado, los ajustes, el relieve, la pintura, los objetos y las texturas que usa. Se abre con <b>Abrir archivo</b> o soltándolo sobre el mapa. En la pestaña Texturas, <b>Guardar copia</b> baja un archivo .rbrte con toda tu biblioteca y todos tus tramos editados.</p>
 <h2 id="auto">Exportar a RBR sin abrir Blender</h2>
 <ol>
 <li>Tocá <b>📦 Exportar</b>, poné el nombre. El Track ID se completa solo; si lo cambiás, usá un número de 1 a 9999 que no tenga otro tramo.</li>
@@ -296,7 +259,7 @@ figure.shot{margin:12px 0;padding:0}figure.shot img{display:block;max-width:100%
 
 <h3 id="rbr-1">1 · Generar y exportar</h3>
 <ul>
-  <li>En el editor: <b>Generar circuito y exportar</b>. Se descarga <code>circuito_AAAA-MM-DD_blender_rbr.zip</code>.</li>
+  <li>En el editor: <b>Exportar a RBR</b>. Se descarga <code>circuito_AAAA-MM-DD_blender_rbr.zip</code>.</li>
   <li>Con el simulador ya cargado: <b>📦 Exportar</b> (botón en pantalla o en la pausa) y elegí: resolución de malla (automática ≈ 300 mil vértices, o de 1 a 8 m), textura (hasta 4096, 2048 o 1024 px), árboles de referencia y si incluir el camino de alta resolución y las casas.</li>
   <li>El archivo <code>exportador-circuito-rbr.html</code> hace solo esto: su botón es <b>Generar y exportar</b>.</li>
 </ul>
