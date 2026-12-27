@@ -679,7 +679,7 @@
         const res = await exportWorldRBR(g.world, {
           name: ($("#expName").value || "tramo").trim(),
           trackId: idDe(),
-          aspecto: $("#expBri") ? { brillo: +$("#expBri").value, saturacion: +$("#expSat").value, niebla: +$("#expNie").value } : null,
+          aspecto: $("#expBri") ? { brillo: +$("#expBri").value, saturacion: +$("#expSat").value, niebla: +$("#expNie").value, detalle: +$("#expDet").value } : null,
           step: +$("#expStep").value || 0,
           texSize: +$("#expTex").value || 4096,
           maxTrees: +$("#expTrees").value,

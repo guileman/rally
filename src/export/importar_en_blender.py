@@ -265,6 +265,14 @@ def construir_casas(d, J, col):
         z0, z1 = b["z0"], b["z1"]
         n = len(fp)
         k = len(verts)
+        if n:
+            lx, ly = [p[0] for p in fp], [p[1] for p in fp]
+            i = max(range(n), key=lambda q: math.hypot(lx[q] - lx[q - 1], ly[q] - ly[q - 1]))
+            g = math.atan2(ly[i] - ly[i - 1], lx[i] - lx[i - 1])
+            a = [x * math.cos(g) + y * math.sin(g) for x, y in fp]
+            b_ = [-x * math.sin(g) + y * math.cos(g) for x, y in fp]
+            ma, mb = (min(a) + max(a)) / 2, (min(b_) + max(b_)) / 2
+            SOMBRAS.append(("caja", ma * math.cos(g) - mb * math.sin(g), ma * math.sin(g) + mb * math.cos(g), max(a) - min(a), max(b_) - min(b_), z1 - z0, g))
         for (x, y) in fp:
             verts.append((x, y, z0))
         for (x, y) in fp:
@@ -329,6 +337,8 @@ def construir_arboles(d, J, col):
                 arbusto = kind == 3
                 celdas.setdefault((int((x - B["xMin"]) // 100), int((y - B["yMin"]) // 100), arbusto), []).append((x, y, z, s, kind))
                 puntos.append((x, y, z, s, kind))
+                q = alturas.get(kind, 8.0) * s
+                SOMBRAS.append(("copa", x, y, 0.45 * q, 0.5 * q, 0.45 * q, 0.85, 0) if arbusto else ("copa", x, y, 0.62 * q, 0.22 * q, 0.36 * q, 0.85, max(0.12, 0.018 * q)))
     # textura: corteza (arriba) y hojas (abajo)
     rng = np.random.default_rng(7)
     px = np.zeros((64, 64, 4), np.float32)
@@ -453,6 +463,8 @@ def construir_piedras(d, J, col, mat):
                 h = bv.ray_cast(Vector((x, y, 5000.0)), Vector((0, 0, -1))) if bv else (None,)
                 if h[0] is not None:
                     z = h[0].z
+                if s > 0.25:
+                    SOMBRAS.append(("copa", x, y, s * 0.35, s * 0.95, s * apl * 0.8, 1.0, 0))
                 k = len(verts)
                 cg, sg = math.cos(giro), math.sin(giro)
                 for i, (a, b, c) in enumerate(base):
@@ -641,7 +653,7 @@ def _capa(me, nombre, uv):
     (me.uv_layers.get(nombre) or me.uv_layers.new(name=nombre)).data.foreach_set("uv", uv.astype(np.float32).ravel())
 
 
-ASPECTO = {"brillo": 1.0, "saturacion": 1.0, "niebla": 1.0}
+ASPECTO = {"brillo": 1.0, "saturacion": 1.0, "niebla": 1.0, "detalle": 1.0}
 
 
 def _revelar(c):
@@ -661,32 +673,429 @@ def _propio(own, foto):
     return own * (0.7 + 0.3 * (foto / lm) / np.maximum(own / ld, 0.05)), lm / ld
 
 
+def _eje(me, caras, v):
+    """Anota con qué eje se proyecta la textura en esas caras (0 = desde arriba)."""
+    a = me.attributes.get("eje") or me.attributes.new("eje", "INT", "FACE")
+    x = np.empty(len(me.polygons), np.int32)
+    a.data.foreach_get("value", x)
+    x[caras] = v
+    a.data.foreach_set("value", x)
+
+
 def _tinte(me, c):
     a = me.color_attributes.get("suelo") or me.color_attributes.new(name="suelo", type="FLOAT_COLOR", domain="CORNER")
     a.data.foreach_set("color", np.clip(c, 0, 1).astype(np.float32).ravel())
 
 
-def _ruido(X, Y, paso, semilla):
-    """Ruido suave 0..1 con manchas de "paso" metros."""
-    fx, fy = X / paso, Y / paso
-    i, j = np.floor(fx).astype(np.int64), np.floor(fy).astype(np.int64)
-    u, v = fx - i, fy - j
-    u, v = u * u * (3 - 2 * u), v * v * (3 - 2 * v)
-
-    def h(a, b):
-        q = (a * 374761393 + b * 668265263 + semilla * 982451653) & 0xFFFFFFFF
-        q = ((q ^ (q >> 13)) * 1274126177) & 0xFFFFFFFF
-        return ((q ^ (q >> 16)) & 0xFFFF) / 65535.0
-    return (h(i, j) * (1 - u) + h(i + 1, j) * u) * (1 - v) + (h(i, j + 1) * (1 - u) + h(i + 1, j + 1) * u) * v
-
-
-def _manchas(X, Y, semilla):
-    return 0.5 * _ruido(X, Y, 23.0, semilla) + 0.3 * _ruido(X, Y, 8.0, semilla + 1) + 0.2 * _ruido(X, Y, 3.1, semilla + 2)
-
-
 def _escalon(a, b, x):
     t = np.clip((x - a) / (b - a), 0, 1)
     return t * t * (3 - 2 * t)
+
+
+# ---------------------------------------------------------------- ruidos y funciones procedurales
+# RBR no ejecuta shaders propios: todo esto se calcula al exportar y queda grabado en la malla, en los colores por
+# vértice, en las texturas y en la textura de luz.
+SOMBRAS = []      # lo que proyecta sombra: ("copa", x, y, altura del centro, radio, medio alto, densidad, radio del tronco) o ("caja", x, y, dx, dy, alto, giro) o ("mata", x, y, radio)
+
+
+def _azar(i, j, s):
+    q = (i * 374761393 + j * 668265263 + s * 982451653) & 0xFFFFFFFF
+    q = ((q ^ (q >> 13)) * 1274126177) & 0xFFFFFFFF
+    return (q ^ (q >> 16)) & 0xFFFF
+
+
+def _perlin(X, Y, paso, s):
+    """Ruido de gradiente (Perlin), aprox. -1..1."""
+    fx, fy = np.asarray(X, np.float32) / paso, np.asarray(Y, np.float32) / paso
+    i, j = np.floor(fx).astype(np.int64), np.floor(fy).astype(np.int64)
+    u, v = (fx - i).astype(np.float32), (fy - j).astype(np.float32)
+    a, b = u * u * u * (u * (u * 6 - 15) + 10), v * v * v * (v * (v * 6 - 15) + 10)
+
+    def g(p, q, du, dv):
+        t = (_azar(i + p, j + q, s) * (2 * math.pi / 65536)).astype(np.float32)
+        return np.cos(t) * du + np.sin(t) * dv
+    return 1.5 * ((g(0, 0, u, v) * (1 - a) + g(1, 0, u - 1, v) * a) * (1 - b) + (g(0, 1, u, v - 1) * (1 - a) + g(1, 1, u - 1, v - 1) * a) * b)
+
+
+def _fbm(X, Y, paso, s, octavas=4, crestas=False):
+    """Suma fractal de ruido Perlin. crestas=True: multifractal con crestas (ridged), 0..1; si no, aprox. -1..1."""
+    r, amp, tot = 0.0, 1.0, 0.0
+    for o in range(octavas):
+        n = _perlin(X + 17.3 * o, Y - 9.1 * o, paso / 2.03 ** o, s + o)
+        r = r + amp * ((1 - np.minimum(np.abs(n) * 1.6, 1)) ** 2 if crestas else n)
+        tot += amp
+        amp *= 0.5
+    return r / tot * (1.0 if crestas else 1.35)
+
+
+def _deformado(X, Y, paso, s, fuerza=0.6, octavas=4):
+    """FBM con las coordenadas deformadas por otro ruido (domain warping): manchas de borde irregular, como las de verdad."""
+    a, b = _fbm(X, Y, paso * 1.3, s + 50, 2), _fbm(X + 31.7, Y + 12.9, paso * 1.3, s + 60, 2)
+    return _fbm(X + a * paso * fuerza, Y + b * paso * fuerza, paso, s, octavas)
+
+
+def _celdas(X, Y, paso, s):
+    """Ruido celular (Worley / Voronoi): distancia a la semilla más cercana y a la segunda, en unidades de celda."""
+    fx, fy = np.asarray(X, np.float32) / paso, np.asarray(Y, np.float32) / paso
+    i, j = np.floor(fx).astype(np.int64), np.floor(fy).astype(np.int64)
+    d1 = np.full(fx.shape, 9.0, np.float32)
+    d2 = d1.copy()
+    for a in (-1, 0, 1):
+        for b in (-1, 0, 1):
+            px = i + a + 0.12 + 0.76 * _azar(i + a, j + b, s) / 65536.0
+            py = j + b + 0.12 + 0.76 * _azar(i + a, j + b, s + 7) / 65536.0
+            d = np.sqrt((fx - px) ** 2 + (fy - py) ** 2).astype(np.float32)
+            d2 = np.minimum(d2, np.maximum(d, d1))
+            d1 = np.minimum(d1, d)
+    return d1, d2
+
+
+def _manchas(X, Y, semilla):
+    """Manchas grandes e irregulares, 0..1."""
+    return np.clip(0.5 + 0.28 * _deformado(X, Y, 21.0, semilla), 0, 1)
+
+
+def _caja_blur(A, r):
+    """Promedio en un cuadrado de lado 2r+1 (dos pasadas: casi gaussiano)."""
+    r = int(max(1, r))
+    for _ in range(2):
+        for eje in (0, 1):
+            n = A.shape[eje]
+            B = np.pad(A, [(r + 1, r) if e == eje else (0, 0) for e in (0, 1)], mode="edge")
+            c = np.cumsum(B, axis=eje, dtype=np.float64)
+            A = ((np.take(c, np.arange(2 * r + 1, n + 2 * r + 1), axis=eje) - np.take(c, np.arange(0, n), axis=eje)) / (2 * r + 1)).astype(np.float32)
+    return A
+
+
+def _sin_repetir(d, G, clave, semilla):
+    """Mosaico estocástico: arma una textura del doble de lado con pedazos de la original corridos al azar por celdas de
+    Voronoi (sin rotar: llevan la luz pintada). La mezcla conserva el contraste y sigue el relieve. Suma micro detalle."""
+    if G.get("doble") or not G.get("file"):
+        return
+    A = _pixeles(os.path.join(d, G["file"]))
+    S = A.shape[0]
+    if A.shape[1] != S or S > 1024 or S < 128:
+        return
+    M = None
+    if G.get("masc"):
+        M = _pixeles(os.path.join(d, G["masc"]))[:, :, 0]
+        if M.shape != (S, S):
+            M = None
+    N, r = 2 * S, np.random.default_rng(100 + semilla)
+    alt = M if M is not None else A.mean(-1)
+    ej = (np.arange(N, dtype=np.float32) + 0.5) / N
+    PX, PY = np.meshgrid(ej, ej)
+    K = 4
+    d1 = np.full((N, N), 9.0, np.float32)
+    d2, i1, i2 = d1.copy(), np.zeros((N, N), np.int16), np.zeros((N, N), np.int16)
+    for q in range(K * K):
+        sx, sy = (q % K + 0.5 + r.uniform(-.32, .32)) / K, (q // K + 0.5 + r.uniform(-.32, .32)) / K
+        ax, ay = np.abs(PX - sx), np.abs(PY - sy)
+        ax, ay = np.minimum(ax, 1 - ax), np.minimum(ay, 1 - ay)
+        D = np.sqrt(ax * ax + ay * ay) * K
+        c1 = D < d1
+        c2 = ~c1 & (D < d2)
+        d2 = np.where(c1, d1, np.where(c2, D, d2))
+        i2 = np.where(c1, i1, np.where(c2, q, i2)).astype(np.int16)
+        d1 = np.where(c1, D, d1)
+        i1 = np.where(c1, q, i1).astype(np.int16)
+    ox, oy = r.integers(0, S, K * K), r.integers(0, S, K * K)
+    iy, ix = np.mgrid[0:N, 0:N]
+    a1 = ((iy + oy[i1]) % S, (ix + ox[i1]) % S)
+    a2 = ((iy + oy[i2]) % S, (ix + ox[i2]) % S)
+    # peso de la primera: 0.5 en la frontera entre celdas y 1 hacia adentro; gana la parte más alta del relieve
+    w = np.clip(0.5 + (d2 - d1) * 2.2 + (alt[a1] - alt[a2]) * 0.55 * np.clip(1 - (d2 - d1) * 2.5, 0, 1), 0, 1)
+    w = (w * w * (3 - 2 * w))[..., None]
+    m = A.mean((0, 1))
+    n = np.sqrt(w * w + (1 - w) * (1 - w))
+    R = m + (w * (A[a1] - m) + (1 - w) * (A[a2] - m)) / n
+    # micro detalle: realce fino y grano de alta frecuencia
+    L = R.mean(-1)
+    R = R * np.clip(1 + 0.35 * (L - _caja_blur(L, 1)) / np.maximum(L, 0.1) + r.normal(0, 0.02, L.shape), 0.7, 1.3)[..., None].astype(np.float32)
+
+    def guarda(nom, X):
+        im = bpy.data.images.new(nom, N, N)
+        p = np.ones((N, N, 4), np.float32)
+        p[:, :, :3] = np.clip(X[::-1], 0, 1) if X.ndim == 3 else np.clip(X[::-1], 0, 1)[..., None]
+        im.pixels.foreach_set(p.ravel())
+        im.filepath_raw = os.path.join(d, "texturas", nom + ".png")
+        im.file_format = "PNG"
+        im.save()
+        bpy.data.images.remove(im)
+        return "texturas/" + nom + ".png"
+    G["file"] = guarda(_limpio(clave) + "_x2", R)
+    if M is not None:
+        w = w[..., 0]
+        G["masc"] = guarda(_limpio(clave) + "_x2_masc", M[a1] * w + M[a2] * (1 - w))
+    G["metros"] = G["metros"] * 2
+    G["doble"] = True
+
+
+def _eje_camino(d, J):
+    if not J.get("roadMesh"):
+        return None
+    R = cargar_json(d, J["roadMesh"]["file"])
+    u, v = np.abs(np.array(R["uv"], np.float32).reshape(-1, 2)[:, 0]), np.array(R["v"], np.float32).reshape(-1, 3)[:, :2]
+    return v[u <= max(0.35, float(u.min()) + 0.01)]
+
+
+def _lejos(eje, X, Y, tope):
+    """Distancia al eje del camino, recortada en "tope"."""
+    D = np.full(len(X), tope, np.float32)
+    if eje is None or not len(eje):
+        return D
+    for a in range(0, len(eje), 24):
+        E = eje[a:a + 24]
+        lo, hi = E.min(0) - tope, E.max(0) + tope
+        f = np.flatnonzero((X > lo[0]) & (X < hi[0]) & (Y > lo[1]) & (Y < hi[1]))
+        if len(f):
+            D[f] = np.minimum(D[f], np.sqrt((X[f, None] - E[:, 0]) ** 2 + (Y[f, None] - E[:, 1]) ** 2).min(1))
+    return D
+
+
+def relieve_fino(d, J, bloques):
+    """Desplazamiento procedural: rugosidad real de pocos cm fuera de la pista, solo donde la malla es fina."""
+    k = ASPECTO["detalle"]
+    if np is None or k <= 0 or not J.get("sueloFino") or not J["terrain"].get("fino"):
+        return
+    eje = _eje_camino(d, J)
+    if eje is None:
+        return
+    hw, sh = J["road"]["halfWidth"], J["road"].get("shoulder") or 3.0
+    D, gr = [], []
+    for ob in bloques:
+        co, vi = _coords(ob.data)
+        q = co[vi].reshape(-1, 4, 3)
+        g = np.abs(q[:, 2] - q[:, 0])[:, :2].max(1) > 1.3
+        m = np.zeros(len(co), bool)
+        m[vi.reshape(-1, 4)[g].ravel()] = True
+        dist = _lejos(eje, co[:, 0], co[:, 1], 40.0)
+        D.append((ob.data, co, dist, m))
+        gr.append(np.stack([co[m][:, 0], co[m][:, 1], dist[m]], 1))
+    gr = np.concatenate(gr)
+    # la malla gruesa no se mueve: el efecto se apaga antes de llegar a ella
+    fin = float(np.percentile(gr[gr[:, 2] < 39.9, 2], 0.5)) if (gr[:, 2] < 39.9).any() else 40.0
+    ini = hw + sh + 0.6
+    if fin - ini < 1.5:
+        return
+    n = 0
+    for me, co, dist, m in D:
+        f = np.flatnonzero((dist > ini) & (dist < fin - 0.2) & ~m)
+        if not len(f):
+            continue
+        X, Y = co[f, 0], co[f, 1]
+        nor = np.empty(len(co) * 3, np.float32)
+        me.vertex_normals.foreach_get("vector", nor)
+        emp = _escalon(0.93, 0.72, nor.reshape(-1, 3)[f, 2])
+        a = _escalon(ini, ini + 1.5, dist[f]) * _escalon(fin - 0.2, fin - 1.7, dist[f]) * k
+        d1, _ = _celdas(X, Y, 2.4, 3)
+        z = 0.045 * _deformado(X, Y, 3.2, 21, 0.5, 3) + 0.05 * np.clip(0.42 - d1, 0, 1) * 2 + emp * 0.16 * (_fbm(X, Y, 3.5, 33, 3, True) - 0.45)
+        co[f, 2] += (a * z).astype(np.float32)
+        me.vertices.foreach_set("co", co.ravel())
+        me.update()
+        n += len(f)
+    print("Relieve procedural: %d puntos" % n)
+
+
+def _alturas_raster(obs, x0, y0, px, W, Hh):
+    """Altura del suelo en cada píxel, a partir de los cuadriláteros de la malla (los últimos objetos pisan a los primeros)."""
+    A = np.full(W * Hh, np.nan, np.float32)
+    for ob in obs:
+        co, vi = _coords(ob.data)
+        if len(vi) != 4 * len(ob.data.polygons):
+            continue
+        q = co[vi].reshape(-1, 4, 3)
+        t = np.abs(q - q[:, :1]).max(1)[:, :2].max(1)
+        K = np.clip(np.ceil(t / px * 1.5), 1, 256).astype(int)
+        for k in np.unique(K):
+            s = (np.arange(k, dtype=np.float32) + 0.5) / k
+            u, v = [g.ravel()[None, :, None] for g in np.meshgrid(s, s)]
+            Q = q[K == k]
+            paso = max(1, 1500000 // (k * k))
+            for a in range(0, len(Q), paso):
+                p = Q[a:a + paso, :, None, :]
+                r = ((p[:, 0] * (1 - u) + p[:, 3] * u) * (1 - v) + (p[:, 1] * (1 - u) + p[:, 2] * u) * v).reshape(-1, 3)
+                i, j = ((r[:, 0] - x0) / px).astype(np.int64), ((r[:, 1] - y0) / px).astype(np.int64)
+                f = (i >= 0) & (i < W) & (j >= 0) & (j < Hh)
+                A[j[f] * W + i[f]] = r[f, 2]
+    A = A.reshape(Hh, W)
+    for _ in range(6):
+        h = np.isnan(A)
+        if not h.any():
+            break
+        for eje, s in ((0, 1), (0, -1), (1, 1), (1, -1)):
+            A = np.where(np.isnan(A), np.roll(A, s, eje), A)
+    return np.where(np.isnan(A), np.nanmin(A), A)
+
+
+def _sombra_objetos(V, x0, y0, px, sol):
+    """Sombras de árboles, matas, piedras y casas. Formas definidas por funciones de distancia (SDF) con borde suave."""
+    Hh, W = V.shape
+    hx, hy = -sol[0] / sol[2], -sol[1] / sol[2]      # cuánto se corre la sombra por metro de altura
+    lh = math.hypot(hx, hy)
+    ux, uy = hx / lh, hy / lh
+
+    def ventana(xa, xb, ya, yb):
+        i0, i1 = max(0, int((xa - x0) / px)), min(W, int((xb - x0) / px) + 2)
+        j0, j1 = max(0, int((ya - y0) / px)), min(Hh, int((yb - y0) / px) + 2)
+        if i1 <= i0 or j1 <= j0:
+            return None
+        X, Y = np.meshgrid(x0 + (np.arange(i0, i1) + 0.5) * px, y0 + (np.arange(j0, j1) + 0.5) * px)
+        return slice(j0, j1), slice(i0, i1), X.astype(np.float32), Y.astype(np.float32)
+    for s in SOMBRAS:
+        if s[0] == "copa":
+            _, x, y, h, r, rz, den, tr = s
+            cx, cy = x + hx * h, y + hy * h
+            a = math.hypot(r, rz * lh)
+            R = max(a, r) * 1.25 + px
+            w = ventana(min(x - 1, cx - R), max(x + 1, cx + R), min(y - 1, cy - R), max(y + 1, cy + R))
+            if w is None:
+                continue
+            j, i, X, Y = w
+            p, q = (X - cx) * ux + (Y - cy) * uy, -(X - cx) * uy + (Y - cy) * ux
+            e = np.sqrt((p / a) ** 2 + (q / r) ** 2)
+            if r > 0.8 and den < 1:   # follaje: borde irregular y manchas de sol
+                e = e + 0.16 * _perlin(X, Y, max(0.9, r * 0.35), 71) + 0.10 * _perlin(X, Y, 0.55, 72)
+                luz = 0.30 * _escalon(0.15, 0.6, _perlin(X, Y, 0.8, 73))
+            else:
+                luz = 0.0
+            m = den * (1 - _escalon(0.78, 1.08, e)) * (1 - luz)
+            if tr > 0:                # tronco: cápsula desde el pie hasta la copa
+                g = np.clip(((X - x) * ux + (Y - y) * uy) / (h * lh), 0, 1)
+                dd = np.hypot(X - x - ux * g * h * lh, Y - y - uy * g * h * lh)
+                m = np.maximum(m, (1 - _escalon(tr, tr + max(0.25, px), dd)) * min(1, 2.2 * tr / px))
+                m = np.maximum(m, 0.5 * (1 - _escalon(tr, tr + 0.8, np.hypot(X - x, Y - y))))
+        elif s[0] == "mata":
+            _, x, y, r = s
+            w = ventana(x - r * 1.5, x + r * 1.5, y - r * 1.5, y + r * 1.5)
+            if w is None:
+                continue
+            j, i, X, Y = w
+            m = 0.45 * (1 - _escalon(0.45, 1.25, np.hypot(X - x - hx * 0.2, Y - y - hy * 0.2) / r))
+        else:
+            _, x, y, dx, dy, alto, giro = s
+            R = math.hypot(dx, dy) / 2 + 2
+            w = ventana(min(x, x + hx * alto) - R, max(x, x + hx * alto) + R, min(y, y + hy * alto) - R, max(y, y + hy * alto) + R)
+            if w is None:
+                continue
+            j, i, X, Y = w
+            c, z = math.cos(giro), math.sin(giro)
+            sd = np.full(X.shape, 99.0, np.float32)
+            n = max(2, int(alto * lh / max(0.8, min(dx, dy) * 0.4)) + 1)
+            for t in range(n + 1):      # unión de la planta barrida a lo largo de la sombra
+                ax, ay = X - x - hx * alto * t / n, Y - y - hy * alto * t / n
+                lx, ly = np.abs(ax * c + ay * z) - dx / 2, np.abs(-ax * z + ay * c) - dy / 2
+                sd = np.minimum(sd, np.hypot(np.maximum(lx, 0), np.maximum(ly, 0)) + np.minimum(np.maximum(lx, ly), 0))
+            m = 0.95 * (1 - _escalon(-0.1, 0.35 + px, sd))
+            m = np.maximum(m, 0.35 * (1 - _escalon(0.0, 1.6, sd)))
+        V[j, i] *= 1 - m
+
+
+def hornear_luz(d, J, bloques, camino, sol_ob):
+    """Textura de luz de todo el suelo (canal "Shadow Texture" de RBR): sol, sombras, oclusión y curvatura. Además ajusta el
+    tinte por vértice: humedad en los bajos, polvo en las lomas, verdín en las caras a la sombra y desgaste en las aristas."""
+    k = ASPECTO["detalle"]
+    if np is None or k <= 0 or _rbr_modulo("ffi") is None:
+        return
+    B = J["bounds"]
+    x0, y0, LX, LY = B["xMin"], B["yMin"], B["xMax"] - B["xMin"], B["yMax"] - B["yMin"]
+    lado = max(LX, LY)
+    W = Hh = 4096 if lado > 420 else 2048
+    px = lado / W
+    obs = list(bloques) + ([camino] if camino is not None else [])
+    H = _alturas_raster(obs, x0, y0, px, W, Hh)
+    v = sol_ob.matrix_world.to_quaternion() if sol_ob.matrix_world.to_euler()[0] else sol_ob.rotation_euler.to_quaternion()
+    from mathutils import Vector
+    s = v @ Vector((0, 0, 1))
+    sol = (s.x, s.y, max(0.25, s.z))
+    q = 1 / math.sqrt(sum(a * a for a in sol))
+    sol = tuple(a * q for a in sol)
+    # normal del relieve (derivadas de la altura)
+    Hs = _caja_blur(H, max(1, round(0.35 / px)))
+    gy, gx = np.gradient(Hs, px)
+    nz = 1 / np.sqrt(1 + (gx * gx + gy * gy))
+    lam = np.clip((-gx * sol[0] - gy * sol[1] + sol[2]) * nz, 0, None) / sol[2]
+    # sombra propia del terreno: se recorre la altura hacia el sol
+    vis = np.ones_like(H)
+    lh = math.hypot(sol[0], sol[1])
+    dx, dy, tan = sol[0] / lh, sol[1] / lh, sol[2] / lh
+    tope = min(90.0, (float(H.max()) - float(H.min())) / tan)
+    t = max(2.0, 3 * px)
+    while t < tope:
+        i, j = int(round(dx * t / px)), int(round(dy * t / px))
+        R = np.full_like(H, -1e9)
+        R[max(0, -j):Hh - max(0, j), max(0, -i):W - max(0, i)] = Hs[max(0, j):Hh + min(0, j), max(0, i):W + min(0, i)]
+        vis = np.minimum(vis, 1 - np.clip((R - Hs - tan * t - 0.05) / (0.25 + 0.05 * t), 0, 1))
+        t *= 1.28
+    vis = _caja_blur(vis, 1)
+    _sombra_objetos(vis, x0, y0, px, sol)
+    # oclusión y curvatura a dos escalas: hundido = positivo, arista o loma = negativo
+    c1 = _caja_blur(Hs, max(1, round(0.9 / px))) - Hs
+    c2 = _caja_blur(Hs, max(2, round(4.5 / px))) - Hs
+    ao = 1 - np.clip(c1 * 1.6, 0, 0.35) - np.clip(c2 * 0.45, 0, 0.35)
+    filo = np.clip(-c1 * 1.4, 0, 0.14)
+    luz = 0.44 * ao + 0.56 * np.minimum(lam, 1.5) * vis + filo
+    # detalle: manchas fractales deformadas, grietas celulares y surcos de erosión en lo empinado
+    det = np.zeros_like(H)
+    franja = 256
+    ex = x0 + (np.arange(W, dtype=np.float32) + 0.5) * px
+    for a in range(0, Hh, franja):
+        X, Y = np.meshgrid(ex, y0 + (np.arange(a, min(Hh, a + franja), dtype=np.float32) + 0.5) * px)
+        D = 0.055 * _deformado(X, Y, 6.5, 81, 0.7, 4)
+        d1, d2 = _celdas(X + 0.6 * _perlin(X, Y, 2.0, 84), Y + 0.6 * _perlin(X, Y, 2.0, 85), 3.4, 83)
+        D -= 0.05 * (1 - _escalon(0.0, 0.10, d2 - d1)) * _escalon(-0.1, 0.4, _perlin(X, Y, 26.0, 86))
+        D -= 0.13 * _escalon(0.93, 0.78, nz[a:a + franja]) * (_fbm(X, Y, 5.0, 87, 3, True) - 0.35)
+        det[a:a + franja] = D
+    luz = luz * (1 + det)
+    NIV = 0.86                       # suelo plano al sol; lo que mira al sol llega a 1
+    luz = 1 + (luz - 1) * min(1.4, k)
+    r = np.random.default_rng(3)
+    F = np.clip(luz * NIV + r.normal(0, 0.006, luz.shape), 0.22, 1).astype(np.float32)
+    img = bpy.data.images.new("luz_suelo", W, Hh)
+    p = np.ones((Hh, W, 4), np.float32)
+    p[:, :, :3] = F[..., None]
+    img.pixels.foreach_set(p.ravel())
+    del p
+    img.filepath_raw = os.path.join(d, "texturas", "luz_suelo.png")
+    os.makedirs(os.path.dirname(img.filepath_raw), exist_ok=True)
+    img.file_format = "PNG"
+    img.save()
+    hechos = set()
+    for ob in obs:
+        me = ob.data
+        co, vi = _coords(me)
+        _capa(me, "UVluz", np.stack([(co[vi, 0] - x0) / lado, (co[vi, 1] - y0) / lado], 1))
+        i, j = np.clip((co[:, 0] - x0) / px, 0, W - 1).astype(int), np.clip((co[:, 1] - y0) / px, 0, Hh - 1).astype(int)
+        at = me.color_attributes.get("suelo")
+        if at is not None:
+            c = np.empty(len(vi) * 4, np.float32)
+            at.data.foreach_get("color", c)
+            c = c.reshape(-1, 4)
+            X, Y = co[:, 0], co[:, 1]
+            hum = (0.6 if ob is camino else 1.0) * np.clip(c1[j, i] * 2.2 + c2[j, i] * 0.7, 0, 1) * (0.55 + 0.45 * _escalon(-0.3, 0.4, _deformado(X, Y, 9.0, 91)))
+            pol = np.clip(-c2[j, i] * 0.9 - c1[j, i], 0, 1)
+            ver = np.clip(-(gx[j, i] * -sol[0] + gy[j, i] * -sol[1]), 0, 0.5) * (0.0 if ob is camino else 0.8) * _escalon(0.0, 0.5, _deformado(X, Y, 7.0, 95)) * (nz[j, i] > 0.75)
+            f = (1 - 0.34 * min(1.3, k) * hum[:, None] * np.array([0.92, 1.0, 1.06])) * (1 + 0.14 * k * pol[:, None] * np.array([1.0, 0.96, 0.86])) * (1 + k * ver[:, None] * np.array([-0.30, 0.02, -0.34]))
+            c[:, :3] = c[:, :3] * f[vi] / NIV
+            _tinte(me, c)
+        me.update()
+        for m in me.materials:
+            if m is None or m.name in hechos or not m.use_nodes:
+                continue
+            hechos.add(m.name)
+            nt = m.node_tree
+            sh = next((n for n in nt.nodes if n.bl_idname == "ShaderNodeRBR"), None)
+            if sh is None or "Shadow Texture" not in sh.inputs:
+                continue
+            ti = nt.nodes.new("ShaderNodeTexImage")
+            ti.image = img
+            ti.location = (-450, 350)
+            u = nt.nodes.new("ShaderNodeUVMap")
+            u.uv_map = "UVluz"
+            u.location = (-700, 350)
+            nt.links.new(u.outputs["UV"], ti.inputs["Vector"])
+            nt.links.new(ti.outputs["Color"], sh.inputs["Shadow Texture"])
+    print("Luz horneada: %d x %d (%.2f m por píxel), %d sombras, %d materiales" % (W, Hh, px, len(SOMBRAS), len(hechos)))
 
 
 class _Niveles:
@@ -728,6 +1137,36 @@ class _Niveles:
         self.trees[n] = _arbol_textura(nom, _imagen(self.d, "texturas/" + nom + ".png", nom), suelo, formato="DXT5")
         return self.trees[n]
 
+    def brillo(self, m, n, masc, suelo):
+        """Brillo especular: en el barro brillan los bajos (agua); en el asfalto, apenas todo. La fuerza sigue al peso de la textura."""
+        t = self.trees.get(("brillo", n))
+        if t is None:
+            g = _pixeles(os.path.join(self.d, masc))[::2, ::2, 0]
+            v = np.clip((0.55 - g) * 1.7, 0, 1) * 0.42 if suelo == "MUD" else 0.05 + 0.09 * g
+            S = g.shape[0]
+            p = np.ones((S, S, 4), np.float32)
+            p[:, :, :3] = v[::-1][..., None] * np.array([0.95, 0.98, 1.0], np.float32)
+            nom = n + "_brillo"
+            im = bpy.data.images.new(nom, S, S)
+            im.pixels.foreach_set(p.ravel())
+            im.filepath_raw = os.path.join(self.d, "texturas", nom + ".png")
+            im.file_format = "PNG"
+            im.save()
+            t = self.trees[("brillo", n)] = _arbol_textura(nom, im)
+        nt = m.node_tree
+        sh = next(q for q in nt.nodes if q.bl_idname == "ShaderNodeRBR")
+        tx = nt.nodes.new("ShaderNodeRBRTexture")
+        tx.name = "RBR Specular"
+        tx.node_tree = t
+        tx.location = (-450, 650)
+        u = nt.nodes.new("ShaderNodeUVMap")
+        u.uv_map = "UVsuelo2"
+        u.location = (-700, 650)
+        nt.links.new(u.outputs["UV"], tx.inputs["UV"])
+        nt.links.new(tx.outputs["RBR Texture Color"], sh.inputs["Specular Texture"])
+        at = next(q for q in nt.nodes if q.bl_idname == "ShaderNodeAttribute" and q.attribute_name == "suelo")
+        nt.links.new(at.outputs["Alpha"], sh.inputs["Specular Strength"])
+
     def aplicar(self, me, sel, idx, t1, uv1, suf, n, archivo, masc, suelo):
         """Caras "sel": segunda textura n. El peso es el alfa por esquina."""
         if not sel.any():
@@ -736,6 +1175,8 @@ class _Niveles:
         m = self.mats.get(k)
         if m is None:
             m = self.mats[k] = _material_suelo("rbr_%s_%s" % k, t1, uv1, self.arbol(n, archivo, masc, suelo), "UVsuelo2")
+            if suelo in ("MUD", "ASPHALT") and masc and ASPECTO["detalle"] > 0:
+                self.brillo(m, n, masc, suelo)
         i = me.materials.find(m.name)
         if i < 0:
             me.materials.append(m)
@@ -754,7 +1195,12 @@ def _coser(obs, solos=()):
         mi = np.empty(len(me.polygons), np.int32)
         me.polygons.foreach_get("material_index", mi)
         nom = [m.name if m else "" for m in me.materials] or [""]
-        q = np.array([ids.setdefault(n, len(ids)) for n in nom], np.int64)[mi]
+        ej = np.zeros(len(mi), np.int32)
+        if me.attributes.get("eje"):
+            me.attributes["eje"].data.foreach_get("value", ej)
+        par = mi * 4 + ej
+        u, inv0 = np.unique(par, return_inverse=True)
+        q = np.array([ids.setdefault((nom[p // 4], p % 4), len(ids)) for p in u.tolist()], np.int64)[inv0.ravel()]
         D.append((me, vi, q))
         K.append(np.rint(co[vi][:, :2] * 200).astype(np.int64))
         F.append(np.repeat(q, 4))
@@ -772,7 +1218,7 @@ def _coser(obs, solos=()):
     cerca = np.zeros(n, bool)
     cerca[inv.reshape(-1, 4)[choca.any(1)].ravel()] = True
     tope = np.where(choca.ravel(), 0.0, np.where(cerca[inv], 0.6, 1.0))
-    solo = {ids[x] for x in solos if x in ids}
+    solo = {v for (n, _), v in ids.items() if n in solos}
     if solo:
         tope[np.isin(F, list(solo))] = 1.0
     k = 0
@@ -845,6 +1291,7 @@ class _Pintura:
         for eje in (0, 1):   # paredes de roca: proyección lateral
             f = np.repeat((nor[:, 2] < 0.6) & (nor[:, eje] >= nor[:, 1 - eje]), 4)
             q2[f] = P[f][:, [1 - eje, 2]]
+            _eje(me, f[::4] & hay, eje + 1)
         uv[h4] = (q2 / met[:, None])[h4]
         tono = (0.88 + 0.24 * _manchas(co[:, 0], co[:, 1], 40))[vi]
         cl = self.claro
@@ -892,25 +1339,12 @@ def suelo_fino(d, J, bloques, camino):
     hw, sh = J["road"]["halfWidth"], J["road"].get("shoulder") or 3.0
     cp, ct = lin(G["pista"]["color"]), lin(G["tierra"]["color"])
     cc = np.stack([lin(G[q]["color"]) for q in ("pasto", "roca", "bosque")])
-    # eje del camino, para saber a qué distancia queda cada punto
-    eje_c = None
-    if camino is not None:
-        R0 = cargar_json(d, J["roadMesh"]["file"])
-        u0, v0 = np.abs(np.array(R0["uv"], np.float32).reshape(-1, 2)[:, 0]), np.array(R0["v"], np.float32).reshape(-1, 3)[:, :2]
-        eje_c = v0[u0 <= max(0.35, float(u0.min()) + 0.01)]
-
-    def lejos(X, Y, tope):
-        """Distancia al eje del camino, recortada en "tope"."""
-        D = np.full(len(X), tope, np.float32)
-        if eje_c is None or not len(eje_c):
-            return D
-        for a in range(0, len(eje_c), 24):
-            E0 = eje_c[a:a + 24]
-            lo, hi = E0.min(0) - tope, E0.max(0) + tope
-            f = np.flatnonzero((X > lo[0]) & (X < hi[0]) & (Y > lo[1]) & (Y < hi[1]))
-            if len(f):
-                D[f] = np.minimum(D[f], np.sqrt((X[f, None] - E0[:, 0]) ** 2 + (Y[f, None] - E0[:, 1]) ** 2).min(1))
-        return D
+    eje_c = _eje_camino(d, J) if camino is not None else None
+    if ASPECTO["detalle"] > 0:
+        for n, q in enumerate(("tierra", "pasto", "roca", "bosque")):
+            _sin_repetir(d, G[q], "fino_" + q, n)
+        for t in (J.get("pintura") or {}).get("lista", []):
+            _sin_repetir(d, t, "pintura_" + t["nombre"], 10 + t["id"])
 
     def pinta(X, Y, dist_c, W=None):
         """Color del suelo como en el simulador: cerca del camino manda el color del ripio y la tierra; lejos, la foto."""
@@ -930,8 +1364,8 @@ def suelo_fino(d, J, bloques, camino):
             suelo = m * 0.9 + o * kl * 0.1
         q = _escalon(hw + 0.25 * sh, hw + 1.1 * sh, dist_c)[:, None]
         return _revelar(np.clip(cam * (1 - q) + suelo * q, 0, 1) ** (1 / 2.2))
-    img = {q: _imagen(d, G[q]["file"], "fino_" + q) for q in ("tierra", "pista")}
     CL = (("pasto", "GRASS"), ("roca", "ROCK"), ("bosque", "FOREST"))
+    img = {q: _imagen(d, G[q]["file"], "fino_" + q) for q in ("tierra", "pista")}
     base = _arbol_textura("suelo_tierra", img["tierra"], "DIRT")
     niv = _Niveles(d)
     # clases con física propia (agua, asfalto, barro, arena): misma tierra, otro agarre
@@ -969,7 +1403,7 @@ def suelo_fino(d, J, bloques, camino):
         tono = (0.88 + 0.24 * e)[:, None] * (1 + (a[:, None] - 0.5) * np.array([0.05, 0.01, -0.05]))
         P = co[vi]
         c = np.ones((len(vi), 4), np.float32)
-        c[:, :3] = (pinta(co[:, 0], co[:, 1], lejos(co[:, 0], co[:, 1], hw + 1.2 * sh), W) / claro * tono)[vi]
+        c[:, :3] = (pinta(co[:, 0], co[:, 1], _lejos(eje_c, co[:, 0], co[:, 1], hw + 1.2 * sh), W) / claro * tono)[vi]
         c[:, 3] = mz
         _capa(me, "UVsuelo", P[:, :2] / G["tierra"]["metros"])
         uv2 = P[:, :2].copy()
@@ -977,6 +1411,7 @@ def suelo_fino(d, J, bloques, camino):
         for eje in (0, 1):   # paredes: proyección lateral para que la roca no se estire
             f = np.repeat((nc[:, 2] < 0.6) & (nc[:, eje] >= nc[:, 1 - eje]) & (cara == 1), 4)
             uv2[f] = P[f][:, [1 - eje, 2]]
+            _eje(me, f[::4], eje + 1)
         _capa(me, "UVsuelo2", uv2 / metros[cl][:, None])
         _tinte(me, c)
         cen = co[n4].mean(1)
@@ -1023,7 +1458,7 @@ def suelo_fino(d, J, bloques, camino):
         # la pista también varía: tramos con la tierra más a la vista, zonas húmedas y secas
         s1, o1 = uv[:, 1], uv[:, 0]
         a, e = _manchas(s1, o1 * 1.6 + 50, 5), _manchas(s1 * 0.6, o1 + 90, 9)
-        tie = _escalon(0.46, 0.68, a) * (0.0 if propia else 0.75)
+        tie = _escalon(0.48, 0.72, a) * (0.0 if propia else 0.5)
         c[:, 3] = np.maximum(b, tie)[vi]
         c[:, :3] *= ((0.88 + 0.24 * e)[:, None] * (1 + (a[:, None] - 0.5) * np.array([0.05, 0.0, -0.05])))[vi]
         _capa(me, "UVpista", u1[vi])
@@ -1334,6 +1769,16 @@ def construir_objetos(d, J, col):
                 nc += 1
             else:
                 ob["rbr_tipo"] = "objeto"
+        dx, alto, dy = O["dim"]
+        an, al, c = max(dx, dy) * s, alto * s, O["colision"]
+        if c == "arbol":
+            SOMBRAS.append(("copa", x, y, 0.62 * al, 0.42 * an, 0.36 * al, 0.85, max(0.08, O["radio"] * s)))
+        elif c in ("arbusto", "roca"):
+            SOMBRAS.append(("copa", x, y, 0.42 * al, 0.42 * an, 0.45 * al, 1.0 if c == "roca" else 0.85, 0))
+        elif c == "ninguna" and al < 2.5:
+            SOMBRAS.append(("mata", x, y, 0.5 * an))
+        elif c != "poste":
+            SOMBRAS.append(("caja", x, y, dx * s * 0.9, dy * s * 0.9, al * 0.75, giro))
         if O["colision"] == "arbusto":
             dx, alto, dy = O["dim"]
             ob = bpy.data.objects.new("blando_" + me.name, None)
@@ -1728,6 +2173,10 @@ def main():
     mat = material_suelo(d, J)
     bloques = construir_terreno(d, J, col, mat)
     camino = construir_camino(d, J, col, mat)
+    try:
+        relieve_fino(d, J, bloques)
+    except Exception as e:
+        FALLAS.append("relieve procedural: %r" % e)
     construir_driveline(J, col)
     construir_marcadores(J, col)
     construir_casas(d, J, col)
@@ -1758,6 +2207,14 @@ def main():
     sol = bpy.data.objects.new("Sol", bpy.data.lights.new("Sol", "SUN"))
     sol.rotation_euler = (math.radians(50), 0.0, math.radians(120))
     col.objects.link(sol)
+    bpy.context.view_layer.update()
+    if fino:
+        try:
+            hornear_luz(d, J, bloques, camino, sol)
+        except Exception as e:
+            import traceback
+            traceback.print_exc()
+            FALLAS.append("luz horneada: %r" % e)
     configurar_extras(d, J, sol)
     # Visor: planos de recorte amplios (si no, al alejarse el terreno de 2 km se corta) y encuadre de todo el tramo.
     for win in bpy.context.window_manager.windows:
