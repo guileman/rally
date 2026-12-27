@@ -24,6 +24,7 @@ def leer_js():
     js = open(os.path.join(ROOT, "src/edit3d/edit3d.js"), encoding="utf-8").read()
     js += open(os.path.join(ROOT, "src/edit3d/relieve.js"), encoding="utf-8").read()
     js += open(os.path.join(ROOT, "src/edit3d/paquete.js"), encoding="utf-8").read()
+    js += open(os.path.join(ROOT, "src/edit3d/pista.js"), encoding="utf-8").read()
     assert js.count("__ED3_PRE__") == 1
     return js.replace("__ED3_PTX__", json.dumps(V["tex"])).replace("__ED3_PRE__", json.dumps(pre, ensure_ascii=False))
 
@@ -72,6 +73,10 @@ rep("  function texJob(fn, ...args) {\n", """  function texJob(fn, ...args) {
   texJob.limpiar = () => cache.clear();
   function texJob0(fn, ...args) {
 """)
+# tipo de pista al generar
+rep("""<option value="0">Ripio</option><option value="1">Tierra</option></select>';\n""", """<option value="0">Según el mapa: ripio</option><option value="1">Según el mapa: tierra</option>' + ["Ripio", "Tierra", "Pavimento"].map((g) => '<optgroup label="' + g + '">' + Object.keys(CM).filter((k) => CM[k].g === g).map((k) => '<option value="' + k + '">' + CM[k].nombre + "</option>").join("") + "</optgroup>").join("") + "</select>";\n""")
+rep("    t.value = String(settings.roadSurface | 0);\n", "    t.value = String(settings.roadSurface | 0);\n    try {\n      const p = localStorage.getItem(\"rbrte.pista\");\n      CM[p] && (t.value = p);\n    } catch {\n    }\n")
+rep("      settings.roadSurface = parseInt(t.value, 10) || 0;\n", "      const cm = CM[t.value];\n      settings.roadSurface = cm ? cm.surf === 1 ? 1 : 0 : parseInt(t.value, 10) || 0;\n      try {\n        cm ? localStorage.setItem(\"rbrte.pista\", t.value) : localStorage.removeItem(\"rbrte.pista\");\n      } catch {\n      }\n")
 # pintura en el sombreador del terreno
 rep("      tLayB: { value: texs.layB },\n", "      tLayB: { value: texs.layB },\n      tPint: { value: ED3_T0() },\n      tPLay: { value: ED3_T1() },\n      uPint: { value: new Vector4() },\n      uPSc: { value: new Array(16).fill(0.3) },\n")
 rep("  function makeCoarseSampler(c) {\n", "  var ED3_T0 = () => { const t = new DataTexture(new Uint8Array(2), 1, 1, RGFormat); t.needsUpdate = true; return t; }, ED3_T1 = () => { const t = new DataArrayTexture(new Uint8Array(4), 1, 1, 1); t.needsUpdate = true; return t; };\n  function makeCoarseSampler(c) {\n")

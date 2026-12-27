@@ -408,6 +408,11 @@
           const r = w.__pt.refs[q[0]], P = ED3_PAL[r] || ed3.tex.get(r);
           if (P) return P.surf != null ? P.surf : N[P.suelo] ?? 0;
         }
+        const cm = ed3.world === w && CM[ed3.pista];
+        if (cm && w.road) {
+          const c = ed3Cerca(x, z);
+          if (c && c.d <= w.road.halfWidth + 0.1) return cm.surf;
+        }
         return w.__s0(x, z);
       };
       w.__noPasto = (x, z) => {

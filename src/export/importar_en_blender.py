@@ -15,6 +15,7 @@ import bpy
 import json
 import math
 import os
+import re
 import array
 
 try:
@@ -560,6 +561,14 @@ def _arbol_textura(nombre, img, suelo=None, camino=False, formato="DXT1"):
         g = [getattr(MID, FISICO[suelo] if suelo == "WATER" else FISICO[suelo] + "_" + h).value for h in ("DRY", "DAMP", "WET")]
         _rbr_modulo("ffi").set_material_maps(tree, {p: [[g[p // 3]] * 16 for _ in range(16)] for p in range(9)})
     return tree
+
+
+def _piso_pista(tree, tira, i):
+    """Piso físico de un tramo de pista: una grilla de 16x16 (medio metro por celda) con el pavimento o el ripio que se ve ahí."""
+    MID = _rbr_modulo("types").MaterialId
+    ids = [[getattr(MID, "%s_%s" % (p or tira["piso"], h)).value for h in ("DRY", "DAMP", "WET")] for p in (tira["piso"], tira.get("otro"))]
+    g = tira["mapas"][i]
+    _rbr_modulo("ffi").set_material_maps(tree, {p: [[ids[int(g[f * 16 + c])][p // 3] for c in range(16)] for f in range(16)] for p in range(9)})
 
 
 def _material(nombre, tree=None, color=None, tipo="GEOM_BLOCK", colision=False, uv="UVMap", capa="NEAR"):
@@ -1197,7 +1206,8 @@ def _coser(obs, solos=()):
         co, vi = _coords(me)
         mi = np.empty(len(me.polygons), np.int32)
         me.polygons.foreach_get("material_index", mi)
-        nom = [m.name if m else "" for m in me.materials] or [""]
+        # los tramos de una misma pista empalman solos: cuentan como el mismo material
+        nom = [re.sub(r"^(rbr_pista)\d+_", r"\1_", m.name) if m else "" for m in me.materials] or [""]
         ej = np.zeros(len(mi), np.int32)
         if me.attributes.get("eje"):
             me.attributes["eje"].data.foreach_get("value", ej)
@@ -1262,8 +1272,8 @@ class _Pintura:
             c.append((self.id[q, p], self.w[q, p] * k))
         return c
 
-    def aplicar(self, me, co, vi, base, uv1, suf, niveles):
-        """Pone la textura pintada como segunda textura en las caras que la llevan."""
+    def aplicar(self, me, co, vi, base, uv1, suf, niveles, var=None):
+        """Pone la textura pintada como segunda textura en las caras que la llevan. Si "base" es una lista, "var" dice cuál va en cada cara."""
         if not self.P or not self.tex:
             return 0
         C = self.ver(co[:, 0], co[:, 1])
@@ -1313,7 +1323,9 @@ class _Pintura:
             if not f.any():
                 continue
             t = self.tex[i]
-            niveles.aplicar(me, f, idx, base, uv1, suf, "pintura_" + _limpio(t["nombre"]), t["file"], t.get("masc"), t["suelo"])
+            for j, b1 in enumerate(base if isinstance(base, list) else [base]):
+                f1, s1 = (f & (var == j), suf + str(j)) if isinstance(base, list) else (f, suf)
+                niveles.aplicar(me, f1, idx, b1, uv1, s1, "pintura_" + _limpio(t["nombre"]), t["file"], t.get("masc"), t["suelo"])
         _tinte(me, c)
         me.polygons.foreach_set("material_index", idx)
         at = me.attributes.get("pintada") or me.attributes.new("pintada", "INT", "FACE")
@@ -1443,7 +1455,27 @@ def suelo_fino(d, J, bloques, camino):
         co, vi = _coords(me)
         uv = np.array(R["uv"], np.float32).reshape(-1, 2)
         propia = (J.get("texturas") or {}).get("pista")
-        if propia:
+        tira = propia if propia and propia.get("tiras") else None
+        var = np.zeros(len(me.polygons), np.int32)   # qué tramo de la pista lleva cada cara
+        if tira:
+            # cada tramo ocupa un número entero de filas de la malla, para que la unión caiga justo en una fila
+            n4 = vi.reshape(-1, 4)
+            ds = float(np.median(np.diff(np.unique(np.round(uv[:, 1], 2)))))
+            ds = float(uv[:, 1].max()) / max(1, round(float(uv[:, 1].max()) / ds))
+            fil = np.rint(uv[:, 1] / ds).astype(np.int64)
+            por = max(2, round(tira["metros"] / ds))
+            bloque = fil[n4].min(1) // por
+            orden = np.array([int(x) for x in tira["orden"]], np.int32)
+            var = orden[bloque % len(orden)]
+            t1 = []
+            for i, f in enumerate(tira["tiras"]):
+                n = "pista_%s_%d" % (_limpio(tira["nombre"]), i + 1)
+                t1.append(_arbol_textura(n, _imagen(d, f, n), camino=True))
+                _piso_pista(t1[-1], tira, i)
+            medio = tira["ancho"] / 2
+            u1 = None
+            uv_l = np.stack([0.5 + np.sign(uv[vi, 0]) * (medio - np.abs(np.abs(uv[vi, 0]) - medio)) / (2 * medio), fil[vi] / por - np.repeat(bloque, 4)], 1)
+        elif propia:
             n = "pista_" + _limpio(propia["nombre"])
             t1 = _arbol_textura(n, _imagen(d, propia["file"], n), propia["suelo"], camino=True)
             u1 = uv / propia["metros"]
@@ -1453,9 +1485,12 @@ def suelo_fino(d, J, bloques, camino):
             u1 = np.stack([0.5 + uv[:, 0] / (2 * hw), uv[:, 1] / (2 * hw)], 1)
         ab = np.abs(uv[:, 0])
         E = max(float(ab.max()), hw + 0.1)
-        b = np.clip((ab - hw) / (0.75 * (E - hw)), 0, 1)
+        b = np.clip((ab - hw - 0.1) / 0.75, 0, 1) if tira else np.clip((ab - hw) / (0.75 * (E - hw)), 0, 1)
         sat = pinta(co[:, 0], co[:, 1], ab)
         centro = np.ones(3) * claro if propia else sat
+        if tira:
+            m0 = np.array(tira["color"], np.float32)
+            centro = np.clip(_revelar(m0) / np.maximum(m0, 0.02), 0, 1) * claro
         c = np.ones((len(vi), 4), np.float32)
         c[:, :3] = ((centro * (1 - b[:, None]) + sat * b[:, None]) / claro)[vi]
         # la pista también varía: tramos con la tierra más a la vista, zonas húmedas y secas
@@ -1463,24 +1498,52 @@ def suelo_fino(d, J, bloques, camino):
         a, e = _manchas(s1, o1 * 1.6 + 50, 5), _manchas(s1 * 0.6, o1 + 90, 9)
         tie = _escalon(0.48, 0.72, a) * (0.0 if propia else 0.5)
         c[:, 3] = np.maximum(b, tie)[vi]
-        c[:, :3] *= ((0.88 + 0.24 * e)[:, None] * (1 + (a[:, None] - 0.5) * np.array([0.05, 0.0, -0.05])))[vi]
-        _capa(me, "UVpista", u1[vi])
+        sombra = ((0.88 + 0.24 * e)[:, None] * (1 + (a[:, None] - 0.5) * np.array([0.05, 0.0, -0.05])))[vi]
+        c[:, :3] *= sombra
+        limpio = np.clip(centro / claro * sombra, 0, 1) if tira else None
+        _capa(me, "UVpista", uv_l if tira else u1[vi])
         _capa(me, "UVsuelo2", co[vi, :2] / G["tierra"]["metros"])
         me.materials.clear()
         idx = np.zeros(len(me.polygons), np.int32)
-        niv.aplicar(me, idx == 0, idx, t1, "UVpista", "pista", "suelo_banquina", G["tierra"]["file"], G["tierra"].get("masc"), "GRAVEL")
+        for i, t in enumerate(t1 if tira else [t1]):
+            niv.aplicar(me, var == i, idx, t, "UVpista", "pista" + (str(i) if tira else ""), "suelo_banquina", G["tierra"]["file"], G["tierra"].get("masc"), "GRAVEL")
         _tinte(me, c)
         me.polygons.foreach_set("material_index", idx)
         me.update()
-        npin += pint.aplicar(me, co, vi, t1, "UVpista", "pista", niv)
-    cos = _coser(bloques, [m.name for m in extra.values()]) + (_coser([camino]) if camino is not None else 0)
+        npin += pint.aplicar(me, co, vi, t1, "UVpista", "pista", niv, var)
+    cos = _coser(bloques, [m.name for m in extra.values()])
+    if camino is not None:
+        at = camino.data.color_attributes["suelo"]
+        base_c = c
+        c0, c = np.empty(len(vi) * 4, np.float32), np.empty(len(vi) * 4, np.float32)
+        at.data.foreach_get("color", c0)
+        ap = camino.data.attributes.get("pintada")
+        if tira and ap is not None:
+            # en las caras pintadas la segunda textura ya no es la tierra: lo que no tapa la pintura es la pista, con su tinte
+            pin = np.empty(len(camino.data.polygons), np.int32)
+            ap.data.foreach_get("value", pin)
+            f = np.repeat(pin > 0, 4)
+            c0 = c0.reshape(-1, 4)
+            c0[f, :3] = np.clip(c0[f, :3] + (limpio - base_c[:, :3])[f] * (1 - np.clip(c0[f, 3:], 0, 1)), 0, 1)
+            _tinte(camino.data, c0)
+            c0 = c0.ravel()
+        cos += _coser([camino])
+        if tira:
+            # donde bajó el peso de la segunda textura, el tinte vuelve al de la pista
+            at = camino.data.color_attributes["suelo"]
+            at.data.foreach_get("color", c)
+            c0, c = c0.reshape(-1, 4), c.reshape(-1, 4)
+            q = np.clip(c[:, 3] / np.maximum(c0[:, 3], 1e-3), 0, 1)[:, None]
+            c[:, :3] = np.where(c0[:, 3:] > 0.01, limpio + (c[:, :3] - limpio) * q, c[:, :3])
+            _tinte(camino.data, c)
+            camino.data.update()
     print("Uniones entre texturas suavizadas: %d caras" % cos)
     if pint.P:
         print("Pintura: %d caras, texturas: %s" % (npin, ", ".join(t["nombre"] for t in pint.tex.values())))
     T = J.setdefault("texturas", {})
     if not T.get("piedras"):
         T["piedras"] = {"file": G["piedra"]["file"], "nombre": "roca", "metros": G["piedra"]["metros"], "suelo": "ROCK"}
-    print("Suelo fino: foto satelital como color y texturas de %.1f a %.1f m (%s)." % (min(metros.min(), G["tierra"]["metros"]), 2 * J["road"]["halfWidth"], "pista propia" if (J.get("texturas") or {}).get("pista") else "pista de ripio"))
+    print("Suelo fino: foto satelital como color y texturas de %.1f a %.1f m (%s)." % (min(metros.min(), G["tierra"]["metros"]), 2 * J["road"]["halfWidth"], propia["nombre"] if camino is not None and (J.get("texturas") or {}).get("pista") else "pista de ripio"))
     return True
 
 

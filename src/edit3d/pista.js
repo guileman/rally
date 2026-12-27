@@ -1,0 +1,356 @@
+  // src/edit3d/pista.js
+  // Pista completa, de borde a borde, generada por ruido. De cada tipo salen 4 tramos distintos que empiezan y terminan
+  // igual: se ponen uno tras otro en orden salteado y no se nota la repetición. ed3.pista guarda el id ("c_...").
+  var CM = {
+    c_ripio_fino: { nombre: "Ripio compactado", g: "Ripio", surf: 0, piso: "GRAVEL_FINE_SHALLOW", suelo: "GRAVEL" },
+    c_ripio_suelto: { nombre: "Ripio suelto", g: "Ripio", surf: 0, piso: "GRAVEL_COARSE_DEEP", suelo: "GRAVEL" },
+    c_ripio_tierra: { nombre: "Ripio con tierra", g: "Ripio", surf: 0, piso: "GRAVEL_MEDIUM_SHALLOW", otro: "DIRT_HARD", suelo: "GRAVEL" },
+    c_tierra: { nombre: "Tierra compactada", g: "Tierra", surf: 1, piso: "DIRT_HARD", suelo: "DIRT" },
+    c_tierra_huellas: { nombre: "Tierra blanda con huellas", g: "Tierra", surf: 1, piso: "DIRT_SOFT", suelo: "DIRT" },
+    c_pav_nuevo: { nombre: "Pavimento nuevo", g: "Pavimento", surf: 4, piso: "TARMAC_FINE_CLEAN", suelo: "ASPHALT" },
+    c_pav_gastado: { nombre: "Pavimento gastado", g: "Pavimento", surf: 4, piso: "TARMAC_MEDIUM_CLEAN", suelo: "ASPHALT" },
+    c_pav_viejo: { nombre: "Pavimento viejo", g: "Pavimento", surf: 4, piso: "TARMAC_COARSE_SPRINKLED", otro: "GRAVEL_MEDIUM_SHALLOW", suelo: "ASPHALT" }
+  };
+  var CM_NV = 4, CM_BORDE = 0.9, cmCache = /* @__PURE__ */ new Map();
+  /** Qué tramo va en cada lugar: al azar, sin repetir el anterior ni el previo. */
+  var cmOrden = (() => {
+    const L = [0];
+    for (let i = 1; i < 2048; i++) {
+      let v = Math.floor(rlHash(i, 77, 5) * CM_NV);
+      while (v === L[i - 1] || v === L[i - 2] && rlHash(i, 3, 9) < 0.75) v = (v + 1) % CM_NV;
+      L.push(v);
+    }
+    return L;
+  })();
+  /** Mapa de ruido suave G x G, periódico a lo largo; nu, nv = celdas a lo ancho y a lo largo. */
+  function cmRuido(G, nu, nv, s, oct = 3) {
+    const F = new Float32Array(G * G);
+    let amp = 1, tot = 0;
+    for (let o = 0; o < oct; o++, nu *= 2, nv *= 2, amp *= 0.5) {
+      tot += amp;
+      const nU = Math.ceil(nu) + 3, T = new Float32Array(nU * nv);
+      for (let j = 0; j < nv; j++) for (let i = 0; i < nU; i++) T[j * nU + i] = rlHash(i, j, s + o * 19);
+      const SX = Float32Array.from({ length: G }, (_, x) => 0.45 * Math.sin(x / G * nu * 2.7 + s) + 0.3 * Math.sin(x / G * nu * 1.3 + 1.7 * s) + nv);
+      for (let y = 0; y < G; y++) {
+        const t = 6.2832 * y / G, d1 = 0.45 * Math.sin(t * Math.max(1, Math.round(nv * 0.6)) + s) + 0.3 * Math.sin(t * Math.max(1, Math.round(nv * 0.37)) + 2 * s);
+        for (let x = 0; x < G; x++) {
+          // coordenadas onduladas: sin esto el ruido de grilla se ve en cuadrados
+          const x0 = x / G * nu, fx = Math.max(0, Math.min(nu + 0.99, x0 + d1 + 0.75)), fy = (y / G * nv + SX[x]) % nv, j = Math.floor(fy), v = fy - j, b = v * v * (3 - 2 * v), r0 = j % nv * nU, r1 = (j + 1) % nv * nU;
+          const i = Math.floor(fx), u = fx - i, a = u * u * (3 - 2 * u);
+          F[y * G + x] += amp * ((T[r0 + i] * (1 - a) + T[r0 + i + 1] * a) * (1 - b) + (T[r1 + i] * (1 - a) + T[r1 + i + 1] * a) * b);
+        }
+      }
+    }
+    for (let p = 0; p < F.length; p++) F[p] /= tot;
+    return F;
+  }
+  /** Ventana: 0 en las dos puntas del tramo (donde todos son iguales), 1 en el medio. */
+  var cmVent = (v) => rlSS(0, 0.14, v) * rlSS(0, 0.14, 1 - v);
+  /** Ruido propio de cada tramo que en las puntas coincide con el de los demás. */
+  function cmCampo(G, nu, nv, s, va, oct) {
+    const A = cmRuido(G, nu, nv, s, oct), B = cmRuido(G, nu, nv, s + 101 * (va + 1), oct);
+    for (let y = 0; y < G; y++) {
+      const w = cmVent((y + 0.5) / G), n = 1 / Math.sqrt(w * w + (1 - w) * (1 - w));
+      for (let x = 0; x < G; x++) {
+        const p = y * G + x;
+        A[p] = (A[p] * (1 - w) + B[p] * w - 0.5) * n + 0.5;
+      }
+    }
+    return A;
+  }
+  /** Distancia (m) a la rajadura más cercana: bordes de celdas irregulares de "t" metros. */
+  function cmGrietas(G, W, H, t, s, onda) {
+    const nu = Math.ceil(W / t) + 1, nv = Math.max(2, Math.round(H / t)), th = H / nv, D = new Float32Array(G * G), o1 = cmRuido(G, W / t * 2.2, nv * 2, s + 5, 4), o2 = cmRuido(G, W / t * 2.2, nv * 2, s + 6, 4);
+    const px = [], py = [];
+    for (let j = 0; j < nv; j++) for (let i = -1; i <= nu; i++) px.push((i + 0.1 + 0.8 * rlHash(i + 9, j, s)) * t), py.push((j + 0.1 + 0.8 * rlHash(i + 9, j, s + 1)) * th);
+    const nU = nu + 2;
+    for (let y = 0; y < G; y++) for (let x = 0; x < G; x++) {
+      const p = y * G + x, X = x / G * W + (o1[p] - 0.5) * onda * t, Y = y / G * H + (o2[p] - 0.5) * onda * t, ci = Math.floor(X / t), cj = Math.floor(Y / th);
+      let a = 1e9, b = 1e9, ax = 0, ay = 0, bx = 0, by = 0;
+      for (let j = cj - 1; j <= cj + 1; j++) for (let i = ci - 1; i <= ci + 1; i++) {
+        if (i < -1 || i > nu) continue;
+        const k = (j % nv + nv) % nv, q = k * nU + i + 1, sx = px[q] - X, sy = py[q] + (j - k) * th - Y, d = sx * sx + sy * sy;
+        if (d < a) b = a, bx = ax, by = ay, a = d, ax = sx, ay = sy;
+        else if (d < b) b = d, bx = sx, by = sy;
+      }
+      D[p] = b > 1e8 ? 9 : Math.abs((b - a) / (2 * Math.hypot(bx - ax, by - ay) + 1e-6));
+    }
+    return D;
+  }
+  /** Los 4 tramos de un tipo. Devuelve { cv: [lienzos], ancho, largo, mapa: [16x16 de "0"/"1"], color }. */
+  function cmTiras(id, S, hw, nv = CM_NV) {
+    const k = id + ":" + S + ":" + hw + ":" + nv + ":" + (PK.info || "");
+    if (!cmCache.has(k)) cmCache.set(k, cmHacer(id, S, hw, nv));
+    return cmCache.get(k);
+  }
+  async function cmHacer(id, S, hw, nvar) {
+    const A = hw + CM_BORDE, W = 2 * A, G = Math.min(1024, S), Sb = Math.min(1024, S), ss = rlSS, pav = CM[id].g === "Pavimento", nuevo = id === "c_pav_nuevo", viejo = id === "c_pav_viejo";
+    const media = (C) => {
+      const m = [0, 0, 0];
+      for (let p = 0; p < C.F.length; p++) m[p % 3] += C.F[p];
+      return m.map((x) => x / (C.F.length / 3));
+    };
+    const cap = async (kind, seed) => {
+      const C = await expCapa(kind, seed, Sb);
+      C.me = media(C);
+      C.n = Math.max(1, Math.round(W / (C.m * (kind === "gravel" ? 1.6 : 1))));
+      return C;
+    };
+    // asfalto: piedritas y poros por ruido, sin foto que se repita
+    const asfalto = () => {
+      const a = cmRuido(Sb, W / 0.022, Math.round(W / 0.022), 71, 1), F = new Float32Array(Sb * Sb * 3), H = new Float32Array(Sb * Sb), me = [0, 0, 0], con = nuevo ? 0.5 : viejo ? 0.95 : 0.8;
+      for (let p = 0; p < H.length; p++) {
+        const h1 = rlHash(p % Sb, p / Sb | 0, 91), h2 = rlHash(p % Sb, p / Sb | 0, 92), h = H[p] = a[p] * 0.6 + h1 * 0.4;
+        let l = 100 * (1 + (h - 0.5) * con);
+        if (h2 > 0.985) l *= nuevo ? 1.35 : 1.5;
+        else if (h2 < 0.03) l *= 0.6;
+        const q = (h1 - 0.5) * 5;
+        F[p * 3] = l + q, F[p * 3 + 1] = l, F[p * 3 + 2] = l - q;
+        for (let c = 0; c < 3; c++) me[c] += F[p * 3 + c] / H.length;
+      }
+      return { F, H, me, n: 1 };
+    };
+    const T = await cap("dirt", 3), R = await cap(id === "c_ripio_suelto" ? "gravel" : "gravelfino", 4), Q = pav ? asfalto() : id === "c_tierra_huellas" ? await cap("mud", 7) : null;
+    // tinte de la tierra parecido al del ripio, para que combinen
+    const kt = R.me.map((x, c) => 0.6 * x / T.me[c] + 0.4), gris = pav ? (nuevo ? [66, 65, 64] : viejo ? [112, 109, 104] : [96, 96, 97]) : null;
+    const o3 = [0, 0, 0], u3 = [0, 0, 0];
+    // muestra de una capa en dos posiciones, elegidas por ruido y por la altura de las piedras: rompe la repetición de la foto
+    let hOut = 0;
+    const toma = (C, x, y, f, out, o) => {
+      const q = C.n * Sb / S, a = ((y * q + o * 131 | 0) % Sb) * Sb + (x * q + o * 57 | 0) % Sb, b = ((y * q + 0.37 * Sb + o * 71 | 0) % Sb) * Sb + (x * q + 0.61 * Sb + o * 29 | 0) % Sb;
+      const t = ss(-0.14, 0.14, (f - 0.5) * 2.4 + (C.H[b] - C.H[a]) * 0.6);
+      hOut = C.H[a] * (1 - t) + C.H[b] * t;
+      for (let c = 0; c < 3; c++) out[c] = C.F[a * 3 + c] * (1 - t) + C.F[b * 3 + c] * t;
+    };
+    const cvs = [], mapas = [], tot = [0, 0, 0];
+    for (let va = 0; va < nvar; va++) {
+      const f1 = cmCampo(G, W / 1.1, Math.round(W / 1.1), 11, va, 2), f2 = cmCampo(G, W / 2.2, Math.max(2, Math.round(W / 2.2)), 23, va, 4), f3 = cmCampo(G, W / 0.5, Math.round(W / 0.5), 37, va, 3), f4 = cmCampo(G, W / 3.5, 2, 53, va, 3);
+      let g1 = null, g2 = null, g3 = null, corte = 1;
+      if (pav && !nuevo) {
+        await expYield();
+        g1 = cmGrietas(G, W, W, 1.9, 300 + va * 31, 1.1);
+        g2 = cmGrietas(G, W, W, 0.17, 400 + va * 31, 0.9);
+        g3 = cmGrietas(G, W, W, 3.4, 500 + va * 31, 0.8);
+      }
+      if (viejo) {
+        // el corte sale de la distribución real: el ripio cubre siempre el 20 % de la calzada
+        const h = [];
+        for (let y = 0; y < G; y += 4) for (let x = 0; x < G; x += 4) if (Math.abs((x / G - 0.5) * W) < hw) h.push(f2[y * G + x] * 0.8 + f3[y * G + x] * 0.2);
+        h.sort((a, b) => a - b);
+        corte = h[Math.floor(h.length * 0.8)];
+      }
+      // remiendos: rectángulos de asfalto más nuevo, lejos de las puntas
+      const rem = [];
+      if (pav && !nuevo && va % 2 === (viejo ? 0 : 1)) for (let i = viejo ? 2 : 0, n = i + 1; i < n; i++) rem.push([(rlHash(va, i, 62) - 0.5) * 1.3 * hw, W * (0.25 + 0.5 * rlHash(va, i, 63)), 0.35 + 0.7 * rlHash(va, i, 64), 0.4 + 0.9 * rlHash(va, i, 65)]);
+      const cv = document.createElement("canvas");
+      cv.width = cv.height = S;
+      const cx = cv.getContext("2d"), im = cx.createImageData(S, S), D = im.data, cuenta = new Float32Array(256), px1 = W / S;
+      for (let y = 0; y < S; y++) {
+        // la fila de arriba de la imagen es el final del tramo
+        const v = 1 - (y + 0.5) / S, yy = S - 1 - y, sm = v * W, w1 = 0.1 * Math.sin(6.2832 * (v + 0.13)) + 0.05 * Math.sin(6.2832 * (3 * v + 0.4)), w2 = 0.09 * Math.sin(6.2832 * (v + 0.3)) + 0.05 * Math.sin(6.2832 * (2 * v + 0.7)), ve = cmVent(v);
+        const gy = yy / S * G, j0 = Math.floor(gy), fy = gy - j0, r0 = j0 * G, r1 = (j0 + 1) % G * G;
+        for (let x = 0; x < S; x++) {
+          const off = ((x + 0.5) / S - 0.5) * W, ao = Math.abs(off), gx = x / S * G, i0 = Math.floor(gx), fx = gx - i0, i1 = Math.min(G - 1, i0 + 1);
+          const a00 = (1 - fx) * (1 - fy), a10 = fx * (1 - fy), a01 = (1 - fx) * fy, a11 = fx * fy;
+          const L = (F) => F[r0 + i0] * a00 + F[r0 + i1] * a10 + F[r1 + i0] * a01 + F[r1 + i1] * a11;
+          const n1 = L(f1), n2 = L(f2), n3 = L(f3), n4 = L(f4), hu = 1 - ss(0.2, 0.62, Math.min(Math.abs(off + 0.8 + w1), Math.abs(off - 0.8 + w2)));
+          let r, g, b;
+          if (pav) {
+            // banquina: tierra con ripio
+            const bo = nuevo ? hw + 0.02 + (n3 - 0.5) * 0.05 : viejo ? hw - 0.12 + (n3 - 0.5) * 0.5 + (n2 - 0.5) * 0.7 : hw + (n3 - 0.5) * 0.22, fuera = ss(bo - 0.012, bo + 0.012, ao);
+            const pr = viejo ? n2 * 0.8 + n3 * 0.2 : 0, rip = viejo ? ss(corte - 0.006, corte + 0.006, pr) : 0;
+            r = g = b = 0;
+            if (fuera < 1 && rip < 1) {
+              toma(Q, x, yy, n1, o3, 0);
+              const h = hOut, me = Q.me;
+              let l = 1 + (n4 - 0.5) * (nuevo ? 0.12 : 0.3) + (n2 - 0.5) * (nuevo ? 0.06 : 0.18);
+              // paso de las ruedas: pulido en el nuevo, más oscuro y liso en el gastado
+              l *= 1 - hu * (nuevo ? 0.05 : 0.1);
+              l *= 1 - 0.1 * ss(hw * 0.8, hw, ao);
+              let ro = 0, gri = 0;
+              for (const q of rem) {
+                const d = Math.max(Math.abs(off - q[0]) - q[2], Math.abs(sm - q[1]) - q[3]) + (n3 - 0.5) * 0.05;
+                const e = 1 - ss(-0.01, 0.01, d);
+                l *= 1 - 0.17 * e;
+                gri = Math.max(gri, 0.5 * (1 - ss(0.006, 0.02, Math.abs(d))));
+                ro = Math.max(ro, e);
+              }
+              if (g1) {
+                const an = viejo ? 0.011 : 0.006, da = L(g1), db = L(g2), dc = L(g3);
+                // rajaduras largas, solo en algunos sectores
+                const ma = ss(viejo ? 0.4 : 0.5, viejo ? 0.5 : 0.6, n2 * 0.5 + n1 * 0.5) * ve;
+                gri = Math.max(gri, ma * (1 - ss(an, an + 2 * px1 + 0.004, da)) * (0.7 + 0.3 * n3));
+                // piel de cocodrilo: donde pisan las ruedas y alrededor del ripio
+                const mb = Math.max(ss(viejo ? 0.5 : 0.6, viejo ? 0.6 : 0.68, n2 * 0.6 + n4 * 0.4 + hu * 0.09), viejo ? ss(corte - 0.09, corte - 0.02, pr) : 0) * ve;
+                gri = Math.max(gri, mb * 0.85 * (1 - ss(an * 0.45, an * 0.45 + 2 * px1, db)));
+                // rajaduras selladas con brea
+                const mc = ss(0.52, 0.58, n4) * ve * (viejo ? 0.6 : 1), br = mc * (1 - ss(0.022, 0.034, dc + (n3 - 0.5) * 0.02));
+                l *= 1 - 0.55 * br;
+              }
+              l *= (1 - 0.78 * gri);
+              r = o3[0] / me[0] * gris[0] * l, g = o3[1] / me[1] * gris[1] * l, b = o3[2] / me[2] * gris[2] * l;
+              // polvo claro sobre el pavimento
+              const po = nuevo ? 0.06 * ss(hw - 0.6, hw, ao) : (viejo ? 0.34 : 0.2) * ss(0.45, 0.8, n4 * 0.5 + n3 * 0.3 + 0.35 * ss(hw * 0.55, hw, ao));
+              r += (R.me[0] * 0.8 - r) * po, g += (R.me[1] * 0.78 - g) * po, b += (R.me[2] * 0.74 - b) * po;
+              // líneas blancas: continuas a los costados y cortada en el centro
+              const suave = px1 * 0.8, lin = (d, an) => 1 - ss(an - suave, an + suave, d), p2 = W / Math.max(1, Math.round(W / 7)), ds = Math.abs((sm + p2 * 0.25) % p2 - p2 / 2);
+              let li = Math.max(lin(Math.abs(ao - (hw - 0.28)), 0.06), lin(ao, 0.06) * lin(ds, Math.min(1.5, p2 * 0.24)));
+              if (li > 0) {
+                // el desgaste come primero lo que sobresale del asfalto
+                const des = nuevo ? 0.03 : viejo ? 0.62 : 0.3, q = (h - 0.5) * 0.5 + n3 * 0.55 + n1 * 0.45;
+                li *= nuevo ? 0.96 : 1 - ss(1 - des - 0.12, 1 - des + 0.12, q);
+                li *= (1 - 0.92 * gri) * (1 - ro);
+                const bl = (nuevo ? 232 : viejo ? 186 : 206) * (0.9 + 0.2 * h);
+                r += (bl - r) * li, g += (bl - g) * li, b += (bl * 0.98 - b) * li;
+              }
+            }
+            const m = Math.max(fuera, rip);
+            if (m > 0) {
+              toma(R, x, yy, n1, u3, 1);
+              const hr = hOut, tt = ss(-0.12, 0.12, (fuera > 0.5 ? 0.25 + ss(hw + 0.2, hw + 0.8, ao) * 0.6 : 0.2) + (n3 - 0.5) * 0.8 - hr);
+              toma(T, x, yy, n2, o3, 2);
+              // el borde del pavimento roto proyecta una sombra fina
+              const so = viejo && fuera < 1 ? 1 - 0.45 * (1 - ss(0, 0.03, pr - corte)) : 1;
+              for (let c = 0; c < 3; c++) {
+                const z = (u3[c] * (1 - tt) + o3[c] * kt[c] * tt) * so;
+                c === 0 ? r = r * (1 - m) + z * m : c === 1 ? g = g * (1 - m) + z * m : b = b * (1 - m) + z * m;
+              }
+            }
+            if (viejo && ao < hw) cuenta[(yy * 16 / S | 0) * 16 + (x * 16 / S | 0)] += m;
+          } else {
+            const suelto = id === "c_ripio_suelto", mezcla = id === "c_ripio_tierra", tierra = CM[id].g === "Tierra", fl = id === "c_tierra_huellas";
+            toma(R, x, yy, n1, u3, 1);
+            const hr = hOut;
+            toma(T, x, yy, 1 - n1, o3, 2);
+            const ht = hOut, bo = ss(hw * 0.72, hw, ao);
+            let t, l = 1 + (n4 - 0.5) * 0.22;
+            if (!tierra) {
+              // el ripio se junta en el medio y en los bordes; en la huella asoma la tierra
+              t = ss(-0.12, 0.12, (suelto ? -0.3 + hu * 0.75 : mezcla ? 0.1 + hu * 0.5 : 0.02 + hu * 0.8) + (n2 - 0.5) * (mezcla ? 3.4 : 1.1) - hr * (suelto ? 0.8 : 1));
+              l *= suelto ? 1.05 - 0.1 * hu : 1 + 0.07 * hu;
+              if (mezcla && t > 0.5) cuenta[(yy * 16 / S | 0) * 16 + (x * 16 / S | 0)]++;
+              l *= 1 - 0.12 * bo;
+            } else {
+              // piedras sueltas, pocas y agrupadas
+              t = 1 - ss(-0.06, 0.06, hr - (fl ? 1 : 0.92) + (n3 - 0.5) * 0.35 + (n2 - 0.5) * 0.7 + bo * 0.25 - hu * 0.3);
+              l *= fl ? 0.86 - 0.16 * hu : 1 + 0.08 * hu;
+            }
+            const q = tierra ? [1, 1, 1] : kt;
+            r = (u3[0] * (1 - t) + o3[0] * q[0] * t) * l, g = (u3[1] * (1 - t) + o3[1] * q[1] * t) * l, b = (u3[2] * (1 - t) + o3[2] * q[2] * t) * l;
+            if (fl) {
+              // huellas profundas: barro en el fondo, taco del neumático y lomo de tierra a los costados
+              const dh = Math.min(Math.abs(off + 0.8 + w1), Math.abs(off - 0.8 + w2)) + (n3 - 0.5) * 0.12, fo = (1 - ss(0.1, 0.26, dh)) * (0.55 + 0.45 * ss(0.3, 0.6, n4)), lo = Math.max(0, 1 - Math.abs(dh - 0.33) / 0.1), n = Math.round(W / 0.085), ta = Math.abs(((v * n + (off > 0 ? 1 : -1) * dh * 9) % 1 + 1) % 1 - 0.5);
+              toma(Q, x, yy, n1, u3, 3);
+              const ba = fo * ss(0.3, 0.6, n2 + 0.12), oj = 1 - fo * (0.2 + 0.2 * ss(0.22, 0.3, ta) * ss(0.35, 0.55, n1)) + 0.16 * lo * (0.5 + ht);
+              r = (r * (1 - ba * 0.7) + u3[0] * 0.8 * ba * 0.7) * oj, g = (g * (1 - ba * 0.7) + u3[1] * 0.8 * ba * 0.7) * oj, b = (b * (1 - ba * 0.7) + u3[2] * 0.8 * ba * 0.7) * oj;
+            }
+          }
+          const p = (y * S + x) * 4;
+          D[p] = r, D[p + 1] = g, D[p + 2] = b, D[p + 3] = 255;
+        }
+        if ((y & 63) === 0) await expYield();
+      }
+      for (let p = 0; p < S * S; p += 7) tot[0] += D[p * 4], tot[1] += D[p * 4 + 1], tot[2] += D[p * 4 + 2];
+      cx.putImageData(im, 0, 0);
+      cvs.push(cv);
+      const cel = (S / 16) ** 2;
+      mapas.push(Array.from(cuenta, (q) => q > cel * 0.45 ? 1 : 0).join(""));
+    }
+    const nt = Math.ceil(S * S / 7) * nvar;
+    return { cv: cvs, ancho: W, largo: W, mapas, color: tot.map((x) => +(x / nt / 255).toFixed(4)) };
+  }
+  /** Miniaturas de los tipos de pista. */
+  function cmMinis() {
+    return ed3.cmMin = ed3.cmMin || (async () => {
+      ed3.cmMini = {};
+      for (const k in CM) {
+        const t = await cmHacer(k, 256, 3.25, 1);
+        ed3.cmMini[k] = t.cv[0].toDataURL("image/jpeg", 0.85);
+        ed3.on && (ed3.tool === "pi" || ed3.tool === "tex") && ed3Ui();
+      }
+    })();
+  }
+  /** Cinta de la pista en el editor y en el simulador. Se corta donde hay pintura, para que se vea lo pintado encima. */
+  async function cmVista() {
+    const id = ed3.pista, w = ed3.world, r = w && w.road, U = ed3Mat3D(), tk = ed3.cmTk = (ed3.cmTk || 0) + 1;
+    const saca = () => {
+      for (const m of ed3.cmMs || []) m.removeFromParent(), m.geometry.dispose(), m.material.dispose();
+      ed3.cmMs = [];
+    };
+    if (!CM[id] || !r || !ed3.g) return saca();
+    rlSuperficie();
+    const nueva = ed3.cmId !== id || !(ed3.cmMs || []).length;
+    nueva && ed3Msg("Generando " + CM[id].nombre.toLowerCase() + "…");
+    const t = await cmTiras(id, 1024, r.halfWidth);
+    if (tk !== ed3.cmTk || ed3.world !== w || ed3.pista !== id || !ed3.g) return;
+    nueva && ed3Msg(CM[id].nombre + " en todo el tramo.");
+    t.map = t.map || t.cv.map((c) => {
+      const q = new CanvasTexture(c);
+      q.colorSpace = SRGBColorSpace;
+      q.wrapT = RepeatWrapping;
+      q.anisotropy = 8;
+      return q;
+    });
+    const A = t.ancho / 2, st = Math.max(1, Math.round((r.length > 7e3 ? 1 : 0.5) / r.ds)), fil = Math.max(4, Math.round(t.largo / (r.ds * st))), N = 15, B = t.cv.map(() => ({ P: [], V: [], C: [], I: [] }));
+    const fila = (b, k, v) => {
+      const a = Math.max(0, k - 2), e = Math.min(r.n - 1, k + 2), l = Math.hypot(r.x[e] - r.x[a], r.z[e] - r.z[a]) || 1, nx = -(r.z[e] - r.z[a]) / l, nz = (r.x[e] - r.x[a]) / l;
+      for (let j = 0; j < N; j++) {
+        const o = -A + 2 * A * j / (N - 1), x = r.x[k] + nx * o, z = r.z[k] + nz * o;
+        b.P.push(x, ed3H(x, z) + 0.03, z), b.V.push(j / (N - 1), v), b.C.push(1, 1, 1, 1 - rlSS(r.halfWidth + 0.15, A - 0.02, Math.abs(o)));
+      }
+    };
+    const nf = Math.ceil((r.n - 1) / st), kf = (i) => Math.min(r.n - 1, i * st);
+    for (let i = 0, m = 0; i < nf; i += fil, m++) {
+      const b = B[cmOrden[m % cmOrden.length]];
+      for (let q = 0; q <= fil && i + q <= nf; q++) {
+        fila(b, kf(i + q), q / fil);
+        if (!q) continue;
+        const c = b.P.length / 3 - N;
+        for (let j = 1; j < N; j++) b.I.push(c + j - N - 1, c + j - N, c + j - 1, c + j - N, c + j, c + j - 1);
+      }
+      if ((m & 15) === 0) await expYield();
+    }
+    if (tk !== ed3.cmTk || ed3.world !== w || !ed3.g) return;
+    saca();
+    ed3.cmId = id;
+    B.forEach((b, i) => {
+      if (!b.I.length) return;
+      const g = new BufferGeometry();
+      g.setAttribute("position", new BufferAttribute(new Float32Array(b.P), 3));
+      g.setAttribute("uv", new BufferAttribute(new Float32Array(b.V), 2));
+      g.setAttribute("color", new BufferAttribute(new Float32Array(b.C), 4));
+      g.setIndex(new BufferAttribute(new Uint32Array(b.I), 1));
+      g.computeVertexNormals();
+      const m = new MeshStandardMaterial({ map: t.map[i], roughness: 1, vertexColors: true, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -16, side: DoubleSide });
+      if (U && U.uPint) {
+        m.onBeforeCompile = (s) => {
+          s.uniforms.tPint = U.tPint, s.uniforms.uPint = U.uPint;
+          s.vertexShader = s.vertexShader.replace("#include <common>", "#include <common>\nvarying vec2 vCmXZ;").replace("#include <begin_vertex>", "#include <begin_vertex>\nvCmXZ = position.xz;");
+          s.fragmentShader = s.fragmentShader.replace("#include <common>", "#include <common>\nvarying vec2 vCmXZ;\nuniform highp sampler2D tPint;\nuniform vec4 uPint;").replace("#include <alphatest_fragment>", `if (uPint.w > 0.5) {
+  vec2 pu = (vCmXZ - uPint.xy) / uPint.z - 0.5; ivec2 pb = ivec2(floor(pu)), ps = textureSize(tPint, 0); vec2 pf = fract(pu); float pw = 0.0;
+  for (int i = 0; i < 4; i++) { ivec2 o = ivec2(i & 1, i >> 1), e = pb + o; if (e.x < 0 || e.y < 0 || e.x >= ps.x || e.y >= ps.y) continue; pw += texelFetch(tPint, e, 0).g * (o.x == 1 ? pf.x : 1.0 - pf.x) * (o.y == 1 ? pf.y : 1.0 - pf.y); }
+  diffuseColor.a *= 1.0 - smoothstep(0.15, 0.6, pw);
+}
+#include <alphatest_fragment>`);
+        };
+        m.customProgramCacheKey = () => "cmpista";
+      }
+      const q = new Mesh(g, m);
+      q.receiveShadow = true;
+      q.renderOrder = 3;
+      ed3.g.add(q);
+      ed3.cmMs.push(q);
+    });
+  }
+  /** Los tramos de la pista para el .zip. */
+  async function cmExport(files, hw) {
+    const id = ed3.pista, P = CM[id], t = await cmTiras(id, 2048, hw), L = [];
+    for (let i = 0; i < t.cv.length; i++) {
+      const b = await new Promise((ok) => t.cv[i].toBlob(ok, "image/jpeg", 0.93)), f = "texturas/pista_" + id.slice(2) + "_" + (i + 1) + ".jpg";
+      files.push({ name: f, data: new Uint8Array(await b.arrayBuffer()) });
+      L.push(f);
+    }
+    cmCache.delete(id + ":2048:" + hw + ":" + CM_NV + ":" + (PK.info || ""));
+    return { file: L[0], tiras: L, mapas: t.mapas, orden: cmOrden.slice(0, 512).join(""), ancho: +t.ancho.toFixed(3), nombre: P.nombre, metros: +t.largo.toFixed(3), suelo: P.suelo, piso: P.piso, otro: P.otro || null, color: t.color };
+  }
+  ed3.cmHacer = cmHacer;

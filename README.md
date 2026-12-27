@@ -18,6 +18,7 @@ Generá un tramo con **Generar circuito y conducir** (o **Test rápido**) y, con
 - **Biblioteca incluida** de árboles, arbustos, pastos y rocas (12 a 560 triángulos, fotos de [ambientCG](https://ambientcg.com), CC0; se arman con `tools/vegetacion`).
 - **Brochas** de piedras y vegetación, con mezclas de especies, y modo borrar.
 - **Camino:** armar largada y llegada con un botón; cinta, vallas y alambrado entre dos puntos marcados, siguiendo curvas y pendientes; o repetir un objeto a lo largo de la pista.
+- **Tipos de pista:** 3 ripios, 2 tierras y 3 pavimentos generados por ruido, de borde a borde, en 4 tramos salteados que empalman entre sí (`src/edit3d/pista.js`); cada uno con su piso físico en RBR.
 - **Largada y llegada planas:** los tramos abiertos llevan 50 m de pista recta y a nivel antes de la largada y después de la llegada (`tools/patch_largada.py`).
 - **Objetos de rally:** 25 modelos propios (arcos, controles, vallas, fardos, público…), hechos con `tools/vegetacion/rally.py`.
 - **Texturas** propias para la pista, las piedras y cada zona de terreno.

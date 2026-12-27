@@ -141,7 +141,14 @@
     ed3.undo = [];
     ed3.redo = [];
     ed3.sel = null;
-    ed3.pista = ed3.piedras = null;
+    ed3.piedras = null;
+    // tipo de pista elegido al generar (vale mientras el tramo no tenga uno propio)
+    try {
+      const p = localStorage.getItem("rbrte.pista");
+      ed3.pista = CM[p] ? p : null;
+    } catch {
+      ed3.pista = null;
+    }
     ed3.zonas = {};
     ed3.bor = [];
     ed3.tz = [];
@@ -167,7 +174,7 @@
         if (sc) ed3.aviso = "Se recuperaron los objetos de una versión anterior de este tramo.";
       }
       if (!sc || sc.geo !== F.geo) return;
-      ed3.pista = ed3.tex.has(sc.pista) ? sc.pista : null;
+      ed3.pista = ed3.tex.has(sc.pista) || CM[sc.pista] ? sc.pista : null;
       ed3.piedras = ed3.tex.has(sc.piedras) ? sc.piedras : null;
       ed3.zonas = sc.zonas || {};
       ed3.bor = (sc.bor || []).map((c) => {
@@ -582,6 +589,7 @@
       m.material.dispose();
     }
     ed3.gm = [];
+    cmVista();
     const w = ed3.world, r = w.road, mk = (P, U, I, C, map, off) => {
       const g = new BufferGeometry();
       g.setAttribute("position", new BufferAttribute(new Float32Array(P), 3));
@@ -1055,7 +1063,7 @@
       if (!usar.has(f)) usar.add(f), files.push({ name: f, data: new Uint8Array(await t.blob.arrayBuffer()) });
       return { file: f, nombre: t.nombre, metros: t.metros, suelo: t.suelo };
     };
-    const T = { pista: await tx(ed3.pista), piedras: await tx(ed3.piedras), zonas: [] };
+    const T = { pista: CM[ed3.pista] && world.road ? await cmExport(files, world.road.halfWidth) : await tx(ed3.pista), piedras: await tx(ed3.piedras), zonas: [] };
     for (const Z of ed3.zl) {
       const q = await tx(ed3.zonas[Z.id]);
       q && T.zonas.push({ ...q, zona: Z.nombre, poly: Z.poly.map((p) => [R(p[0]), R(-p[1])]) });
@@ -1567,19 +1575,23 @@
       if (u.o === "s" && ro) C.push(chk("Pintar textura de roca", u, "roca"));
       C.push(hint({ t: "El nivel de la pista no cambia: el relieve empieza en la banquina.", p: "La pista sube o baja pareja en todo su ancho, con taludes a los costados. Sirve para lomos, saltos y vados.", a: "Mueve todo lo que toca la brocha, incluida la pista." }[u.d]), hint(u.o === "a" ? "Lleva todo a la altura del punto donde empezás." : ro && sb && u.f !== "escarpa" ? "Un clic = una roca. Arrastrando, cada golpe deja una distinta." : "Dentro de un mismo trazo la altura no se acumula; para subir más, pasá otra vez."), hint("Rueda = tamaño · Ctrl + rueda = acercar · derecho = girar · Ctrl+Z deshace."));
     } else if (ed3.tool === "pi") {
+      cmMinis();
+      const gp = E("div", { className: "ed3g" }), bp = (id, n, im) => gp.append(E("button", { className: (ed3.pista || "") === id ? "on" : "", title: n, onclick: () => (ed3Do(() => ed3.pista = id || null), ed3Ground(), ed3Ui()) }, im ? E("img", { src: im, alt: "" }) : E("i", { textContent: id ? "…" : "🛰" }), E("span", { textContent: n.replace("Pavimento", "Pav.").replace("Tierra compactada", "Tierra firme").replace("Tierra blanda con huellas", "T. blanda").replace("Ripio compactado", "R. firme").replace("Ripio suelto", "R. suelto").replace("Ripio con tierra", "R. y tierra") })));
+      bp("", "Original");
+      for (const k in CM) bp(k, CM[k].nombre, ed3.cmMini && ed3.cmMini[k]);
       const u = ed3.pi, g = E("div", { className: "ed3g" }), b1 = (id, n, im) => g.append(E("button", { className: u.q === id ? "on" : "", title: n, onclick: () => (u.q = id, ed3Ui()) }, im ? E("img", { src: im, alt: "" }) : E("i", { textContent: id === "baches" ? "🕳" : id === "borrar" ? "🧽" : "…" }), E("span", { textContent: n })));
       for (const k in ED3_PAL) b1(k, ED3_PAL[k].nombre, ed3.mini && ed3.mini[k]);
       b1("baches", "Baches");
       for (const t of ed3.tex.values()) b1(t.id, t.nombre, t.thumb);
       b1("borrar", "Quitar pintura");
-      C.push(sel("Pinta", [["p", "Solo la pista"], ["t", "Solo el terreno"], ["a", "Todo"]], u.d, (v) => u.d = v), num("Radio", u, "radio", 1, ED3_RMAX, 0.5, " m"), u.q === "baches" ? num("Cantidad", u, "dens", 0.1, 1, 0.05, "") : num("Intensidad", u, "op", 0.2, 1, 0.05, ""), H("Textura"), g, hint(u.q === "baches" ? "Hace pozos de verdad, de hasta 11 cm, con barro adentro." : "Las tuyas se cargan en la pestaña Texturas y aparecen acá. Cada una lleva su agarre."), hint("Rueda = tamaño · Ctrl + rueda = acercar · derecho = girar · Ctrl+Z deshace."));
+      C.push(H("Pista de todo el tramo"), gp, H("Pintar encima con otra textura"), sel("Pinta", [["p", "Solo la pista"], ["t", "Solo el terreno"], ["a", "Todo"]], u.d, (v) => u.d = v), num("Radio", u, "radio", 1, ED3_RMAX, 0.5, " m"), u.q === "baches" ? num("Cantidad", u, "dens", 0.1, 1, 0.05, "") : num("Intensidad", u, "op", 0.2, 1, 0.05, ""), H("Textura"), g, hint(u.q === "baches" ? "Hace pozos de verdad, de hasta 11 cm, con barro adentro." : "Las tuyas se cargan en la pestaña Texturas y aparecen acá. Cada una lleva su agarre."), hint("Rueda = tamaño · Ctrl + rueda = acercar · derecho = girar · Ctrl+Z deshace."));
     } else if (ed3.tool === "al") {
       const u = ed3.al, o = ed3.lib.get(ed3.ref);
       C.push(btn("🏁 Armar largada y llegada", ed3Largada, "btn small primary"), H("Entre dos puntos"), hint(!ed3.ref ? "Elegí un objeto de la biblioteca, abajo." : ed3.lnA ? "Ahora tocá dónde termina." : "Tocá al costado del camino dónde empieza «" + (o ? o.nombre : "el objeto") + "» y después dónde termina. " + (o && o.linea ? "Se arma seguido, con las curvas y la pendiente." : "Se repite cada " + u.paso + " m.")));
       ed3.lnA && C.push(btn("Cancelar", () => (ed3.lnA = null, ed3Guia(), ed3Ui())));
       C.push(...lib("al"), H("O por porcentaje del tramo"), sel("Lado", [["der", "Derecho"], ["izq", "Izquierdo"], ["ambos", "Ambos"]], u.lado, (v) => u.lado = v), num("Al borde", u, "dist", 0, 20, 0.25, " m"), num("Cada", u, "paso", 0.5, 100, 0.5, " m"), num("Desde", u, "desde", 0, 100, 1, " %"), num("Hasta", u, "hasta", 0, 100, 1, " %"), num("Giro", u, "giro", 0, 360, 5, "°"), chk("Giro al azar", u, "azar"), btn("Colocar a lo largo del camino", ed3Along, "btn small primary"));
     } else if (ed3.tool === "tex") {
-      const L = [["", "— original —"]].concat([...ed3.tex.values()].map((t) => [t.id, t.nombre])), ap = (fn) => (ed3Do(fn), ed3Ground(), ed3Sync());
+      const LP = [["", "— original —"], ...Object.keys(CM).map((k) => [k, CM[k].nombre]), ...[...ed3.tex.values()].map((t) => [t.id, t.nombre])], L = [["", "— original —"]].concat([...ed3.tex.values()].map((t) => [t.id, t.nombre])), ap = (fn) => (ed3Do(fn), ed3Ground(), ed3Sync());
       const pk = async (f) => {
         try {
           await pkGuardar(f);
@@ -1596,7 +1608,7 @@
       C.push(btn("＋ Cargar textura (JPG o PNG)", () => pick("image/png,image/jpeg,image/webp", true, async (f) => {
         for (const q of f) ed3.tid = (await ed3AddTex(q)).id;
         ed3Msg("Textura cargada. Poné cuántos metros cubre.");
-      }), "btn small primary"), H("Aplicar"), sel("Pista", L, ed3.pista || "", (v) => ap(() => ed3.pista = v || null)), sel("Piedras", L, ed3.piedras || "", (v) => ap(() => ed3.piedras = v || null)), ...ed3.zl.map((Z) => sel(Z.nombre, L, ed3.zonas[Z.id] || "", (v) => ap(() => v ? ed3.zonas[Z.id] = v : delete ed3.zonas[Z.id]))));
+      }), "btn small primary"), H("Aplicar"), sel("Pista", LP, ed3.pista || "", (v) => ap(() => ed3.pista = v || null)), sel("Piedras", L, ed3.piedras || "", (v) => ap(() => ed3.piedras = v || null)), ...ed3.zl.map((Z) => sel(Z.nombre, L, ed3.zonas[Z.id] || "", (v) => ap(() => v ? ed3.zonas[Z.id] = v : delete ed3.zonas[Z.id]))));
       if (!ed3.zl.length) C.push(hint("Para texturar otras partes del suelo, dibujá zonas de terreno en el mapa y volvé a generar el tramo."));
       const g = E("div", { className: "ed3g" });
       for (const t of ed3.tex.values()) g.append(E("button", { className: ed3.tid === t.id ? "on" : "", title: t.nombre, onclick: () => (ed3.tid = t.id, ed3Ui()) }, E("img", { src: t.thumb, alt: "" }), E("span", { textContent: t.nombre })));
