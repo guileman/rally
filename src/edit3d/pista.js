@@ -11,6 +11,7 @@
     c_pav_gastado: { nombre: "Pavimento gastado", g: "Pavimento", surf: 4, piso: "TARMAC_MEDIUM_CLEAN", suelo: "ASPHALT" },
     c_pav_viejo: { nombre: "Pavimento viejo", g: "Pavimento", surf: 4, piso: "TARMAC_COARSE_SPRINKLED", otro: "GRAVEL_MEDIUM_SHALLOW", suelo: "ASPHALT" }
   };
+  var cmCorto = (n) => n.replace("Pavimento", "Pav.").replace("Tierra compactada", "Tierra firme").replace("Tierra blanda con huellas", "T. blanda").replace("Ripio compactado", "R. firme").replace("Ripio suelto", "R. suelto").replace("Ripio con tierra", "R. y tierra");
   var CM_NV = 4, CM_BORDE = 0.9, cmCache = /* @__PURE__ */ new Map();
   /** Qué tramo va en cada lugar: al azar, sin repetir el anterior ni el previo. */
   var cmOrden = (() => {
@@ -91,7 +92,13 @@
       return m.map((x) => x / (C.F.length / 3));
     };
     const cap = async (kind, seed) => {
-      const C = await expCapa(kind, seed, Sb);
+      const C0 = await expCapa(kind, seed, Sb), C = { ...C0, F: new Float32Array(C0.F.length) }, tierra = CM[id].g === "Tierra";
+      // todo en grises, como el pavimento; las pistas de tierra conservan apenas el tono pardo
+      const sat = tierra ? 0.38 : 0.1, luz = kind !== "dirt" && viejo ? 0.92 : 1;
+      for (let p = 0; p < C.F.length; p += 3) {
+        const l = (C0.F[p] * 0.3 + C0.F[p + 1] * 0.59 + C0.F[p + 2] * 0.11) * luz;
+        for (let c = 0; c < 3; c++) C.F[p + c] = (l + (C0.F[p + c] * luz - l) * sat) * (tierra ? 1 : [1.0, 0.995, 0.98][c]);
+      }
       C.me = media(C);
       C.n = Math.max(1, Math.round(W / (C.m * (kind === "gravel" ? 1.6 : 1))));
       return C;
@@ -110,7 +117,7 @@
       }
       return { F, H, me, n: 1 };
     };
-    const T = await cap("dirt", 3), R = await cap(id === "c_ripio_suelto" ? "gravel" : "gravelfino", 4), Q = pav ? asfalto() : id === "c_tierra_huellas" ? await cap("mud", 7) : null;
+    const T = await cap("dirt", 3), R = await cap(id === "c_ripio_suelto" ? "gravel" : "gravelfino", 4), Q = pav ? asfalto() : null;
     // tinte de la tierra parecido al del ripio, para que combinen
     const kt = R.me.map((x, c) => 0.6 * x / T.me[c] + 0.4), gris = pav ? (nuevo ? [66, 65, 64] : viejo ? [112, 109, 104] : [96, 96, 97]) : null;
     const o3 = [0, 0, 0], u3 = [0, 0, 0];
@@ -233,16 +240,20 @@
             } else {
               // piedras sueltas, pocas y agrupadas
               t = 1 - ss(-0.06, 0.06, hr - (fl ? 1 : 0.92) + (n3 - 0.5) * 0.35 + (n2 - 0.5) * 0.7 + bo * 0.25 - hu * 0.3);
-              l *= fl ? 0.86 - 0.16 * hu : 1 + 0.08 * hu;
+              l *= fl ? 0.93 - 0.02 * hu : 1 + 0.08 * hu;
             }
             const q = tierra ? [1, 1, 1] : kt;
             r = (u3[0] * (1 - t) + o3[0] * q[0] * t) * l, g = (u3[1] * (1 - t) + o3[1] * q[1] * t) * l, b = (u3[2] * (1 - t) + o3[2] * q[2] * t) * l;
             if (fl) {
-              // huellas profundas: barro en el fondo, taco del neumático y lomo de tierra a los costados
-              const dh = Math.min(Math.abs(off + 0.8 + w1), Math.abs(off - 0.8 + w2)) + (n3 - 0.5) * 0.12, fo = (1 - ss(0.1, 0.26, dh)) * (0.55 + 0.45 * ss(0.3, 0.6, n4)), lo = Math.max(0, 1 - Math.abs(dh - 0.33) / 0.1), n = Math.round(W / 0.085), ta = Math.abs(((v * n + (off > 0 ? 1 : -1) * dh * 9) % 1 + 1) % 1 - 0.5);
-              toma(Q, x, yy, n1, u3, 3);
-              const ba = fo * ss(0.3, 0.6, n2 + 0.12), oj = 1 - fo * (0.2 + 0.2 * ss(0.22, 0.3, ta) * ss(0.35, 0.55, n1)) + 0.16 * lo * (0.5 + ht);
-              r = (r * (1 - ba * 0.7) + u3[0] * 0.8 * ba * 0.7) * oj, g = (g * (1 - ba * 0.7) + u3[1] * 0.8 * ba * 0.7) * oj, b = (b * (1 - ba * 0.7) + u3[2] * 0.8 * ba * 0.7) * oj;
+              // marcas de neumático del mismo color que la tierra: solo se ve el relieve del taco, y a tramos
+              for (const [ce, w0, fa] of [[-0.8, w1, n2], [0.8, w2, 1 - n2], [-0.35, w2, n4 * 1.05 - 0.08], [1.15, w1, 0.92 - n4]]) {
+                const dl = off - ce + w0 * (ce < 0 ? 1 : -1), ad = Math.abs(dl);
+                if (ad > 0.16) continue;
+                const n = Math.round(W / 0.07), t0 = v * n + ad * 7, ta = Math.abs((t0 % 1 + 1) % 1 - 0.5), ta2 = Math.abs(((t0 - 0.22) % 1 + 1) % 1 - 0.5), ma = (1 - ss(0.1, 0.13, ad)) * ss(0.42, 0.6, fa * 0.75 + n1 * 0.25), can = ss(0.012, 0.022, ad);
+                // luz de un lado del taco y sombra del otro
+                const oj = 1 + ma * ((ss(0.2, 0.3, ta) - ss(0.2, 0.3, ta2)) * 0.3 * can - 0.05 - 0.06 * (1 - can)) + 0.06 * Math.max(0, 1 - Math.abs(ad - 0.135) / 0.025) * ss(0.42, 0.6, fa * 0.75 + n1 * 0.25);
+                r *= oj, g *= oj, b *= oj;
+              }
             }
           }
           const p = (y * S + x) * 4;
@@ -270,28 +281,50 @@
       }
     })();
   }
-  /** Cinta de la pista en el editor y en el simulador. Se corta donde hay pintura, para que se vea lo pintado encima. */
-  async function cmVista() {
-    const id = ed3.pista, w = ed3.world, r = w && w.road, U = ed3Mat3D(), tk = ed3.cmTk = (ed3.cmTk || 0) + 1;
-    const saca = () => {
-      for (const m of ed3.cmMs || []) m.removeFromParent(), m.geometry.dispose(), m.material.dispose();
-      ed3.cmMs = [];
-    };
-    if (!CM[id] || !r || !ed3.g) return saca();
-    rlSuperficie();
-    const nueva = ed3.cmId !== id || !(ed3.cmMs || []).length;
-    nueva && ed3Msg("Generando " + CM[id].nombre.toLowerCase() + "…");
-    const t = await cmTiras(id, 1024, r.halfWidth);
-    if (tk !== ed3.cmTk || ed3.world !== w || ed3.pista !== id || !ed3.g) return;
-    nueva && ed3Msg(CM[id].nombre + " en todo el tramo.");
-    t.map = t.map || t.cv.map((c) => {
+  /** Tipos de pista usados con la brocha: [id de la pintura, tipo]. */
+  var cmPintados = () => {
+    const M = ed3.world && ed3.world.__pt;
+    return M ? M.refs.map((q, i) => [i, q]).filter((q) => CM[q[1]] && ed3.pt.some((T) => T.q === q[1])) : [];
+  };
+  function cmMapas(t) {
+    return t.map = t.map || t.cv.map((c) => {
       const q = new CanvasTexture(c);
       q.colorSpace = SRGBColorSpace;
       q.wrapT = RepeatWrapping;
       q.anisotropy = 8;
       return q;
     });
-    const A = t.ancho / 2, st = Math.max(1, Math.round((r.length > 7e3 ? 1 : 0.5) / r.ds)), fil = Math.max(4, Math.round(t.largo / (r.ds * st))), N = 15, B = t.cv.map(() => ({ P: [], V: [], C: [], I: [] }));
+  }
+  var CM_GLSL = `float cmPeso(int cual) {
+  if (uPint.w < 0.5) return 0.0;
+  vec2 pu = (vCmXZ - uPint.xy) / uPint.z - 0.5; ivec2 pb = ivec2(floor(pu)), ps = textureSize(tPint, 0); vec2 pf = fract(pu); float pw = 0.0;
+  for (int i = 0; i < 4; i++) {
+    ivec2 o = ivec2(i & 1, i >> 1), e = pb + o; if (e.x < 0 || e.y < 0 || e.x >= ps.x || e.y >= ps.y) continue;
+    vec2 t = texelFetch(tPint, e, 0).rg;
+    if (cual == 0 || int(t.r * 255.0 + 0.5) == cual) pw += t.g * (o.x == 1 ? pf.x : 1.0 - pf.x) * (o.y == 1 ? pf.y : 1.0 - pf.y);
+  }
+  return smoothstep(0.15, 0.6, pw);
+}
+`;
+  /** Cintas de la pista, en el editor y en el simulador: la de todo el tramo (que se corta donde hay pintura) y una por cada
+      tipo de pista pintado (que solo se ve donde se pintó). Van a lo largo del camino, así las líneas siguen las curvas. */
+  async function cmVista() {
+    const id = CM[ed3.pista] ? ed3.pista : null, w = ed3.world, r = w && w.road, U = ed3Mat3D(), tk = ed3.cmTk = (ed3.cmTk || 0) + 1, pin = r ? cmPintados() : [];
+    ed3.cmSig = pin.join();
+    const saca = () => {
+      for (const m of ed3.cmMs || []) m.removeFromParent(), m.geometry.dispose(), m.material.dispose();
+      ed3.cmMs = [];
+    };
+    if (!id && !pin.length || !r || !ed3.g) return saca();
+    rlSuperficie();
+    const nueva = id && (ed3.cmId !== id || !(ed3.cmMs || []).length);
+    nueva && ed3Msg("Generando " + CM[id].nombre.toLowerCase() + "…");
+    const capas = [];
+    if (id) capas.push([0, await cmTiras(id, 1024, r.halfWidth)]);
+    for (const [i, q] of pin) capas.push([i, await cmTiras(q, 1024, r.halfWidth)]);
+    if (tk !== ed3.cmTk || ed3.world !== w || !ed3.g) return;
+    nueva && ed3Msg(CM[id].nombre + " en todo el tramo.");
+    const t = capas[0][1], A = t.ancho / 2, st = Math.max(1, Math.round((r.length > 7e3 ? 1 : 0.5) / r.ds)), fil = Math.max(4, Math.round(t.largo / (r.ds * st))), N = 15, B = t.cv.map(() => ({ P: [], V: [], C: [], I: [] }));
     const fila = (b, k, v) => {
       const a = Math.max(0, k - 2), e = Math.min(r.n - 1, k + 2), l = Math.hypot(r.x[e] - r.x[a], r.z[e] - r.z[a]) || 1, nx = -(r.z[e] - r.z[a]) / l, nz = (r.x[e] - r.x[a]) / l;
       for (let j = 0; j < N; j++) {
@@ -313,38 +346,38 @@
     if (tk !== ed3.cmTk || ed3.world !== w || !ed3.g) return;
     saca();
     ed3.cmId = id;
-    B.forEach((b, i) => {
-      if (!b.I.length) return;
+    const geos = B.map((b) => {
+      if (!b.I.length) return null;
       const g = new BufferGeometry();
       g.setAttribute("position", new BufferAttribute(new Float32Array(b.P), 3));
       g.setAttribute("uv", new BufferAttribute(new Float32Array(b.V), 2));
       g.setAttribute("color", new BufferAttribute(new Float32Array(b.C), 4));
       g.setIndex(new BufferAttribute(new Uint32Array(b.I), 1));
       g.computeVertexNormals();
-      const m = new MeshStandardMaterial({ map: t.map[i], roughness: 1, vertexColors: true, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -16, side: DoubleSide });
+      return g;
+    });
+    for (const [pi, tt] of capas) geos.forEach((g, i) => {
+      if (!g || pi && !(U && U.uPint)) return;
+      const m = new MeshStandardMaterial({ map: cmMapas(tt)[i], roughness: 1, vertexColors: true, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: pi ? -5 : -4, polygonOffsetUnits: pi ? -20 : -16, side: DoubleSide });
       if (U && U.uPint) {
+        const cual = { value: pi };
         m.onBeforeCompile = (s) => {
-          s.uniforms.tPint = U.tPint, s.uniforms.uPint = U.uPint;
+          s.uniforms.tPint = U.tPint, s.uniforms.uPint = U.uPint, s.uniforms.uCual = cual;
           s.vertexShader = s.vertexShader.replace("#include <common>", "#include <common>\nvarying vec2 vCmXZ;").replace("#include <begin_vertex>", "#include <begin_vertex>\nvCmXZ = position.xz;");
-          s.fragmentShader = s.fragmentShader.replace("#include <common>", "#include <common>\nvarying vec2 vCmXZ;\nuniform highp sampler2D tPint;\nuniform vec4 uPint;").replace("#include <alphatest_fragment>", `if (uPint.w > 0.5) {
-  vec2 pu = (vCmXZ - uPint.xy) / uPint.z - 0.5; ivec2 pb = ivec2(floor(pu)), ps = textureSize(tPint, 0); vec2 pf = fract(pu); float pw = 0.0;
-  for (int i = 0; i < 4; i++) { ivec2 o = ivec2(i & 1, i >> 1), e = pb + o; if (e.x < 0 || e.y < 0 || e.x >= ps.x || e.y >= ps.y) continue; pw += texelFetch(tPint, e, 0).g * (o.x == 1 ? pf.x : 1.0 - pf.x) * (o.y == 1 ? pf.y : 1.0 - pf.y); }
-  diffuseColor.a *= 1.0 - smoothstep(0.15, 0.6, pw);
-}
-#include <alphatest_fragment>`);
+          s.fragmentShader = s.fragmentShader.replace("#include <common>", "#include <common>\nvarying vec2 vCmXZ;\nuniform highp sampler2D tPint;\nuniform vec4 uPint;\nuniform int uCual;\n" + CM_GLSL).replace("#include <alphatest_fragment>", "diffuseColor.a *= uCual == 0 ? 1.0 - cmPeso(0) : cmPeso(uCual);\n#include <alphatest_fragment>");
         };
-        m.customProgramCacheKey = () => "cmpista";
+        m.customProgramCacheKey = () => "cmpista2";
       }
       const q = new Mesh(g, m);
       q.receiveShadow = true;
-      q.renderOrder = 3;
+      q.renderOrder = pi ? 4 : 3;
       ed3.g.add(q);
       ed3.cmMs.push(q);
     });
   }
   /** Los tramos de la pista para el .zip. */
-  async function cmExport(files, hw) {
-    const id = ed3.pista, P = CM[id], t = await cmTiras(id, 2048, hw), L = [];
+  async function cmExport(files, hw, id = ed3.pista) {
+    const P = CM[id], t = await cmTiras(id, 2048, hw), L = [];
     for (let i = 0; i < t.cv.length; i++) {
       const b = await new Promise((ok) => t.cv[i].toBlob(ok, "image/jpeg", 0.93)), f = "texturas/pista_" + id.slice(2) + "_" + (i + 1) + ".jpg";
       files.push({ name: f, data: new Uint8Array(await b.arrayBuffer()) });

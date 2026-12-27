@@ -223,6 +223,11 @@
   /** Imagen repetible de una textura de la paleta (o de la biblioteca), como lienzo de S px. */
   async function ptLienzo(ref, S) {
     const cv = document.createElement("canvas"), P = ED3_PAL[ref], cx = (cv.width = cv.height = S, cv.getContext("2d"));
+    if (CM[ref]) {
+      // solo se ve por debajo de la cinta, en la transición
+      cx.drawImage((await cmTiras(ref, 256, 3.25, 1)).cv[0], 0, 0, S, S);
+      return cv;
+    }
     if (!P) {
       const t = ed3.tex.get(ref);
       if (t) {
@@ -265,7 +270,7 @@
     for (let p = 0; p < S * S; p++) G[p] = 255 * c[l(p)];
     return G;
   }
-  var ptMetros = (ref) => ED3_PAL[ref] ? ED3_PAL[ref].metros : (ed3.tex.get(ref) || { metros: 3 }).metros;
+  var ptMetros = (ref) => CM[ref] ? 8.3 : ED3_PAL[ref] ? ED3_PAL[ref].metros : (ed3.tex.get(ref) || { metros: 3 }).metros;
   /** Miniaturas de la paleta (una sola vez). */
   function ptMinis() {
     return ed3.minis = ed3.minis || (async () => {
@@ -281,7 +286,12 @@
   async function ptVista() {
     const U = ed3Mat3D(), M = ed3.world && ed3.world.__pt;
     if (!U || !U.uPint) return;
-    if (!M || !ed3.pt.length) return void (U.uPint.value.w = 0);
+    if (!M || !ed3.pt.length) {
+      U.uPint.value.w = 0;
+      ed3.cmSig && cmVista();
+      return;
+    }
+    if (cmPintados().join() !== (ed3.cmSig || "")) cmVista();
     if (!M.tx) {
       const t = M.tx = new DataTexture(M.a, M.nx, M.nz, RGFormat, UnsignedByteType);
       t.minFilter = t.magFilter = NearestFilter;
@@ -405,7 +415,7 @@
       w.surface = (x, z) => {
         const q = ed3.world === w && ptVer(x, z);
         if (q && q[1] > 0.5) {
-          const r = w.__pt.refs[q[0]], P = ED3_PAL[r] || ed3.tex.get(r);
+          const r = w.__pt.refs[q[0]], P = ED3_PAL[r] || CM[r] || ed3.tex.get(r);
           if (P) return P.surf != null ? P.surf : N[P.suelo] ?? 0;
         }
         const cm = ed3.world === w && CM[ed3.pista];
@@ -438,7 +448,7 @@
     } else {
       const u = ed3.pi, ba = u.q === "baches";
       if (ba) ed3.tz.push(ed3.tr.re = { o: "b", d: u.d, f: "baches", n: u.dens, r: u.radio, h: 0.11, s, p: P });
-      ed3.pt.push(ed3.tr.pi = { q: ba ? "p_barro" : u.q === "borrar" ? null : u.q, d: u.d, r: u.radio, p: P, a: u.op, ...ba ? { f: "baches", n: u.dens } : {} });
+      ed3.pt.push(ed3.tr.pi = { q: ba ? "p_barro" : u.q === "borrar" ? null : u.q, d: CM[u.q] ? "p" : u.d, r: u.radio, p: P, a: u.op, ...ba ? { f: "baches", n: u.dens } : {} });
     }
     ed3TrazoPunto(P[0]);
   }
@@ -503,7 +513,13 @@
     // textura "neutra" (media gris) y su color aparte: en RBR el color por vértice es común a las dos texturas de la mezcla
     const S = 1024, claro = 0.62;
     for (const i of us) {
-      const ref = M.refs[i], P = ED3_PAL[ref], t = P ? null : await tx(ref);
+      const ref = M.refs[i];
+      if (CM[ref]) {
+        // tipo de pista: lleva sus tramos y se apoya a lo largo del camino
+        if (ed3.world.road) lista.push({ ...await cmExport(files, ed3.world.road.halfWidth, ref), id: i });
+        continue;
+      }
+      const P = ED3_PAL[ref], t = P ? null : await tx(ref);
       if (!P && !t) continue;
       const cv = await ptLienzo(ref, S), cx = cv.getContext("2d"), im = cx.getImageData(0, 0, S, S), D = im.data, m = [0, 0, 0], n = P ? ref.slice(2) : "u" + i;
       const masc = await ptMasc(ref, S, D);
