@@ -82,9 +82,9 @@ rep("""<option value="0">Ripio</option><option value="1">Tierra</option></select
 rep("    t.value = String(settings.roadSurface | 0);\n", "    t.value = String(settings.roadSurface | 0);\n    try {\n      const p = localStorage.getItem(\"rbrte.pista\");\n      CM[p] && (t.value = p);\n    } catch {\n    }\n")
 rep("      settings.roadSurface = parseInt(t.value, 10) || 0;\n", "      const cm = CM[t.value];\n      settings.roadSurface = cm ? cm.surf === 1 ? 1 : 0 : parseInt(t.value, 10) || 0;\n      try {\n        cm ? localStorage.setItem(\"rbrte.pista\", t.value) : localStorage.removeItem(\"rbrte.pista\");\n      } catch {\n      }\n")
 # pintura en el sombreador del terreno
-rep("      tLayB: { value: texs.layB },\n", "      tLayB: { value: texs.layB },\n      tPint: { value: ED3_T0() },\n      tPLay: { value: ED3_T1() },\n      uPint: { value: new Vector4() },\n      uPSc: { value: new Array(32).fill(0.3) },\n      uPena: { value: 0 },\n      tCer: { value: ED3_T0() },\n      uCer: { value: new Vector4() },\n      uCerS: { value: 0 },\n")
-rep("  function makeCoarseSampler(c) {\n", "  var ED3_T0 = () => { const t = new DataTexture(new Uint8Array(2), 1, 1, RGFormat); t.needsUpdate = true; return t; }, ED3_T1 = () => { const t = new DataArrayTexture(new Uint8Array(4), 1, 1, 1); t.needsUpdate = true; return t; };\n  function makeCoarseSampler(c) {\n")
-rep("uniform sampler2D tAlb, tSplat, tAux;\nuniform highp sampler2DArray tLayA, tLayB;\n", "uniform sampler2D tAlb, tSplat, tAux;\nuniform highp sampler2DArray tLayA, tLayB, tPLay;\nuniform highp sampler2D tPint;\nuniform vec4 uPint;\nuniform float uPSc[32];\nuniform float uPena;\nuniform sampler2D tCer;\nuniform vec4 uCer;\nuniform float uCerS;\n")
+rep("      tLayB: { value: texs.layB },\n", "      tLayB: { value: texs.layB },\n      tPint: { value: ED3_T0() },\n      tPLay: { value: ED3_T1() },\n      uPint: { value: new Vector4() },\n      uPSc: { value: new Array(32).fill(0.3) },\n      uPena: { value: 0 },\n      tCer: { value: ED3_T0() },\n      uCer: { value: new Vector4() },\n      uCerS: { value: 0 },\n      uCinta: { value: new Vector2() },\n")
+rep("  function makeCoarseSampler(c) {\n", "  var ED3_T0 = () => { const t = new DataTexture(new Uint8Array(4), 1, 1, RGBAFormat); t.needsUpdate = true; return t; }, ED3_T1 = () => { const t = new DataArrayTexture(new Uint8Array(4), 1, 1, 1); t.needsUpdate = true; return t; };\n  function makeCoarseSampler(c) {\n")
+rep("uniform sampler2D tAlb, tSplat, tAux;\nuniform highp sampler2DArray tLayA, tLayB;\n", "uniform sampler2D tAlb, tSplat, tAux;\nuniform highp sampler2DArray tLayA, tLayB, tPLay;\nuniform highp sampler2D tPint;\nuniform vec4 uPint;\nuniform float uPSc[32];\nuniform float uPena;\nuniform sampler2D tCer;\nuniform vec4 uCer;\nuniform float uCerS;\nuniform vec2 uCinta;\n")
 # las laderas se ven de roca a partir de los 48 grados; a los 60, roca pura (suelo.js) con su color propio
 rep("max(smoothstep(0.82, 0.62, Ng.y), smoothstep(0.25, 0.75, AUX.a))", "max(smoothstep(0.68, 0.5, Ng.y), smoothstep(0.25, 0.75, AUX.a))")
 rep("  diffuseColor.rgb = col;\n  tRough = mix(0.92", """  float pinK = 0.0, pinE = 0.0;
@@ -118,19 +118,23 @@ rep("  diffuseColor.rgb = col;\n  tRough = mix(0.92", """  float pinK = 0.0, pin
     vec2 pu = (xz - uPint.xy) / uPint.z - 0.5; ivec2 pb = ivec2(floor(pu)), ps = textureSize(tPint, 0); vec2 pf = fract(pu);
     vec3 an = abs(Ng); vec2 q = xz, qx = pdx, qy = pdy;
     if (an.y < 0.6) { if (an.x > an.z) { q = wp.zy; qx = vec2(pdx.y, wyx); qy = vec2(pdy.y, wyy); } else { q = wp.xy; qx = vec2(pdx.x, wyx); qy = vec2(pdy.x, wyy); } }
-    vec4 pc4 = vec4(0.0); float pw = 0.0;
-    for (int i = 0; i < 4; i++) {
-      ivec2 o = ivec2(i & 1, i >> 1), e = pb + o;
+    vec4 pc4 = vec4(0.0); float pw = 0.0, ps1 = 0.0;
+    // cuánto tapa acá la cinta de la pista: los tipos de pista pintados (escala negativa) se ven en su propia cinta
+    float cin = uCinta.x > 0.0 ? 1.0 - smoothstep(hw + 0.15, uCinta.x - 0.02, a) : 0.0;
+    for (int i = 0; i < 8; i++) {
+      ivec2 o = ivec2(i & 1, (i >> 1) & 1), e = pb + o;
       if (e.x < 0 || e.y < 0 || e.x >= ps.x || e.y >= ps.y) continue;
-      vec2 t = texelFetch(tPint, e, 0).rg;
+      vec4 tq = texelFetch(tPint, e, 0); vec2 t = i < 4 ? tq.rg : tq.ba;
       float w = t.g * (o.x == 1 ? pf.x : 1.0 - pf.x) * (o.y == 1 ? pf.y : 1.0 - pf.y);
-      if (w > 0.002) { int id = int(t.r * 255.0 + 0.5); float s = uPSc[id]; pc4 += w * textureGrad(tPLay, vec3(q * s, float(id)), qx * s, qy * s); pw += w; }
+      if (w > 0.0) { int id = int(t.r * 255.0 + 0.5); float s = uPSc[id]; if (s < 0.0) { ps1 += w * cin; w *= 1.0 - cin; s = -s; } pc4 += w * textureGrad(tPLay, vec3(q * s, float(id)), qx * s, qy * s); pw += w; }
     }
     if (pw > 0.0) {
       vec3 pc = pc4.rgb / pw;
-      // mezcla por altura: con poco peso solo asoman las partes altas de la textura
-      float pt = mix(1.1, -0.1, clamp(pw, 0.0, 1.0));
-      float pk = smoothstep(pt - 0.1, pt + 0.1, pc4.a / pw);
+      // la intensidad manda; el relieve de la textura solo la acentúa un poco: primero asoman las partes altas
+      float p1 = clamp(pw / max(1.0 - ps1, 0.004), 0.0, 1.0);
+      float pk = clamp(p1 + (pc4.a / pw - 0.5) * 1.6 * p1 * (1.0 - p1), 0.0, 1.0);
+      // debajo de la cinta de la pista va entera: la que se abre es la cinta
+      pk = mix(pk, smoothstep(0.0, 0.04, p1), cin * uCinta.y);
       col = mix(col, pc * (0.8 + 0.25 * tvn(xz * 0.19) + 0.15 * tvn(xz * 0.63)), pk);
       pinK = max(pinK, pk);
     }

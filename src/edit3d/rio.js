@@ -195,8 +195,8 @@
             if (c) v *= rlSS(E, E + 1.2, c.d);
           }
           v = Math.round(v * 255);
-          const o = (j * M.nx + i) * 2;
-          if (v > 0 && (!M.a[o + 1] || M.a[o] === id ? v > M.a[o + 1] : v > 128)) M.a[o] = id, M.a[o + 1] = v;
+          const o = (j * M.nx + i) * 4;
+          v > 0 && ptPon(M.a, o, id, v);
         }
       }
     }

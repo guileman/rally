@@ -458,17 +458,20 @@
   var CM_ROA = { value: -1 }, CM_SOBRE = { value: 0 };
   var CM_GLSL = `float cmPeso(int cual) {
   if (uPint.w < 0.5) return 0.0;
-  vec2 pu = (vCmXZ - uPint.xy) / uPint.z - 0.5; ivec2 pb = ivec2(floor(pu)), ps = textureSize(tPint, 0); vec2 pf = fract(pu); float pw = 0.0, pr = 0.0;
-  for (int i = 0; i < 4; i++) {
-    ivec2 o = ivec2(i & 1, i >> 1), e = pb + o; if (e.x < 0 || e.y < 0 || e.x >= ps.x || e.y >= ps.y) continue;
-    vec2 t = texelFetch(tPint, e, 0).rg;
+  vec2 pu = (vCmXZ - uPint.xy) / uPint.z - 0.5; ivec2 pb = ivec2(floor(pu)), ps = textureSize(tPint, 0); vec2 pf = fract(pu);
+  // c: esta textura; s: las pistas pintadas que se dibujan después; pn: lo pintado que no es pista; pr: roca que asoma
+  float c = 0.0, s = 0.0, pn = 0.0, pr = 0.0;
+  for (int i = 0; i < 8; i++) {
+    ivec2 o = ivec2(i & 1, (i >> 1) & 1), e = pb + o; if (e.x < 0 || e.y < 0 || e.x >= ps.x || e.y >= ps.y) continue;
+    vec4 q = texelFetch(tPint, e, 0); vec2 t = i < 4 ? q.rg : q.ba;
     int id = int(t.r * 255.0 + 0.5); float w = t.g * (o.x == 1 ? pf.x : 1.0 - pf.x) * (o.y == 1 ? pf.y : 1.0 - pf.y);
-    // lo que tiene su propia cinta va encima: la de base no se corta y no asoma el suelo en el borde
-    if (cual == 0 ? ((uSobre >> id) & 1) == 0 : id == cual) pw += w;
-    if (id == uRoA) pr += w;
+    if (w <= 0.0) continue;
+    if (((uSobre >> id) & 1) == 1) { if (id == cual) c += w; else if (id > cual) s += w; }
+    else if (id == uRoA) pr += w;
+    else pn += w;
   }
-  // la roca que asoma recorta por su relieve: el camino sigue por debajo hasta el borde de la piedra
-  return cual == 0 ? max(smoothstep(0.15, 0.6, pw - pr), smoothstep(0.5, 0.95, pr)) : smoothstep(0.15, 0.6, pw);
+  // la intensidad es la parte que ocupa cada una; la roca que asoma recorta por su relieve
+  return cual == 0 ? max(clamp(pn / max(1.0 - s, 0.004), 0.0, 1.0), smoothstep(0.25, 0.9, pr)) : clamp(c / max(1.0 - s, 0.004), 0.0, 1.0);
 }
 `;
   /** Cintas de la pista, en el editor y en el simulador: la de todo el tramo (que se corta donde hay pintura) y una por cada
@@ -480,7 +483,10 @@
       for (const m of ed3.cmMs || []) m.removeFromParent(), m.geometry.dispose(), m.material.dispose();
       ed3.cmMs = [];
     };
-    if (!id && !pin.length || !r || !ed3.g) return saca();
+    if (!id && !pin.length || !r || !ed3.g) {
+      if (U && U.uCinta) U.uCinta.value.set(0, 0);
+      return saca();
+    }
     rlSuperficie();
     const nueva = id && (ed3.cmId !== id || !(ed3.cmMs || []).length);
     nueva && ed3Msg("Generando " + CM[id].nombre.toLowerCase() + "…");
@@ -511,6 +517,7 @@
     if (tk !== ed3.cmTk || ed3.world !== w || !ed3.g) return;
     saca();
     ed3.cmId = id;
+    if (U && U.uCinta) U.uCinta.value.set(A, id ? 1 : 0);
     CM_SOBRE.value = pin.reduce((a, q) => a | 1 << q[0], 0);
     const geos = B.map((b) => {
       if (!b.I.length) return null;
@@ -532,11 +539,11 @@
           s.vertexShader = s.vertexShader.replace("#include <common>", "#include <common>\nvarying vec2 vCmXZ;").replace("#include <begin_vertex>", "#include <begin_vertex>\nvCmXZ = position.xz;");
           s.fragmentShader = s.fragmentShader.replace("#include <common>", "#include <common>\nvarying vec2 vCmXZ;\nuniform highp sampler2D tPint;\nuniform vec4 uPint;\nuniform int uCual, uRoA, uSobre;\n" + CM_GLSL).replace("#include <alphatest_fragment>", "diffuseColor.a *= uCual == 0 ? 1.0 - cmPeso(0) : cmPeso(uCual);\n#include <alphatest_fragment>");
         };
-        m.customProgramCacheKey = () => "cmpista4";
+        m.customProgramCacheKey = () => "cmpista5";
       }
       const q = new Mesh(g, m);
       q.receiveShadow = true;
-      q.renderOrder = pi ? 4 : 3;
+      q.renderOrder = pi ? 4 + pi / 100 : 3;
       ed3.g.add(q);
       ed3.cmMs.push(q);
     });

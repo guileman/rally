@@ -269,7 +269,7 @@
     const w = ed3.world, b = w.bounds;
     if (w.__pt) return w.__pt;
     const c = Math.max(0.5, Math.max(b.xMax - b.xMin, b.zMax - b.zMin) / 4096), nx = Math.ceil((b.xMax - b.xMin) / c), nz = Math.ceil((b.zMax - b.zMin) / c);
-    return w.__pt = { c, nx, nz, x0: b.xMin, z0: b.zMin, a: new Uint8Array(nx * nz * 2), refs: [null] };
+    return w.__pt = { c, nx, nz, x0: b.xMin, z0: b.zMin, a: new Uint8Array(nx * nz * 4), refs: [null] };
   }
   function ptId(ref) {
     const M = ptMapa();
@@ -279,6 +279,35 @@
       i = M.refs.push(ref) - 1;
     }
     return i;
+  }
+  /** Pone una textura en un punto del mapa con intensidad v (0..255). Cada punto guarda dos texturas y qué parte ocupa cada una;
+      lo que falta hasta 255 es el suelo original. Lo que ya había se achica en proporción, así repasar no acumula. id 0 = quitar. */
+  function ptPon(a, o, id, v) {
+    let i1 = a[o], c1 = a[o + 1], i2 = a[o + 2], c2 = a[o + 3];
+    if (!id) {
+      const s = c1 + c2, f = s > 255 - v ? (255 - v) / s : 1;
+      a[o + 1] = c1 * f, a[o + 3] = c2 * f;
+      return;
+    }
+    const c = c1 && i1 === id ? c1 : c2 && i2 === id ? c2 : 0;
+    if (v <= c) return;
+    const f = (255 - v) / (255 - c);
+    if (c1 && i1 === id) c1 = v, c2 *= f;
+    else if (c2 && i2 === id) c2 = v, c1 *= f;
+    else if (!c1) i1 = id, c1 = v, c2 *= f;
+    else if (!c2) i2 = id, c2 = v, c1 *= f;
+    else {
+      // tercera textura: queda afuera la que menos se ve, y su lugar se reparte entre las otras dos
+      c1 *= f, c2 *= f;
+      const m = Math.min(c1, c2), t = c1 + c2 + v;
+      if (v < m) return;
+      if (c1 <= c2) i1 = id, c1 = v;
+      else i2 = id, c2 = v;
+      const g = t / (c1 + c2);
+      c1 *= g, c2 *= g;
+    }
+    c1 = Math.round(c1), c2 = Math.min(255 - c1, Math.round(c2));
+    a[o] = i1, a[o + 1] = c1, a[o + 2] = i2, a[o + 3] = c2;
   }
   function ptPunto(T, x, z) {
     const M = ptMapa(), rd = ed3.world.road, hw = rd ? rd.halfWidth : 0, R = T.r * 1.2, id = T.q ? ptId(T.q) : 0;
@@ -292,6 +321,7 @@
         // en tramos grandes el punto de pintura es más ancho que un bache: se mira en varios lugares para no saltearlo
         const e = M.c > 0.6 ? M.c / 3 : 0;
         if (u < 1) for (let a = e ? -1 : 0; a <= (e ? 1 : 0); a++) for (let b = e ? -1 : 0; b <= (e ? 1 : 0); b++) v = Math.max(v, Math.min(1, rlBache(px + a * e, pz + b * e, T.n) * 1.5));
+        v = rlSS(0.15, 0.6, v);
       }
       else if (T.f === "aflora") v = rlSS(0.02, 0.2, rlLosa(px, pz, T.s)) * (1 - rlSS(0.6, 1, u + (rlRuido(px * 0.6, pz * 0.6, 19) - 0.5) * 0.4));
       else if (ED3_ROCAS.has(T.f)) v = 1 - rlSS(0.6, 0.95, u + (rlFbm(px * 0.5, pz * 0.5, 31) - 0.5) * 0.7);
@@ -300,23 +330,22 @@
         const c = ed3Cerca(px, pz), d = c ? c.d : 99;
         v *= T.d === "p" ? 1 - rlSS(hw - 0.1, hw + 0.7, d) : rlSS(hw + 0.3, hw + 1.6, d);
       }
+      // borde firme, y adentro del trazo pareja la intensidad elegida
+      if (T.f !== "baches" && T.f !== "aflora" && (CM[T.q] || ED3_ROCAS.has(T.f))) v = rlSS(0.15, 0.6, v);
       v = Math.round(v * (T.a == null ? 1 : T.a) * 255);
       if (v <= 0) continue;
-      const o = (j * M.nx + i) * 2, w0 = M.a[o + 1];
-      if (!id) M.a[o + 1] = Math.min(w0, 255 - v);
-      else if (!w0 || M.a[o] === id) M.a[o] = id, M.a[o + 1] = Math.max(w0, v);
-      else if (v >= 128) M.a[o] = id, M.a[o + 1] = Math.max(w0, v);
+      ptPon(M.a, (j * M.nx + i) * 4, id, v);
     }
     return true;
   }
   function ptVer(x, z) {
-    // [id, peso 0..1] en un punto
+    // [id, peso 0..1] de la textura que más se ve en un punto
     const M = ed3.world && ed3.world.__pt;
     if (!M) return null;
     const i = Math.floor((x - M.x0) / M.c), j = Math.floor((z - M.z0) / M.c);
     if (i < 0 || j < 0 || i >= M.nx || j >= M.nz) return null;
-    const o = (j * M.nx + i) * 2;
-    return M.a[o + 1] ? [M.a[o], M.a[o + 1] / 255] : null;
+    const o = (j * M.nx + i) * 4, k = M.a[o + 3] > M.a[o + 1] ? o + 2 : o;
+    return M.a[k + 1] ? [M.a[k], M.a[k + 1] / 255] : null;
   }
   /** Imagen repetible de una textura de la paleta (o de la biblioteca), como lienzo de S px. */
   async function ptLienzo(ref, S) {
@@ -417,7 +446,7 @@
     }
     if (cmPintados().join() !== (ed3.cmSig || "")) cmVista();
     if (!M.tx) {
-      const t = M.tx = new DataTexture(M.a, M.nx, M.nz, RGFormat, UnsignedByteType);
+      const t = M.tx = new DataTexture(M.a, M.nx, M.nz, RGBAFormat, UnsignedByteType);
       t.minFilter = t.magFilter = NearestFilter;
       t.generateMipmaps = false;
       t.unpackAlignment = 1;
@@ -425,7 +454,7 @@
     M.tx.needsUpdate = true;
     for (let i = 1; i < M.refs.length; i++) {
       const m = ptMetros(M.refs[i]);
-      U.uPSc.value[i] = 1 / m;
+      U.uPSc.value[i] = (CM[M.refs[i]] ? -1 : 1) / m;
       const k = M.refs[i] === "c_bache" ? "c_bache" + ed3.pista : M.refs[i];
       if (ed3.pl.r[i] === k) continue;
       ed3.pl.r[i] = k;
@@ -640,9 +669,12 @@
     const us = new Set();
     for (let i = 0; i < M.a.length; i += 2) M.a[i + 1] > 8 && us.add(M.a[i]);
     if (!us.size) return 0;
-    const px = new Uint8ClampedArray(M.nx * M.nz * 4), lista = [];
-    for (let i = 0; i < M.nx * M.nz; i++) px[i * 4] = M.a[i * 2 + 1] > 8 ? M.a[i * 2] : 0, px[i * 4 + 1] = M.a[i * 2 + 1] > 8 ? M.a[i * 2 + 1] : 0, px[i * 4 + 3] = 255;
-    files.push({ name: "pintura.png", data: await expRgbaToPng(px, M.nx, M.nz) });
+    const lista = [];
+    for (const k of [0, 2]) {
+      const px = new Uint8ClampedArray(M.nx * M.nz * 4);
+      for (let i = 0; i < px.length; i += 4) px[i] = M.a[i + k + 1] > 8 ? M.a[i + k] : 0, px[i + 1] = M.a[i + k + 1] > 8 ? M.a[i + k + 1] : 0, px[i + 3] = 255;
+      files.push({ name: k ? "pintura_2.png" : "pintura.png", data: await expRgbaToPng(px, M.nx, M.nz) });
+    }
     // textura "neutra" (media gris) y su color aparte: en RBR el color por vértice es común a las dos texturas de la mezcla
     const claro = 0.62;
     for (const i of us) {
@@ -666,6 +698,6 @@
       files.push({ name: f, data: new Uint8Array(await b.arrayBuffer()) }, { name: fm, data: await expGris(masc, S) });
       lista.push({ id: i, nombre: P ? n : t.nombre, file: f, metros: P ? P.metros : t.metros, suelo: P ? P.suelo : t.suelo, masc: fm, ...P && P.su ? { proc: true, doble: true } : {}, color: m.map((x) => +(x / 255 / cl).toFixed(4)) });
     }
-    J.pintura = { file: "pintura.png", nx: M.nx, nz: M.nz, paso: M.c, x0: M.x0, z0: M.z0, lista };
+    J.pintura = { file: "pintura.png", file2: "pintura_2.png", nx: M.nx, nz: M.nz, paso: M.c, x0: M.x0, z0: M.z0, lista };
     return lista.length;
   }
