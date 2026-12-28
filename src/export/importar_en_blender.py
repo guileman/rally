@@ -1308,12 +1308,29 @@ class _Pintura:
             return 0
         n4 = vi.reshape(-1, 4)
         W = np.stack([sum(np.where(q == k, w, 0) for q, w in C) for k in ids])   # [textura, vértice]
+        tir = np.array([bool(self.tex[k].get("tiras")) for k in ids])
+        # las pistas pintadas llevan el borde igual de marcado que en el editor
+        W[tir] = _escalon(0.15, 0.6, W[tir])
         fw = W[:, n4].sum(-1)
         g = fw.argmax(0)
         hay = fw.max(0) > 0.05
         if banquina is not None:
             # en el borde manda la tierra que se funde con el campo
             hay &= fw.max(0) > banquina[n4].sum(1)
+            # dos filas más de caras con peso 0: la unión entre materiales, que baja el peso, cae afuera y no se come el bache
+            libre = ~hay & (fw.max(0) <= 0.05) & (banquina[n4].max(1) < 0.02)
+            for k in np.nonzero(tir)[0]:
+                f = hay & (g == k)
+                if not f.any():
+                    continue
+                for _ in range(2):
+                    v = np.zeros(len(co), bool)
+                    v[n4[f].ravel()] = True
+                    n = v[n4].any(1) & libre
+                    g[n] = k
+                    f |= n
+                    libre &= ~n
+                hay |= f
         if not hay.any():
             return 0
         antes = np.empty(len(me.polygons), np.int32)
@@ -1347,7 +1364,13 @@ class _Pintura:
         # las tiras no están emparejadas al gris medio: su tinte es solo la corrección de color
         pr = np.stack([np.clip(_revelar(np.array(self.tex[k]["color"], np.float32)) / np.maximum(self.tex[k]["color"], 0.02), 0, 1) if self.tex[k].get("tiras")
                        else _revelar(np.array(self.tex[k].get("color", (1, 1, 1))) * cl) / cl for k in ids]).astype(np.float32)
-        t = np.clip(tono[:, None] * (np.tensordot(Wv, pr, axes=(0, 0)) / np.maximum(su, 1e-6)[:, None]), 0, 1)
+        pr = np.tensordot(Wv, pr, axes=(0, 0))
+        for n, k in enumerate(ids):
+            # baches sobre la pista original: su color es el del camino en ese lugar, oscurecido (la textura viene gris)
+            if self.tex[k].get("sigue"):
+                m0 = np.maximum(np.array(self.tex[k]["color"], np.float32), 0.02)
+                pr += Wv[n][:, None] * (np.clip(c[:, :3], 0, 1) - np.clip(_revelar(m0) / m0, 0, 1))
+        t = np.clip(tono[:, None] * (pr / np.maximum(su, 1e-6)[:, None]), 0, 1)
         su = np.clip(su, 0, 1)[:, None]
         c[:, :3] = c[:, :3] * (1 - su) + t * su
         c[h4, 3] = w[h4]

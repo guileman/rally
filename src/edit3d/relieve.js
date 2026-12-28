@@ -282,7 +282,12 @@
     for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) {
       const px = M.x0 + (i + 0.5) * M.c, pz = M.z0 + (j + 0.5) * M.c, u = Math.hypot(px - x, pz - z) / T.r;
       let v;
-      if (T.f === "baches") v = u < 1 ? Math.min(1, rlBache(px, pz, T.n) * 1.5) : 0;
+      if (T.f === "baches") {
+        v = 0;
+        // en tramos grandes el punto de pintura es más ancho que un bache: se mira en varios lugares para no saltearlo
+        const e = M.c > 0.6 ? M.c / 3 : 0;
+        if (u < 1) for (let a = e ? -1 : 0; a <= (e ? 1 : 0); a++) for (let b = e ? -1 : 0; b <= (e ? 1 : 0); b++) v = Math.max(v, Math.min(1, rlBache(px + a * e, pz + b * e, T.n) * 1.5));
+      }
       else if (T.f === "aflora") v = rlSS(0.02, 0.2, rlLosa(px, pz, T.s)) * (1 - rlSS(0.6, 1, u + (rlRuido(px * 0.6, pz * 0.6, 19) - 0.5) * 0.4));
       else if (ED3_ROCAS.has(T.f)) v = 1 - rlSS(0.6, 0.95, u + (rlFbm(px * 0.5, pz * 0.5, 31) - 0.5) * 0.7);
       else v = 1 - rlSS(0.66, 1, u + (rlFbm(px * 0.8, pz * 0.8, 17) - 0.5) * 0.45);
@@ -416,8 +421,10 @@
     for (let i = 1; i < M.refs.length; i++) {
       const m = ptMetros(M.refs[i]);
       U.uPSc.value[i] = 1 / m;
-      if (ed3.pl.r[i] === M.refs[i]) continue;
-      await capa(i, ed3.pl.r[i] = M.refs[i]);
+      const k = M.refs[i] === "c_bache" ? "c_bache" + ed3.pista : M.refs[i];
+      if (ed3.pl.r[i] === k) continue;
+      ed3.pl.r[i] = k;
+      await capa(i, M.refs[i]);
     }
     if (ed3.world.__pt !== M) return;
     U.tPint.value = M.tx;
@@ -532,6 +539,12 @@
     }
   }
   // ---- trazo en curso
+  /** Un trazo de baches: en el camino toma la textura de la pista y en el campo queda barro. */
+  function rlBaches(T) {
+    if (T.f !== "baches" || T.q !== "p_barro" || T.d === "t" || !ed3.world.road) return [T];
+    const c = { ...T, q: "c_bache", d: "p" };
+    return T.d === "a" ? [c, { ...T, d: "t" }] : [c];
+  }
   var rlPaso = (T) => T.f === "baches" ? 0.5 : ED3_ROCAS.has(T.f) && !ED3_FIJAS.has(T.f) || T.f === "quebradas" ? 0.85 : 0.25;
   function ed3TrazoIni(h) {
     if (!ed3.world.__esc) return ed3Msg("El relieve y la pintura funcionan en tramos generados desde el mapa.");
@@ -549,7 +562,12 @@
     } else {
       const u = ed3.pi, ba = u.q === "baches";
       if (ba) ed3.tz.push(ed3.tr.re = { o: "b", d: u.d, f: "baches", n: u.dens, r: u.radio, h: 0.11, s, p: P });
-      ed3.pt.push(ed3.tr.pi = { q: ba ? "p_barro" : u.q === "borrar" ? null : u.q, d: CM[u.q] ? "p" : u.d, r: u.radio, p: P, a: u.op, ...ba ? { f: "baches", n: u.dens } : {} });
+      const T = { q: u.q === "borrar" ? null : u.q, d: CM[u.q] ? "p" : u.d, r: u.radio, p: P, a: u.op };
+      if (ba) {
+        const L = rlBaches({ ...T, q: "p_barro", a: 1, f: "baches", n: u.dens });
+        ed3.pt.push(...L);
+        ed3.tr.pi = L[0], ed3.tr.p2 = L[1];
+      } else ed3.pt.push(ed3.tr.pi = T);
     }
     ed3TrazoPunto(P[0]);
   }
@@ -561,6 +579,7 @@
       else if (!t.n) ed3Msg("Para mover la pista, pasá la brocha sobre el camino.");
     }
     t.pi && ptPunto(t.pi, p[0], p[1]);
+    t.p2 && ptPunto(t.p2, p[0], p[1]);
     t.n++;
     if (performance.now() - t.t > 90) ed3TrazoVer();
     else t.pend = t.pend || setTimeout(ed3TrazoVer, 100);
