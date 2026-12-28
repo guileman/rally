@@ -2030,6 +2030,130 @@ def construir_objetos(d, J, col):
     print("Objetos del editor: %d (%d modelos), %d colisiones" % (n, len(modelos), nc))
 
 
+def _material_agua(nombre, arboles, vel):
+    """WATER_OBJECT: dos texturas que se desplazan, transparencia por vértice y brillo del sol. arboles = (t1, t2 o None, brillo).
+    Con dos texturas la opacidad por vértice mezcla la segunda; con una sola, apaga la capa."""
+    m = bpy.data.materials.new(nombre)
+    m.use_nodes = True
+    nt = m.node_tree
+    for n in list(nt.nodes):
+        nt.nodes.remove(n)
+    sh = nt.nodes.new("ShaderNodeRBR")
+    sh.mesh_type = "WATER_OBJECT"
+    ent = {s.name: s for s in sh.inputs}
+    u = nt.nodes.new("ShaderNodeUVMap")
+    u.uv_map = "UVMap"
+    u.location = (-950, 0)
+    # el brillo acompaña a la primera textura. En el juego la corriente solo se mueve si hay textura de brillo
+    for k, (t, clave) in enumerate(zip(arboles, ("Texture 1", "Texture 2", "Specular Texture"))):
+        if t is None:
+            continue
+        tx = nt.nodes.new("ShaderNodeRBRTexture")
+        tx.name = "RBR " + clave
+        tx.node_tree = t
+        tx.location = (-450, -330 * k)
+        v = vel[0 if k == 2 else k]
+        if any(v):
+            uv = nt.nodes.new("ShaderNodeUVVelocity")
+            uv.location = (-700, -330 * k)
+            # v crece aguas abajo: para que el dibujo baje, la coordenada tiene que retroceder
+            uv.inputs["UV Velocity"].default_value = (v[0], -v[1], 0.0)
+            nt.links.new(u.outputs["UV"], uv.inputs["UV"])
+            nt.links.new(uv.outputs["UV"], tx.inputs["UV"])
+        else:
+            nt.links.new(u.outputs["UV"], tx.inputs["UV"])
+        nt.links.new(tx.outputs["RBR Texture Color"], ent[clave])
+        if clave + " Alpha" in ent:
+            nt.links.new(tx.outputs["RBR Texture Alpha"], ent[clave + " Alpha"])
+    at = nt.nodes.new("ShaderNodeAttribute")
+    at.attribute_type = "GEOMETRY"
+    at.attribute_name = "agua"
+    at.location = (-450, -1000)
+    nt.links.new(at.outputs["Color"], ent["Color"])
+    nt.links.new(at.outputs["Alpha"], ent["Alpha/Blend"] if "Alpha/Blend" in ent else ent["Blend"])
+    ent["Specular Strength"].default_value = 0.7
+    out = nt.nodes.new("ShaderNodeOutputMaterial")
+    out.location = (350, 0)
+    nt.links.new(sh.outputs["Surface"], out.inputs["Surface"])
+    return m
+
+
+def _malla_agua(nombre, M, mat, col, corte=0):
+    """Malla con color y opacidad por vértice. corte: caras por pedazo, para que el juego dibuje solo lo que se ve."""
+    V = np.array(M["v"], np.float32).reshape(-1, 3)
+    U = np.array(M["uv"], np.float32).reshape(-1, 2)
+    C = np.array(M["c"], np.float32).reshape(-1, 4)
+    F = np.array(M["f"], np.int64).reshape(-1, 4)
+    # caras hacia arriba
+    a, b, c = V[F[:, 0]], V[F[:, 1]], V[F[:, 2]]
+    ab, ac = b - a, c - a
+    inv = ab[:, 0] * ac[:, 1] - ab[:, 1] * ac[:, 0] < 0
+    F[inv] = F[inv][:, ::-1]
+    for k in range(0, len(F), corte or len(F)):
+        q = F[k:k + (corte or len(F))]
+        us, qi = np.unique(q, return_inverse=True)
+        qi = qi.reshape(-1, 4)
+        o = V[us].mean(0)
+        me = bpy.data.meshes.new(nombre)
+        me.from_pydata((V[us] - o).tolist(), [], qi.tolist())
+        me.uv_layers.new(name="UVMap").data.foreach_set("uv", U[us][qi.ravel()].ravel())
+        me.color_attributes.new(name="agua", type="FLOAT_COLOR", domain="CORNER").data.foreach_set("color", C[us][qi.ravel()].ravel())
+        me.materials.append(mat)
+        me.update()
+        ob = bpy.data.objects.new(nombre, me)
+        ob.location = o.tolist()
+        ob["rbr_tipo"] = "agua"
+        col.objects.link(ob)
+
+
+def construir_rios(d, J, col):
+    """Agua de los ríos del editor 3D. El cauce y el lecho ya vienen en el terreno; las piedras, con los objetos."""
+    if not J.get("rios") or np is None:
+        return
+    rbr = _rbr_modulo("shaders.texture") is not None
+    arb, sal = {}, 0
+
+    def tex(f, formato):
+        if f not in arb:
+            n = os.path.splitext(os.path.basename(f))[0]
+            arb[f] = _arbol_textura(n, _imagen(d, f, n), formato=formato)
+        return arb[f]
+    for i, R in enumerate(J["rios"]):
+        T = R["tex"]
+        if not rbr:
+            m = bpy.data.materials.new("agua_%d" % i)
+            m.use_nodes = True
+            p = m.node_tree.nodes["Principled BSDF"]
+            p.inputs["Base Color"].default_value = (0.08, 0.14, 0.12, 1)
+            p.inputs["Roughness"].default_value = 0.08
+            p.inputs["Alpha"].default_value = 0.75
+            _malla_agua("rio_%d" % i, R["agua"], m, col)
+            continue
+        a, b, s = tex(T["a"], "DXT5"), tex(T["b"], "DXT5"), tex(T["brillo"], "DXT1")
+        _malla_agua("rio_%d" % i, R["agua"], _material_agua("rbr_agua_%d" % i, (a, b, s), R["vel"]), col, 800)
+        if R.get("espuma"):
+            _malla_agua("rio_espuma_%d" % i, R["espuma"], _material_agua("rbr_espuma_%d" % i, (tex(T["rapido"], "DXT5"), None, s), R["velE"]), col, 800)
+        if R.get("estela"):
+            _malla_agua("rio_estela_%d" % i, R["estela"], _material_agua("rbr_estela_%d" % i, (tex(T["estela"], "DXT5"), None, s), ((0, 0), (0, 0))), col, 400)
+        # vados: cuadros que hacen salpicar al auto (el juego admite 512 en total)
+        q = R.get("vados") or []
+        q = q[:max(0, 400 - sal)]
+        if q:
+            me = bpy.data.meshes.new("salpica_%d" % i)
+            me.from_pydata([tuple(p) for c in q for p in c], [], [tuple(range(k * 4, k * 4 + 4)) for k in range(len(q))])
+            me.update()
+            if len(me.polygons) and me.polygons[0].normal.z < 0:
+                me.flip_normals()
+            if hasattr(me, "rbr_mesh_settings"):
+                me.rbr_mesh_settings.mesh_type = "WATER_SPLASH"
+                me.rbr_mesh_settings.water_splash_weather = "ALL_WEATHERS"
+                ob = bpy.data.objects.new(me.name, me)
+                col.objects.link(ob)
+                _oculta(ob)
+                sal += len(q)
+    print("Ríos: %d, con %d cuadros de salpicadura" % (len(J["rios"]), sal))
+
+
 def configurar_rbr(J, bloques, camino, img, extras=()):
     """Si está instalado el addon RBR Track Exporter: arma el material RBR (Geom Block cercano con colisión,
     textura RBR con la foto satelital), asigna Driveline y CarLocation y el nombre del tramo."""
@@ -2459,7 +2583,7 @@ def main():
         FALLAS.append("suelo fino: %r" % e)
     if not fino:
         configurar_superficies(d, J, camino)
-    for paso, fn in (("texturas", lambda: aplicar_texturas(d, J, bloques, camino, piedras, fino)), ("objetos", lambda: construir_objetos(d, J, col))):
+    for paso, fn in (("texturas", lambda: aplicar_texturas(d, J, bloques, camino, piedras, fino)), ("objetos", lambda: construir_objetos(d, J, col)), ("ríos", lambda: construir_rios(d, J, col))):
         try:
             fn()
         except Exception as e:

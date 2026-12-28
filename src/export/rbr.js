@@ -478,7 +478,7 @@
     let bFile = null, nB = 0, fuera = () => false;
     if (typeof ed3Load === "function") {
       await ed3Load(world);
-      if (ed3.bor.length) fuera = ed3Quitado; // borrado con la brocha del editor 3D
+      if (ed3Bor().length) fuera = ed3Quitado; // borrado con la brocha del editor 3D
     }
     if (o.buildings !== false && world.buildings && world.buildings.length) {
       const arr = [];

@@ -28,6 +28,7 @@ def leer_js():
     js += open(os.path.join(ROOT, "src/edit3d/tramo.js"), encoding="utf-8").read()
     js += open(os.path.join(ROOT, "src/edit3d/suelo.js"), encoding="utf-8").read()
     js += open(os.path.join(ROOT, "src/edit3d/cielo.js"), encoding="utf-8").read()
+    js += open(os.path.join(ROOT, "src/edit3d/rio.js"), encoding="utf-8").read()
     assert js.count("__ED3_PRE__") == 1
     return js.replace("__ED3_PTX__", json.dumps(V["tex"])).replace("__ED3_PRE__", json.dumps(pre, ensure_ascii=False))
 
@@ -55,7 +56,7 @@ rep("if (!game || game.replay) return;\n    const t = actionOf(i2.code);", "if (
 rep("if (!game || ev.button !== 0) return;\n      last =", "if (!game || game.edit3d || ev.button !== 0) return;\n      last =")
 rep("  function stopGame() {\n    if (game) {\n", "  function stopGame() {\n    if (game) {\n      ed3Exit();\n")
 # al empezar: cargar lo que ya estaba puesto en este tramo
-rep("bindLookMouse(game.scene.renderer.domElement), initPace()", "ed3Load(i2).then(() => game && game.world === i2 && (ed3Sync(), ed3Ground(), ed3Auto(), ed3Obst())).catch((x2) => console.error(x2)), bindLookMouse(game.scene.renderer.domElement), initPace()")
+rep("bindLookMouse(game.scene.renderer.domElement), initPace()", "ed3Load(i2).then(() => game && game.world === i2 && (ed3Sync(), ed3Ground(), riVista(), ed3Auto(), ed3Obst())).catch((x2) => console.error(x2)), bindLookMouse(game.scene.renderer.domElement), initPace()")
 # relieve: la altura del mundo suma lo esculpido
 rep("    function Et(F, $, it, ot) {\n", "    const __esc = { f: null };\n    function Et(F, $, it, ot) {\n      return __esc.f ? Et0(F, $, it, ot) + __esc.f(F, $) : Et0(F, $, it, ot);\n    }\n    function Et0(F, $, it, ot) {\n")
 rep("      heightNoMicro: Gt,\n", "      heightNoMicro: Gt,\n      __esc,\n")
@@ -141,7 +142,7 @@ rep("  vec2 nxy = dN * nrmF * max(k, roadAll * detF);\n", "  vec2 nxy = dN * nrm
 rep("  float off = vRoad.x, a = abs(off), sR = vRoad.y;\n", "  float off = length(gOff) < 2.5 ? vRoad.x : 50.0, a = abs(off), sR = vRoad.y;\n")
 css = """#ed3{user-select:none;position:absolute;right:0;top:0;bottom:0;width:min(330px,88vw);z-index:40;background:#0f151cf2;border-left:1px solid var(--line);display:none;flex-direction:column;font-size:13px}
 .ed3on #ed3{display:flex}.ed3on .hud{display:none!important}#ed3 h4{margin:12px 0 6px;font-size:13px}#ed3 header{display:flex;gap:6px;align-items:center;padding:8px 10px;border-bottom:1px solid var(--line)}#ed3 header b{flex:1}
-#ed3tabs{display:grid;grid-template-columns:repeat(5,1fr);border-bottom:1px solid var(--line)}#ed3tabs button{background:none;border:0;color:inherit;padding:9px 0;font-size:11.5px;cursor:pointer;border-bottom:2px solid transparent}#ed3tabs button.on{border-color:var(--accent,#4cc2ff);background:#1a2530}
+#ed3tabs{display:grid;grid-template-columns:repeat(4,1fr);border-bottom:1px solid var(--line)}#ed3tabs button{background:none;border:0;color:inherit;padding:9px 0;font-size:11.5px;cursor:pointer;border-bottom:2px solid transparent}#ed3tabs button.on{border-color:var(--accent,#4cc2ff);background:#1a2530}
 #ed3body{flex:1;overflow:auto;padding:10px;display:flex;flex-direction:column;gap:7px}#ed3body>*{flex:none}#ed3 footer{padding:7px 10px;border-top:1px solid var(--line);font-size:12px}#ed3msg{color:var(--warn,#ffa24c);min-height:0}
 .ed3r{display:grid;grid-template-columns:104px 1fr auto;gap:8px;align-items:center}.ed3r input,.ed3r select{min-width:0;width:100%;box-sizing:border-box}.ed3r output{min-width:52px;text-align:right;font-variant-numeric:tabular-nums}.ed3r select,.ed3r input[type=text],.ed3r input[type=number]{grid-column:2/4}.ed3c{display:flex;gap:8px;align-items:center}
 .ed3s{display:flex;margin:6px 0;border:1px solid var(--line);border-radius:8px;overflow:hidden}.ed3s button{flex:1;background:#18212b;border:0;color:inherit;padding:8px;cursor:pointer;font:inherit}.ed3s button.on{background:#1f6fa8;color:#fff}.ed3m>div{display:flex;align-items:center;gap:6px;margin:3px 0;font-size:12px}.ed3m img,.ed3m i{width:26px;height:26px;object-fit:contain}.ed3m span{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.ed3m button{background:none;border:0;color:inherit;cursor:pointer;padding:4px 6px}.ed3g{display:grid;grid-template-columns:repeat(4,1fr);gap:6px}.ed3g button{background:#18212b;border:1px solid var(--line);border-radius:7px;color:inherit;padding:3px;cursor:pointer;min-width:0}.ed3g button.on{border-color:var(--accent,#4cc2ff);background:#1d3345}.ed3g img,.ed3g i{display:block;width:100%;aspect-ratio:1;object-fit:contain;font-size:30px;font-style:normal;line-height:1.9}.ed3g span{display:block;font-size:10.5px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
@@ -152,7 +153,7 @@ i = s.index("</style>")
 s = s[:i] + css + s[i:]
 rep('  <button class="hud panel" id="btnExport"', """  <button class="hud panel" id="btnEdit3d" title="Insertar y mover objetos, pintar piedras y vegetación, cambiar texturas" style="top:224px;left:14px;padding:4px 10px;font-size:12px;pointer-events:auto;cursor:pointer;color:inherit">✏ Editar en 3D</button>
   <div id="ed3"><header><b>Editar en 3D</b><button class="btn small" id="ed3undo" title="Deshacer (Ctrl+Z)" aria-label="Deshacer">↶</button><button class="btn small" id="ed3redo" title="Rehacer (Ctrl+Y)" aria-label="Rehacer">↷</button><button class="btn small" id="ed3save" title="Guardar el tramo completo en un archivo (trazado, relieve, objetos y texturas)" aria-label="Guardar tramo completo">💾</button><button class="btn small" id="ed3exp">📦 Exportar</button><button class="btn small primary" id="ed3out">Listo</button><button class="btn small" id="ed3min" aria-label="Achicar panel">▾</button></header>
-    <div id="ed3tabs"><button data-t="sel">Mover</button><button data-t="ins">Insertar</button><button data-t="ve">Vegetación</button><button data-t="br">Piedras</button><button data-t="bo">Borrar</button><button data-t="re">Relieve</button><button data-t="pi">Pintar</button><button data-t="al">Camino</button><button data-t="tex">Texturas</button><button data-t="ci">Cielo</button></div>
+    <div id="ed3tabs"><button data-t="sel">Mover</button><button data-t="ins">Insertar</button><button data-t="ve">Vegetación</button><button data-t="br">Piedras</button><button data-t="bo">Borrar</button><button data-t="re">Relieve</button><button data-t="pi">Pintar</button><button data-t="al">Camino</button><button data-t="ri">Ríos</button><button data-t="tex">Texturas</button><button data-t="ci">Cielo</button></div>
     <div id="ed3body"></div><footer><div id="ed3msg" role="status"></div><div id="ed3cnt"></div></footer></div>
   <button class="hud panel" id="btnExport\"""")
 # exportación automática: Track ID en el diálogo

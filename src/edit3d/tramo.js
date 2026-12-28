@@ -69,13 +69,13 @@
       return P.length ? P.filter((p) => en(p[0], p[1])).length > P.length * 0.6 : !!q.p0 && en(q.p0[0], q.p0[1]);
     }).sort((p, q) => q.at - p.at)[0] || null;
   }
-  var tmPuntos = (s) => [...s.items.map((t) => [t.x, t.z]), ...(s.bor || []).map((t) => [t.x, t.z]), ...[...s.tz || [], ...s.pt || []].flatMap((T) => T.p)];
-  var tmHay = (s) => !!s && !!(s.items.length || s.pista || s.piedras || (s.tz || []).length || (s.pt || []).length || (s.bor || []).length || s.cie);
+  var tmPuntos = (s) => [...s.items.map((t) => [t.x, t.z]), ...(s.bor || []).map((t) => [t.x, t.z]), ...[...s.tz || [], ...s.pt || [], ...s.rio || []].flatMap((T) => T.p)];
+  var tmHay = (s) => !!s && !!(s.items.length || s.pista || s.piedras || (s.tz || []).length || (s.pt || []).length || (s.bor || []).length || s.cie || (s.rio || []).length);
   /** "3D: 34 objetos, relieve, pintura, pavimento nuevo" */
   function tmResumen(s) {
     if (!tmHay(s)) return "";
     const o = s.items.filter((t) => t.k !== "r").length, r = s.items.length - o;
-    return "3D: " + [o && o + (o === 1 ? " objeto" : " objetos"), r && r + (r === 1 ? " piedra" : " piedras"), (s.tz || []).length && "relieve", (s.pt || []).length && "pintura", s.pista && (CM[s.pista] ? CM[s.pista].nombre.toLowerCase() : "pista propia")].filter(Boolean).join(", ");
+    return "3D: " + [o && o + (o === 1 ? " objeto" : " objetos"), r && r + (r === 1 ? " piedra" : " piedras"), (s.tz || []).length && "relieve", (s.pt || []).length && "pintura", (s.rio || []).length && "ríos", s.pista && (CM[s.pista] ? CM[s.pista].nombre.toLowerCase() : "pista propia")].filter(Boolean).join(", ");
   }
   // ---- guardar y abrir
   var TM_AJ = ["roadWidth", "margin", "verticalExaggeration", "roughnessScale", "vegetationDensity", "maxRoadGrade", "seed", "roadSurface", "mountainRelief", "laps"];

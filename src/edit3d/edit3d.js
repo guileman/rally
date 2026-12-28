@@ -69,7 +69,7 @@
     clearTimeout(ed3.st);
     ed3.dirty = false;
     const F = ed3Frame();
-    await ed3Put("scene", { id: ed3.key, geo: F.geo, at: Date.now(), p0: ed3.world.__te && ed3.world.__te.path ? [ed3.world.__te.path[0].lon, ed3.world.__te.path[0].lat] : null, pista: ed3.pista, piedras: ed3.piedras, zonas: ed3.zonas, cie: ed3.cie || null, ...ed3Trz((x, z) => F.to(x, z), ed3.tz, ed3.pt), bor: ed3.bor.map((c) => {
+    await ed3Put("scene", { id: ed3.key, geo: F.geo, at: Date.now(), p0: ed3.world.__te && ed3.world.__te.path ? [ed3.world.__te.path[0].lon, ed3.world.__te.path[0].lat] : null, pista: ed3.pista, piedras: ed3.piedras, zonas: ed3.zonas, cie: ed3.cie || null, rio: ed3.rio.map((R) => ({ ...R, p: R.p.map((q) => [...F.to(q[0], q[1]), q[2] ?? 1]) })), ...ed3Trz((x, z) => F.to(x, z), ed3.tz, ed3.pt), bor: ed3.bor.map((c) => {
       const [x, z] = F.to(c.x, c.z);
       return { ...c, x, z };
     }), items: ed3.items.map((t) => {
@@ -151,6 +151,8 @@
     }
     ed3.zonas = {};
     ed3.cie = null;
+    ed3.rio = [];
+    ed3.riNu = ed3.riS = ed3.riN = null;
     ed3.bor = [];
     ed3.tz = [];
     ed3.pt = [];
@@ -167,7 +169,7 @@
       let sc = S.find((s) => s.id === ed3.key);
       if (!sc && F.geo) {
         // la traza cambió: se busca la última escena guardada en este mismo lugar
-        const pts = (s) => s.items.concat(s.bor || [], ...[...s.tz || [], ...s.pt || []].map((T) => T.p.map((p) => ({ x: p[0], z: p[1] })))), near = S.filter((s) => s.geo && (pts(s).length ? true : s.p0 && ((q) => q[0] > b.xMin && q[0] < b.xMax && q[1] > b.zMin && q[1] < b.zMax)(F.from(s.p0[0], s.p0[1]))) && pts(s).filter((t) => {
+        const pts = (s) => s.items.concat(s.bor || [], ...[...s.tz || [], ...s.pt || [], ...s.rio || []].map((T) => T.p.map((p) => ({ x: p[0], z: p[1] })))), near = S.filter((s) => s.geo && (pts(s).length ? true : s.p0 && ((q) => q[0] > b.xMin && q[0] < b.xMax && q[1] > b.zMin && q[1] < b.zMax)(F.from(s.p0[0], s.p0[1]))) && pts(s).filter((t) => {
           const [x, z] = F.from(t.x, t.z);
           return x > b.xMin && x < b.xMax && z > b.zMin && z < b.zMax;
         }).length >= pts(s).length * 0.6).sort((p, q) => q.at - p.at);
@@ -179,6 +181,7 @@
       ed3.piedras = ed3.tex.has(sc.piedras) ? sc.piedras : null;
       ed3.zonas = sc.zonas || {};
       ed3.cie = sc.cie || null;
+      ed3.rio = (sc.rio || []).map((R) => ({ ...R, p: R.p.map((q) => [...F.from(q[0], q[1]), q[2] ?? 1]) }));
       ed3.bor = (sc.bor || []).map((c) => {
         const [x, z] = F.from(c.x, c.z);
         return { ...c, x, z };
@@ -658,7 +661,7 @@
     }
   }
   // ---- cambios con deshacer
-  var ed3Snap = () => JSON.stringify([ed3.items, ed3.pista, ed3.piedras, ed3.zonas, ed3.bor, ed3.tz, ed3.pt, ed3.cie]);
+  var ed3Snap = () => JSON.stringify([ed3.items, ed3.pista, ed3.piedras, ed3.zonas, ed3.bor, ed3.tz, ed3.pt, ed3.cie, ed3.rio]);
   function ed3Do(fn) {
     const a = ed3Snap();
     fn();
@@ -670,6 +673,7 @@
     ed3.undo.length > 60 && ed3.undo.shift();
     ed3.redo = [];
     ed3Sync();
+    (ed3.rio.length || (ed3.riG || []).length) && riVista();
     ed3Save();
     ed3Ui();
   }
@@ -677,12 +681,15 @@
     const A = rev ? ed3.redo : ed3.undo, B = rev ? ed3.undo : ed3.redo;
     if (!A.length) return;
     B.push(ed3Snap());
-    [ed3.items, ed3.pista, ed3.piedras, ed3.zonas, ed3.bor, ed3.tz, ed3.pt, ed3.cie] = JSON.parse(A.pop());
+    [ed3.items, ed3.pista, ed3.piedras, ed3.zonas, ed3.bor, ed3.tz, ed3.pt, ed3.cie, ed3.rio] = JSON.parse(A.pop());
+    if (!riSel() || (ed3.riN ?? 0) >= riSel().p.length) ed3.riN = null;
     ed3.items = ed3.items.filter((t) => t.k !== "o" || ed3.lib.has(t.ref));
     rlTodo();
     ed3Sync();
     ed3Ground();
     ed3Auto();
+    riVista();
+    riNodos();
     ceVista();
     ed3Save();
     ed3Ui();
@@ -800,8 +807,10 @@
   }
   var ed3Tipo = (t) => t.k === "r" || t.k === "o" && ed3.lib.get(t.ref).cat === "rocas" ? "piedras" : t.k === "v" || /^(arb|pas|lej)/.test(ed3.lib.get(t.ref).cat || "") || /^arb/.test(ed3.lib.get(t.ref).col) ? "veg" : "obj";
   var ed3Es = (c, tipo) => c.q === "todo" || c.q === tipo;
+  /** Círculos borrados a mano más el cauce de los ríos. */
+  var ed3Bor = () => ed3.world && ed3.world.__riC && ed3.world.__riC.length ? ed3.bor.concat(ed3.world.__riC) : ed3.bor;
   function ed3Quitado(tipo, x, z, w, d, yaw) {
-    return ed3.bor.some((c) => ed3Es(c, tipo) && ed3Toca(c, x, z, w, d, yaw));
+    return ed3Bor().some((c) => ed3Es(c, tipo) && ed3Toca(c, x, z, w, d, yaw));
   }
   /** Marca lo generado por el mapa que tocan los círculos L; devuelve cuántos elementos nuevos quedaron ocultos. */
   function ed3Mask(L, todo) {
@@ -825,8 +834,8 @@
   function ed3Auto(c) {
     const w = ed3.world, S = game && game.world === w && game.scene;
     if (!S) return;
-    if (!c && !ed3.bor.length && !w.__q) return;
-    c || ed3Mask(ed3.bor, true);
+    if (!c && !ed3Bor().length && !w.__q) return;
+    c || ed3Mask(ed3Bor(), true);
     const T = S.trees, R = S.rocks, q = w.__q;
     if (T && !T.ready || R && !R.ready) {
       clearTimeout(ed3.qt);
@@ -1079,6 +1088,7 @@
     }
     J.texturas = T;
     info.pintadas = await ptExport(files, J, tx);
+    info.rios = await riExport(files, J);
     const rk = ed3.items.filter((t) => t.k === "r"), vg = ed3.items.filter((t) => t.k === "v"), ob = ed3.items.filter((t) => t.k === "o");
     if (rk.length) {
       info.piedras = rk.length;
@@ -1188,12 +1198,15 @@
     ed3Tool(ed3.tool);
     ed3Sync();
     ed3Ground();
+    riVista();
     ceVista();
     if (ed3.aviso) ed3Msg(ed3.aviso), ed3.aviso = null;
   }
   function ed3Exit() {
     if (!ed3.on) return;
     ed3.on = false;
+    ed3.riNu = null;
+    riNodos();
     ed3SaveNow();
     const cv = game && game.scene.renderer.domElement;
     if (cv) {
@@ -1250,6 +1263,16 @@
     if (ev.pointerType === "touch" && ed3.ptr != null) return;
     const ray = ed3Ray(ev), h = ed3Hit(ray);
     ed3.down = { x: ev.clientX, y: ev.clientY, mv: false };
+    if (ed3.tool === "ri") {
+      const n = h ? riNodoEn(h) : -1;
+      if (n < 0) return;
+      ed3.riN = n;
+      ed3.ptr = ev.pointerId;
+      ed3.a0 = ed3Snap();
+      ed3.riD = true;
+      riNodos();
+      return ev.stopImmediatePropagation();
+    }
     if (ed3Bru()) {
       if (!h) return;
       ed3.ptr = ev.pointerId;
@@ -1271,6 +1294,11 @@
   function ed3Move(ev) {
     if (!ed3.on) return;
     if (ed3.down && Math.hypot(ev.clientX - ed3.down.x, ev.clientY - ed3.down.y) > 4) ed3.down.mv = true;
+    if (ed3.riD && ed3.ptr === ev.pointerId) {
+      const h = ed3.down && ed3.down.mv && ed3Hit(ed3Ray(ev)), q = riNod()[ed3.riN];
+      if (h && q && ed3In(h.x, h.z)) q[0] = +h.x.toFixed(2), q[1] = +h.z.toFixed(2), riNodos();
+      return ev.stopImmediatePropagation();
+    }
     if (ed3Bru()) {
       if (ed3.ptr == null && ev.target !== game.scene.renderer.domElement) {
         ed3.ring && (ed3.ring.visible = false);
@@ -1282,7 +1310,7 @@
       else if (h && ed3.ptr === ev.pointerId && Math.hypot(h.x - ed3.stroke.x, h.z - ed3.stroke.z) > ed3Bru().radio * 0.35) ed3.stroke = h, ed3.tool === "bo" ? ed3Erase(h.x, h.z) : ed3Brush(h.x, h.z);
     } else if (ed3.ptr === ev.pointerId && ed3.drag && ed3.down.mv) {
       const h = ed3Hit(ed3Ray(ev)), t = ed3.items.find((q) => q.i === ed3.drag.t.i);
-      if (h && t && ed3In(h.x + ed3.drag.dx, h.z + ed3.drag.dz)) t.x = h.x + ed3.drag.dx, t.z = h.z + ed3.drag.dz, ed3Sync();
+      if (h && t && ed3In(h.x + ed3.drag.dx, h.z + ed3.drag.dz)) delete t.rio, t.x = h.x + ed3.drag.dx, t.z = h.z + ed3.drag.dz, ed3Sync();
     }
     if (ed3.tool === "al" && ed3.lnA && !(ed3.down && ed3.down.mv)) {
       const h = ed3Hit(ed3Ray(ev));
@@ -1297,12 +1325,21 @@
     if (ed3.ptr === ev.pointerId) {
       ed3.ptr = null;
       ed3.drag = null;
+      if (ed3.riD) {
+        ed3.riD = false;
+        if (d && d.mv && !ed3.riNu) riCambio(riSel());
+        // tocar el último nodo mientras se dibuja termina el río
+        else if (ed3.riNu && !(d && d.mv) && ed3.riN === ed3.riNu.p.length - 1 && ed3.riN > 0) return riTerminar();
+        ed3Commit(ed3.a0);
+        return ed3Ui();
+      }
       ed3TrazoFin();
       ed3Commit(ed3.a0);
       return;
     }
     if (!d || d.mv || ev.button !== 0 || ev.target !== game.scene.renderer.domElement) return;
-    if (ed3.tool === "ins") {
+    if (ed3.tool === "ri") riToque(ed3Hit(ed3Ray(ev)));
+    else if (ed3.tool === "ins") {
       const h = ed3Hit(ed3Ray(ev));
       if (!ed3.ref) return ed3Msg("Elegí un objeto de la biblioteca.");
       if (h) ed3Do(() => {
@@ -1331,11 +1368,14 @@
   function ed3KeyDown(e) {
     if (!ed3.on || /INPUT|SELECT|TEXTAREA/.test(e.target.tagName) && e.target.type !== "range") return;
     if (qsel("#expDlg").classList.contains("on")) return;
-    const t = ed3.items.find((q) => q.i === ed3.sel), c = e.ctrlKey || e.metaKey, ch = (fn) => t && ed3Do(() => fn(t));
+    const t = ed3.items.find((q) => q.i === ed3.sel), c = e.ctrlKey || e.metaKey, ch = (fn) => t && ed3Do(() => (delete t.rio, fn(t)));
     let used = true;
     if (c && e.code === "KeyZ") ed3Undo(e.shiftKey);
     else if (c && e.code === "KeyY") ed3Undo(true);
     else if (c && e.code === "KeyD") ed3Dup();
+    else if (ed3.tool === "ri" && (e.code === "Enter" || e.code === "NumpadEnter") && ed3.riNu) riTerminar();
+    else if (ed3.tool === "ri" && e.code === "Escape" && ed3.riNu) ed3.riNu = null, ed3.riN = null, riNodos(), ed3Ui();
+    else if (ed3.tool === "ri" && (e.code === "Delete" || e.code === "Backspace")) riQuitarNodo();
     else if (e.code === "Delete" || e.code === "Backspace") ed3Borrar();
     else if (e.code === "KeyQ") ch((q) => q.ry += 0.0873);
     else if (e.code === "KeyE") ch((q) => q.ry -= 0.0873);
@@ -1374,6 +1414,7 @@
   ed3.al = { lado: "der", dist: 2, paso: 10, desde: 0, hasta: 100, giro: 0, azar: false };
   var ED3_VERDE = ["arboles", "arbustos", "pastos", "lejos"];
   function ed3Tool(t) {
+    if (ed3.riNu && t !== "ri") riTerminar();
     // Vegetación y Piedras son la misma brocha con distinta carga
     if (t === "ve" || t === "br") {
       const u = ed3.br, ant = u.que;
@@ -1394,6 +1435,7 @@
       ed3.oc.touches = { ONE: ed3Bru() ? null : TOUCH.PAN, TWO: TOUCH.DOLLY_ROTATE };
     }
     ed3.ring && (ed3.ring.visible = false);
+    riNodos();
     ed3Ui();
   }
   /** Cambia la carga de la brocha: cada una recuerda su tamaño, densidad y modo. */
@@ -1626,6 +1668,30 @@
       C.push(btn("🏁 Armar largada y llegada", ed3Largada, "btn small primary"), H("Entre dos puntos"), hint(!ed3.ref ? "Elegí un objeto de la biblioteca, abajo." : ed3.lnA ? "Ahora tocá dónde termina." : "Tocá al costado del camino dónde empieza «" + (o ? o.nombre : "el objeto") + "» y después dónde termina. " + (o && o.linea ? "Se arma seguido, con las curvas y la pendiente." : "Se repite cada " + u.paso + " m.")));
       ed3.lnA && C.push(btn("Cancelar", () => (ed3.lnA = null, ed3Guia(), ed3Ui())));
       C.push(...lib("al"), H("O por porcentaje del tramo"), sel("Lado", [["der", "Derecho"], ["izq", "Izquierdo"], ["ambos", "Ambos"]], u.lado, (v) => u.lado = v), num("Al borde", u, "dist", 0, 20, 0.25, " m"), num("Cada", u, "paso", 0.5, 100, 0.5, " m"), num("Desde", u, "desde", 0, 100, 1, " %"), num("Hasta", u, "hasta", 0, 100, 1, " %"), num("Giro", u, "giro", 0, 360, 5, "°"), chk("Giro al azar", u, "azar"), btn("Colocar a lo largo del camino", ed3Along, "btn small primary"));
+    } else if (ed3.tool === "ri") {
+      const R = riSel(), N = ed3.riNu;
+      C.push(H("Ríos y arroyos"));
+      if (N) C.push(hint(N.p.length ? "Seguí tocando el terreno para agregar nodos (" + N.p.length + "). Podés arrastrar los que ya pusiste." : "Tocá el terreno donde empieza el río y seguí marcando su recorrido."), E("div", { className: "ed3b" }, btn("Terminar río (Enter)", riTerminar, "btn small primary", N.p.length < 2), btn("Cancelar", () => (ed3.riNu = null, ed3.riN = null, riNodos(), ed3Ui()))));
+      else C.push(btn("＋ Dibujar un río", riNuevo, "btn small primary"));
+      if (!N && ed3.rio.length) C.push(sel("Río", [["", "— elegí uno —"], ...ed3.rio.map((q, i) => [q.i, "Río " + (i + 1)])], ed3.riS || "", (v) => (ed3.riS = v || null, ed3.riN = null, riNodos(), ed3Ui())));
+      if (!N && !R) C.push(hint(ed3.rio.length ? "Elegí un río de la lista o tocándolo en el terreno." : "Se dibuja con nodos, como el camino. Al terminar talla el cauce, pinta el lecho, pone el agua y reparte piedras. El agua corre sola de lo alto a lo bajo."));
+      if (!N && R) {
+        const u = riDe(R), q = u.rq, pon = (fn) => ed3Do(() => (fn(R), ed3.riU = { ...riDe(R), p: void 0 }, riCambio(R))), nu = (n, k, a, b, p, un = " m") => num(n, u, k, a, b, p, un, (f) => f && pon((r) => r[k] = u[k])), nq = (n, k, a, b, p, un = " m") => num(n, q, k, a, b, p, un, (f) => f && pon((r) => r.rq = { ...q })), li = (n, L, k) => sel(n, L, u[k], (v) => pon((r) => r[k] = v));
+        const nd = ed3.riN != null && R.p[ed3.riN];
+        if (nd) {
+          const o = { a: +(u.an * (nd[2] ?? 1)).toFixed(1) };
+          C.push(H("Nodo " + (ed3.riN + 1) + " de " + R.p.length), num("Ancho acá", o, "a", 0.5, 60, 0.5, " m", (f) => f && pon((r) => r.p[ed3.riN][2] = +(o.a / u.an).toFixed(3))), btn("Quitar nodo (Supr)", riQuitarNodo));
+        }
+        C.push(H("Cauce"), nu("Ancho", "an", 1, 60, 0.5), nu("Irregular", "irr", 0, 1, 0.05, ""), nu("Profundidad", "pr", 0.1, 4, 0.1), nu("Ancho de orilla", "ori", 1, 25, 0.5), nu("Hundido", "hun", 0, 4, 0.1), li("Lecho", RI_LECHO, "lecho"), li("Si cruza el camino", [["abajo", "Pasa por debajo"], ["vado", "Vado: el camino baja al agua"]], "cruce"));
+        C.push(H("Agua"), li("Color", Object.entries(RI_TONO).map(([k, v]) => [k, v[0]]), "tono"), nu("Opacidad", "op", 0.2, 0.95, 0.05, ""), nu("Espuma", "esp", 0, 1, 0.05, ""), nu("Velocidad", "vel", 0, 4, 0.1, " m/s"));
+        const G2 = E("div", { className: "ed3g" }), T2 = [...riTipos(), ...[...ed3.lib.values()].filter((o) => ed3Cat(o) === "tuyos")], act = new Set(q.refs || riTipos().map((o) => o.id)), on = E("input", { type: "checkbox", checked: q.on });
+        for (const o of T2) G2.append(E("button", { className: act.has(o.id) ? "on" : "", title: o.nombre, onclick: () => (act.has(o.id) ? act.delete(o.id) : act.add(o.id), pon((r) => r.rq = { ...q, refs: [...act] })) }, o.thumb ? E("img", { src: o.thumb, alt: "" }) : E("i", { textContent: "🪨" }), E("span", { textContent: o.nombre })));
+        on.onchange = () => pon((r) => r.rq = { ...q, on: on.checked });
+        C.push(H("Piedras al azar"), E("label", { className: "ed3c" }, on, "Repartir piedras de la biblioteca"));
+        if (q.on) C.push(sel("Distribución", RI_DIS, q.dis, (v) => pon((r) => r.rq = { ...q, dis: v })), nq("Cantidad", "dens", 0, 40, 1, " /100 m²"), nq("Tamaño mínimo", "min", 0.1, 3, 0.1), nq("Tamaño máximo", "max", 0.2, 6, 0.1), G2, btn("Repartir de nuevo", () => pon((r) => r.rq = { ...q, s: q.s + 1 })), hint(ed3.items.filter((t) => t.rio === R.i).length + " piedras en este río. Si movés una a mano, queda fija donde la dejes."));
+        C.push(hint("Arrastrá los nodos para cambiar el recorrido; tocá el río para agregar uno."), btn("Borrar río", () => ed3Do(() => (ed3.rio = ed3.rio.filter((x) => x !== R), ed3.riS = ed3.riN = null, riCambio(null)))));
+      }
+      C.push(hint("En RBR el agua se mueve, deja ver el fondo y brilla con el sol, pero no refleja el paisaje: el cielo ya va dibujado en la textura."));
     } else if (ed3.tool === "ci") {
       const u = ceDe(), pon = (k, v) => ed3Do(() => ed3.cie = { ...ceDe(), [k]: v }), lis = (k) => (v) => (pon(k, v), ceVista()), nm = (n, k, a, b, p) => num(n, u, k, a, b, p, " m", (f) => f && (pon(k, u[k]), ceVista()));
       C.push(H("Cielo y neblina en RBR"), sel("Nubes", Object.entries(CE_NUB), u.nub, lis("nub")), sel("Neblina", Object.entries(CE_NIE).map(([k, q]) => [k, q[0]]), u.nie, lis("nie")));

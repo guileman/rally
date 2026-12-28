@@ -60,6 +60,7 @@
     p_roca: { nombre: "Roca", kind: "rock", suelo: "ROCK", surf: 8, metros: 8, su: "roca" },
     p_aflora: { nombre: "Roca en el camino", kind: "rock", suelo: "ROCK", surf: 8, metros: 8, su: "aflora" },
     p_erosion: { nombre: "Tierra erosionada", kind: "dirt", suelo: "DIRT", surf: 1, metros: 8, su: "erosion" },
+    p_lecho: { nombre: "Lecho de río", kind: "grueso", suelo: "GRAVEL", surf: 0, metros: 8, su: "lecho" },
     p_monte_serrano: { nombre: "Monte serrano (de lejos)", kind: "grass", suelo: "GRASS", surf: 2, metros: 64, su: "monte_serrano" },
     p_monte_bosque: { nombre: "Bosque (de lejos)", kind: "forestFloor", suelo: "FOREST", surf: 3, metros: 64, su: "monte_bosque" },
     p_monte_pasto: { nombre: "Pastizal (de lejos)", kind: "dryGrass", suelo: "GRASS", surf: 2, metros: 64, su: "monte_pasto" }
@@ -102,8 +103,12 @@
     c || G.set(k, c = new Float32Array(RL_N * RL_N));
     c[(j & 31) * RL_N + (i & 31)] += v;
   }
+  /** Lo esculpido con las brochas más el cauce de los ríos. */
   function ed3Delta(x, z) {
-    const G = ed3.world && ed3.world.__rl;
+    const w = ed3.world;
+    return w ? rlLee(w.__rl, x, z) + (w.__rio ? rlLee(w.__rio, x, z) : 0) : 0;
+  }
+  function rlLee(G, x, z) {
     if (!G || !G.size) return 0;
     const b = ed3.world.bounds, fx = (x - b.xMin) / RL_D, fz = (z - b.zMin) / RL_D, i = Math.floor(fx), j = Math.floor(fz);
     if (i < 0 || j < 0) return 0;
@@ -405,7 +410,7 @@
       U.tPLay.value = ed3.pl.t;
       U.uPena.value = 1;
     });
-    if (!M || !ed3.pt.length) {
+    if (!M || !ed3.pt.length && !ed3.rio.length) {
       U.uPint.value.w = 0;
       ed3.cmSig && cmVista();
       return;
@@ -491,8 +496,8 @@
   function rlTodo() {
     const w = ed3.world;
     if (!w.__esc) return;
-    const jz = JSON.stringify(ed3.tz), jp = JSON.stringify(ed3.pt);
-    if (jz !== (w.__jz || "[]")) {
+    const jz = JSON.stringify(ed3.tz), jr = riClave(), jp = JSON.stringify(ed3.pt), rz = jz !== (w.__jz || "[]"), rr = jr !== (w.__jr || "[]");
+    if (rz) {
       w.__jz = jz;
       w.__rl = /* @__PURE__ */ new Map();
       w.__esc.f = ed3Delta;
@@ -500,12 +505,17 @@
         const st = /* @__PURE__ */ new Map();
         T.p.forEach((p, n) => rlPunto(T, st, p[0], p[1], n));
       }
-      rlVista(null);
-      rlApoyos();
     }
-    if (jp !== (w.__jp || "[]")) {
+    if (rz || rr) {
+      // el cauce se talla sobre lo esculpido
+      const q = ed3.rio.length || w.__riC0 ? riTallar() : null;
+      if (rz || q) rlVista(rz ? null : q), rlApoyos();
+    }
+    if (rr || rz && ed3.rio.length || jp !== (w.__jp || "[]")) {
+      w.__jr = jr;
       w.__jp = jp;
       if (w.__pt) w.__pt.a.fill(0);
+      riPintar();
       for (const T of ed3.pt) for (const p of T.p) ptPunto(T, p[0], p[1]);
       rlSuperficie();
       const S = game && game.world === w && game.scene;
@@ -614,6 +624,9 @@
     const w = ed3.world;
     w.__jz = JSON.stringify(ed3.tz);
     w.__jp = JSON.stringify(ed3.pt);
+    // si se esculpió cerca de un río, el cauce se rehace encima
+    const cr = t.re && w.__riC0, tq = t.re && t.re.p.some((p) => cr && p[0] > cr[0] - t.re.r && p[0] < cr[1] + t.re.r && p[1] > cr[2] - t.re.r && p[1] < cr[3] + t.re.r);
+    if (tq) w.__jr = "", rlTodo();
     if (t.re) rlApoyos(), ed3Ground();
     else {
       const S = game && game.scene;
@@ -623,7 +636,7 @@
   /** Mapa de pintura para el .zip */
   async function ptExport(files, J, tx) {
     const M = ed3.world.__pt;
-    if (!M || !ed3.pt.length) return 0;
+    if (!M || !ed3.pt.length && !ed3.rio.length) return 0;
     const us = new Set();
     for (let i = 0; i < M.a.length; i += 2) M.a[i + 1] > 8 && us.add(M.a[i]);
     if (!us.size) return 0;

@@ -52,7 +52,7 @@
   var suListo = /* @__PURE__ */ new Map();
   async function suLienzo(clase, S) {
     const k = clase + ":" + S + ":" + (PK.info || "");
-    if (!suListo.has(k)) suListo.set(k, (clase.startsWith("monte") ? suMonte(clase, S) : clase === "erosion" ? suErosion(S) : suHacer(clase, S)).then((U) => {
+    if (!suListo.has(k)) suListo.set(k, (clase.startsWith("monte") ? suMonte(clase, S) : clase === "erosion" ? suErosion(S) : clase === "lecho" ? suLecho(S) : suHacer(clase, S)).then((U) => {
       const D = new Uint8ClampedArray(S * S * 4), G = new Uint8Array(S * S);
       for (let p = 0; p < G.length; p++) D[p * 4] = U.F[p * 3], D[p * 4 + 1] = U.F[p * 3 + 1], D[p * 4 + 2] = U.F[p * 3 + 2], D[p * 4 + 3] = 255, G[p] = Math.max(0, Math.min(255, U.M[p] * 255));
       return { im: new ImageData(D, S, S), G };
@@ -69,6 +69,34 @@
       U.F[p * 3] = (164 + 34 * cla) * l, U.F[p * 3 + 1] = (133 + 36 * cla) * l, U.F[p * 3 + 2] = (102 + 40 * cla) * l;
     }
     return U;
+  }
+  /** Lecho de río: canto rodado de 2 a 35 cm, gris, ocre y verdoso, sobre arena y ripio. */
+  async function suLecho(S) {
+    const Sb = Math.min(1024, S), C = await expCapa("gravelfino", 5, Sb), G = Math.min(512, S), a = suParejo(suRuido(G, 4, 611, 4)), n = Math.round(SU_M / (C.m * 1.3)), D = new Float32Array(S * S * 4), me = [0, 0, 0], px = S / SU_M, F = new Float32Array(S * S * 3), M = new Float32Array(S * S);
+    for (let p = 0; p < C.F.length; p++) me[p % 3] += C.F[p] / (C.F.length / 3);
+    const lm = (me[0] + me[1] + me[2]) / 3;
+    for (let y = 0; y < S; y++) for (let x = 0; x < S; x++) {
+      const q = n * Sb / S, b = ((y * q | 0) % Sb * Sb + (x * q | 0) % Sb) * 3, g = a[(y * G / S | 0) * G + (x * G / S | 0)], l = (C.F[b] + C.F[b + 1] + C.F[b + 2]) / 3 / lm * (0.8 + 0.2 * g), p = (y * S + x) * 4;
+      D[p] = 128 * l, D[p + 1] = 117 * l, D[p + 2] = 99 * l;
+    }
+    const PAL = [[142, 142, 138], [120, 122, 122], [164, 156, 142], [150, 134, 112], [112, 120, 108], [136, 112, 98], [98, 102, 106], [206, 202, 192]], L = [];
+    for (let i = 0; i < 15e3; i++) {
+      const u = rlHash(i, 1, 620), x = rlHash(i, 2, 620), y = rlHash(i, 3, 620), g = a[(y * G | 0) * G + (x * G | 0)], r = 0.012 + 0.03 * u + 0.13 * u ** 9;
+      // manchones de piedra chica y de piedra grande
+      if (r > 0.05 ? rlHash(i, 4, 620) > g * 1.3 : rlHash(i, 4, 620) > 1.25 - g * 0.6) continue;
+      L.push([x, y, r, i]);
+    }
+    L.sort((p, q) => p[2] - q[2]);
+    for (const [x, y, r, i] of L) {
+      const H = (e) => rlHash(i, e, 630), c = PAL[Math.min(7, H(1) * 7.25 | 0)], R = Math.max(0.6, r * px), X = x * S, k0 = 0.82 + 0.34 * H(2), v = [c[0] * k0, c[1] * k0, c[2] * k0];
+      for (const d of [0, -S, S]) if (X + d > -R * 2 - 2 && X + d < S + R * 2 + 2) cmPiedra(D, S, X + d, y * S, R, H(3) * 6.2832, 0.62 + 0.34 * H(4), v, 1, H(5) * 6.2832, H(6) * 6.2832, 0.55, 1, 0, 0.8);
+    }
+    await expYield();
+    for (let p = 0; p < S * S; p++) {
+      const l = (D[p * 4] + D[p * 4 + 1] + D[p * 4 + 2]) / 3;
+      F[p * 3] = D[p * 4], F[p * 3 + 1] = D[p * 4 + 1], F[p * 3 + 2] = D[p * 4 + 2], M[p] = Math.max(0, Math.min(1, l / 170));
+    }
+    return { F, M, S, m: SU_M };
   }
   /** Una clase de suelo ("tierra", "pasto", "roca", "bosque", "aflora": roca que asoma en el camino). Devuelve color S x S x 3, relieve para la mezcla (0..1) y metros. */
   async function suHacer(clase, S, seco) {
