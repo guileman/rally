@@ -54,6 +54,7 @@
     p_barro: { nombre: "Barro", kind: "mud", suelo: "MUD", surf: 5, metros: 3, croma: 0.55, luz: 0.8 },
     p_arena: { nombre: "Arena", kind: "sand", suelo: "SAND", surf: 7, metros: 3 },
     p_pasto: { nombre: "Pasto", kind: "grass", suelo: "GRASS", surf: 2, metros: 2.4 },
+    p_gramilla: { nombre: "Gramilla corta", kind: "dryGrass", suelo: "GRASS", surf: 2, metros: 8, su: "gramilla" },
     p_silvestre: { nombre: "Pasto silvestre", kind: "wild", suelo: "GRASS", surf: 2, metros: 2.4 },
     p_seco: { nombre: "Pasto seco", kind: "dryGrass", suelo: "GRASS", surf: 2, metros: 2.4 },
     p_hojas: { nombre: "Hojarasca", kind: "forestFloor", suelo: "FOREST", surf: 3, metros: 3 },
@@ -61,6 +62,11 @@
     p_aflora: { nombre: "Roca en el camino", kind: "rock", suelo: "ROCK", surf: 8, metros: 8, su: "aflora" },
     p_erosion: { nombre: "Tierra erosionada", kind: "dirt", suelo: "DIRT", surf: 1, metros: 8, su: "erosion" },
     p_lecho: { nombre: "Lecho de río", kind: "grueso", suelo: "GRAVEL", surf: 0, metros: 8, su: "lecho" },
+    p_campo: { nombre: "Gramilla (media distancia)", kind: "dryGrass", suelo: "GRASS", surf: 2, metros: 24, su: "campo" },
+    p_matas: { nombre: "Pasto en matas (media distancia)", kind: "dryGrass", suelo: "GRASS", surf: 2, metros: 24, su: "matas" },
+    p_pajonal: { nombre: "Pajonal (media distancia)", kind: "dryGrass", suelo: "GRASS", surf: 2, metros: 24, su: "pajonal" },
+    p_ralo: { nombre: "Pasto ralo con tierra (media distancia)", kind: "dryGrass", suelo: "GRASS", surf: 2, metros: 24, su: "ralo" },
+    p_pradera: { nombre: "Pradera (media distancia)", kind: "dryGrass", suelo: "GRASS", surf: 2, metros: 24, su: "pradera" },
     p_monte_serrano: { nombre: "Monte serrano (de lejos)", kind: "grass", suelo: "GRASS", surf: 2, metros: 64, su: "monte_serrano" },
     p_monte_bosque: { nombre: "Bosque (de lejos)", kind: "forestFloor", suelo: "FOREST", surf: 3, metros: 64, su: "monte_bosque" },
     p_monte_pasto: { nombre: "Pastizal (de lejos)", kind: "dryGrass", suelo: "GRASS", surf: 2, metros: 64, su: "monte_pasto" }
@@ -573,7 +579,7 @@
       };
       w.__noPasto = (x, z) => {
         const q = ed3.world === w && ptVer(x, z), r = q && w.__pt.refs[q[0]];
-        return q && q[1] > 0.4 && !/pasto|seco|hojas|silv/.test(r);
+        return q && q[1] > 0.4 && !/pasto|seco|hojas|silv|matas|pajonal|pradera/.test(r);
       };
     }
   }

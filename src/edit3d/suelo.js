@@ -52,12 +52,79 @@
   var suListo = /* @__PURE__ */ new Map();
   async function suLienzo(clase, S) {
     const k = clase + ":" + S + ":" + (PK.info || "");
-    if (!suListo.has(k)) suListo.set(k, (clase.startsWith("monte") ? suMonte(clase, S) : clase === "erosion" ? suErosion(S) : clase === "lecho" ? suLecho(S) : suHacer(clase, S)).then((U) => {
+    if (!suListo.has(k)) suListo.set(k, (SU_PASTOS[clase] ? suPasto(clase, S) : clase.startsWith("monte") ? suMonte(clase, S) : clase === "erosion" ? suErosion(S) : clase === "lecho" ? suLecho(S) : suHacer(clase, S)).then((U) => {
       const D = new Uint8ClampedArray(S * S * 4), G = new Uint8Array(S * S);
       for (let p = 0; p < G.length; p++) D[p * 4] = U.F[p * 3], D[p * 4 + 1] = U.F[p * 3 + 1], D[p * 4 + 2] = U.F[p * 3 + 2], D[p * 4 + 3] = 255, G[p] = Math.max(0, Math.min(255, U.M[p] * 255));
       return { im: new ImageData(D, S, S), G };
     }));
     return suListo.get(k);
+  }
+  /** Pastos dibujados hoja por hoja, vistos desde arriba. m: lado del mosaico (m); n: hojas sueltas por m2; l: largo de hoja (m);
+      cubre: parte del suelo tapada; seco: parte de hojas secas; man: contraste de los manchones; mt: matas por m2; r: radio de mata (m). */
+  var SU_PASTOS = {
+    gramilla: { m: 8, n: 16000, l: [0.025, 0.06], cubre: 1, seco: 0.36, man: 0.35, ve: [[98, 104, 60], [116, 118, 70], [132, 130, 82]], se: [[158, 146, 100], [178, 164, 118]], su: [122, 104, 78] },
+    campo: { m: 24, n: 900, l: [0.08, 0.2], cubre: 1, seco: 0.4, man: 0.5, ve: [[98, 104, 60], [116, 118, 70], [132, 130, 82]], se: [[158, 146, 100], [178, 164, 118]], su: [122, 104, 78] },
+    matas: { m: 24, n: 330, l: [0.07, 0.16], cubre: 0.8, seco: 0.45, man: 0.7, mt: 3.4, r: [0.16, 0.42], ve: [[88, 98, 54], [108, 112, 64], [126, 126, 78]], se: [[156, 142, 94], [180, 164, 114]], su: [126, 106, 78] },
+    pajonal: { m: 24, n: 330, l: [0.08, 0.2], cubre: 0.85, seco: 0.78, man: 0.6, mt: 3.2, r: [0.28, 0.7], ve: [[112, 112, 66], [132, 126, 78]], se: [[162, 142, 90], [186, 164, 108], [204, 184, 130]], su: [118, 98, 70] },
+    ralo: { m: 24, n: 480, l: [0.06, 0.16], cubre: 0.5, seco: 0.55, man: 0.4, mt: 0.9, r: [0.1, 0.26], ve: [[98, 102, 60], [118, 118, 72]], se: [[156, 142, 98], [176, 160, 114]], su: [144, 120, 90] },
+    pradera: { m: 24, n: 800, l: [0.1, 0.24], cubre: 1, seco: 0.16, man: 0.5, mt: 0.8, r: [0.15, 0.4], ve: [[74, 92, 44], [92, 108, 54], [112, 122, 66]], se: [[140, 134, 84], [158, 148, 96]], su: [104, 92, 64] }
+  };
+  async function suPasto(clase, S) {
+    const C = SU_PASTOS[clase], N = Math.max(1024, S), px = N / C.m, G = 512, gk = G / N, ss = rlSS, a = suParejo(suRuido(G, 3, 811, 4)), b = suParejo(suRuido(G, 8, 823, 4)), d = suRuido(G, 64, 839, 2), D = new Float32Array(N * N * 3), H = new Float32Array(N * N);
+    const md = (v) => (v % N + N) % N | 0, g = (x, y) => (y * gk | 0) * G + (x * gk | 0);
+    let s = 7919;
+    const az = () => (s = Math.imul(s ^ s >>> 15, 2246822519) + 1640531527 | 0, ((s ^ s >>> 13) >>> 0) / 4294967296);
+    for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) {
+      const p = y * N + x, q = g(x, y), l = (0.62 + 0.3 * d[q] + 0.22 * az()) * (0.9 + 0.2 * b[q]);
+      for (let c = 0; c < 3; c++) D[p * 3 + c] = C.su[c] * l;
+    }
+    /** Una hoja: oscura en la base y clara en la punta. k: cuánta luz recibe; de: seca o verde. */
+    const hoja = (x, y, an, L, k, de) => {
+      const P = de ? C.se : C.ve, f = az() * (P.length - 1), A = P[f | 0], B = P[Math.min(P.length - 1, (f | 0) + 1)], u = f % 1, n = Math.max(2, Math.round(L * px)), cu = (az() - 0.5) * 1.6;
+      // las hojas que miran a la luz (arriba a la izquierda) van más claras
+      const lu = k * (1 - 0.13 * (Math.cos(an) + Math.sin(an)) / 1.414);
+      let X = x, Y = y;
+      for (let i = 0; i < n; i++) {
+        const t = i / (n - 1), w = an + cu * t, q = md(Y) * N + md(X), v = lu * (0.6 + 0.48 * t), o = t > 0.8 ? 0.65 : 0.9;
+        for (let c = 0; c < 3; c++) D[q * 3 + c] += ((A[c] + (B[c] - A[c]) * u) * v - D[q * 3 + c]) * o;
+        H[q] = Math.max(H[q], 0.35 + 0.65 * t * Math.min(1, k));
+        X += Math.cos(w), Y += Math.sin(w);
+      }
+    };
+    // manto: primero las hojas de abajo, en sombra, y encima las de arriba
+    const T = Math.round(C.n * C.m * C.m);
+    for (let i = 0; i < T; i++) {
+      const x = az() * N, y = az() * N, q = g(x, y), z = i / T, cl = b[q] * 0.8 + a[q] * 0.2 + (d[q] - 0.5) * 0.9;
+      if (C.cubre < 1 && cl > C.cubre && az() > 0.12) continue;
+      // lo seco va en manchones grandes y no salpicado parejo
+      const se = az() < C.seco * (1 + C.man * (a[q] - 0.5) * 2.2 + (d[q] - 0.5) * 0.9);
+      hoja(x, y, az() * 6.2832, (C.l[0] + (C.l[1] - C.l[0]) * az()) * (0.8 + 0.4 * b[q]), (0.76 + 0.42 * z) * (0.86 + 0.28 * d[q]) * (1 + C.man * 0.16 * (b[q] - 0.5)), se);
+      if ((i & 131071) === 0) await expYield();
+    }
+    // matas: sombra al pie y hojas que salen del centro
+    const M2 = Math.round((C.mt || 0) * C.m * C.m);
+    for (let i = 0; i < M2; i++) {
+      const x = az() * N, y = az() * N, q = g(x, y), u = az(), r = C.r[0] + (C.r[1] - C.r[0]) * u * u, R = r * px;
+      if (az() > ss(0.05, 0.6, b[q] * 0.7 + d[q] * 0.5)) continue;
+      const cx = x + R * 0.3, cy = y + R * 0.3, e = Math.ceil(R * 1.15);
+      for (let j = -e; j <= e; j++) for (let k = -e; k <= e; k++) {
+        const z = Math.hypot(j, k) / (R * 1.15), p = md(cy + j) * N + md(cx + k), f = 1 - 0.42 * (1 - ss(0.45, 1, z));
+        D[p * 3] *= f, D[p * 3 + 1] *= f, D[p * 3 + 2] *= f;
+      }
+      const n = Math.round(26 + 620 * r * Math.min(1, px / 60)), sq = Math.min(0.96, C.seco * (0.6 + 0.8 * az())), k0 = 0.86 + 0.24 * az();
+      for (let j = 0; j < n; j++) {
+        const an = az() * 6.2832, c = az() * R * 0.35, z = j / n;
+        hoja(x + Math.cos(an) * c, y + Math.sin(an) * c, an + (az() - 0.5) * 0.7, r * (1.05 - 0.6 * z) * (0.7 + 0.5 * az()), k0 * (0.68 + 0.46 * z), az() < sq);
+      }
+      if ((i & 255) === 0) await expYield();
+    }
+    const F = new Float32Array(S * S * 3), M = new Float32Array(S * S), e = N / S, w = 1 / (e * e);
+    for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) {
+      const p = y * N + x, q = (y / e | 0) * S + (x / e | 0);
+      for (let c = 0; c < 3; c++) F[q * 3 + c] += D[p * 3 + c] * w;
+      M[q] += H[p] * w;
+    }
+    return { F, M, S, m: C.m };
   }
   /** Tierra lavada por el agua: la de siempre, sin pasto, ocre, con costra clara donde se secó, arrastres y grietas finas. */
   async function suErosion(S) {
