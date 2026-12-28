@@ -115,6 +115,10 @@ def material_suelo(d, J):
     return m
 
 
+# malla -> vértices apoyados en el borde de una celda más gruesa: (vértice, extremo, extremo), posición
+RECTAS = {}
+
+
 def construir_terreno(d, J, col, mat):
     T = J["terrain"]
     nx, nz = T["nx"], T["nz"]
@@ -132,6 +136,15 @@ def construir_terreno(d, J, col, mat):
     if T.get("fino") and np is not None:
         crudo = np.fromfile(os.path.join(d, T["fino"]), dtype="<i4")
         nf, N = int(crudo[0]), int(crudo[1])
+        if N == -1:
+            # cada celda con su propia división (2, 4 u 8): se numeran todas sobre la grilla de 8
+            N, p, g = 8, 2, crudo.view("<f4")
+            for _ in range(nf):
+                c, n = int(crudo[p]), int(crudo[p + 1])
+                fino[c] = g[p + 2:p + 2 + (n + 1) ** 2].reshape(n + 1, n + 1)
+                p += 2 + (n + 1) ** 2
+            crudo = None
+    if T.get("fino") and np is not None and crudo is not None:
         q = crudo[2:].reshape(nf, 1 + (N + 1) ** 2)
         alt = q[:, 1:].copy().view("<f4").reshape(nf, N + 1, N + 1)
         fino = {int(c): alt[k] for k, c in enumerate(q[:, 0])}
@@ -149,6 +162,7 @@ def construir_terreno(d, J, col, mat):
                     verts.append((x0 + i * dx, y, h[base + i]))
             faces = []
             finos = {}
+            rectas = []
 
             def vert(gi, gj, z):
                 """Vértice en la grilla fina (índices globales); los de las esquinas son los de la grilla gruesa."""
@@ -170,12 +184,27 @@ def construir_terreno(d, J, col, mat):
                         faces.append((a, a + w, a + w + 1, a + 1))
                         continue
                     A = A.tolist()
-                    K = [[vert((bi + i) * N + u, (bj + j) * N + v, A[v][u]) for u in range(N + 1)] for v in range(N + 1)]
-                    for v in range(N):
-                        for u in range(N):
+                    n = len(A) - 1
+                    e = N // n
+                    K = [[vert((bi + i) * N + u * e, (bj + j) * N + v * e, A[v][u]) for u in range(n + 1)] for v in range(n + 1)]
+                    # en el borde con una celda más gruesa hay vértices de más: van sobre la recta entre los de ella
+                    for vj, vi, borde in ((bj + j, bi + i - 1, [K[v][0] for v in range(n + 1)]), (bj + j, bi + i + 1, [K[v][n] for v in range(n + 1)]),
+                                          (bj + j - 1, bi + i, K[0]), (bj + j + 1, bi + i, K[n])):
+                        if not (0 <= vj < nz - 1 and 0 <= vi < nx - 1):
+                            continue
+                        q = fino.get(vj * (nx - 1) + vi)
+                        s = n // (len(q) - 1 if q is not None else 1)
+                        for k in range(n + 1):
+                            if s > 1 and k % s:
+                                rectas.append((borde[k], borde[k - k % s], borde[k - k % s + s], k % s / s))
+                    for v in range(n):
+                        for u in range(n):
                             faces.append((K[v][u], K[v + 1][u], K[v + 1][u + 1], K[v][u + 1]))
             me = bpy.data.meshes.new("GeomBlock_%d_%d" % (bj // bc, bi // bc))
             me.from_pydata(verts, [], faces)
+            if rectas:
+                q = np.array(rectas, np.float64)
+                RECTAS[me.name] = (q[:, :3].astype(np.int64), q[:, 3].astype(np.float32))
             asignar_uv(me, J)
             ob = crear_objeto(me.name, me, col, mat)
             ob["rbr_tipo"] = "geom_block"
@@ -921,6 +950,9 @@ def relieve_fino(d, J, bloques):
         d1, _ = _celdas(X, Y, 2.4, 3)
         z = 0.045 * _deformado(X, Y, 3.2, 21, 0.5, 3) + 0.05 * np.clip(0.42 - d1, 0, 1) * 2 + emp * 0.16 * (_fbm(X, Y, 3.5, 33, 3, True) - 0.45)
         co[f, 2] += (a * z).astype(np.float32)
+        if me.name in RECTAS:
+            q, t = RECTAS[me.name]
+            co[q[:, 0], 2] = co[q[:, 1], 2] * (1 - t) + co[q[:, 2], 2] * t
         me.vertices.foreach_set("co", co.ravel())
         me.update()
         n += len(f)
@@ -1224,7 +1256,7 @@ class _Niveles:
 def _coser(obs, solos=()):
     """Donde se tocan caras con distinta segunda textura, su peso baja a 0 y queda la textura de base, que es la misma en
     las dos: así no se nota el borde de la malla. "solos": materiales de una sola textura (no se les toca el alfa)."""
-    D, K, F = [], [], []
+    D, K, F, C = [], [], [], []
     ids = {}
     for ob in obs:
         me = ob.data
@@ -1242,6 +1274,9 @@ def _coser(obs, solos=()):
         D.append((me, vi, q))
         K.append(np.rint(co[vi][:, :2] * 200).astype(np.int64))
         F.append(np.repeat(q, 4))
+        # caras de menos de 1 m: la segunda fila casi no se apaga, así la pintura chica no se pierde
+        g = co[vi].reshape(-1, 4, 3)[:, :, :2]
+        C.append(np.repeat(np.abs(g[:, 2] - g[:, 0]).max(1) < 1.0, 4))
     if not D:
         return 0
     K, F = np.concatenate(K), np.concatenate(F)
@@ -1255,7 +1290,7 @@ def _coser(obs, solos=()):
     # las caras vecinas a la unión también bajan, para que el cambio no quede en una sola fila
     cerca = np.zeros(n, bool)
     cerca[inv.reshape(-1, 4)[choca.any(1)].ravel()] = True
-    tope = np.where(choca.ravel(), 0.0, np.where(cerca[inv], 0.6, 1.0))
+    tope = np.where(choca.ravel(), 0.0, np.where(cerca[inv], np.where(np.concatenate(C), 0.9, 0.6), 1.0))
     solo = {v for (n, _), v in ids.items() if n in solos}
     if solo:
         tope[np.isin(F, list(solo))] = 1.0
@@ -1266,6 +1301,14 @@ def _coser(obs, solos=()):
         at.data.foreach_get("color", c)
         c = c.reshape(-1, 4)
         c[:, 3] = np.minimum(c[:, 3], tope[k:k + len(vi)])
+        if me.name in RECTAS:
+            # lo mismo con el peso, para que no quede una costura contra la malla gruesa
+            r, t = RECTAS[me.name]
+            w = np.ones(len(me.vertices), np.float32)
+            np.minimum.at(w, vi, c[:, 3])
+            lim = np.ones(len(w), np.float32)
+            lim[r[:, 0]] = np.maximum(w[r[:, 1]], w[r[:, 2]])
+            c[:, 3] = np.minimum(c[:, 3], lim[vi])
         _tinte(me, c)
         me.update()
         k += len(vi)

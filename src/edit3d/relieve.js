@@ -268,7 +268,7 @@
   function ptMapa() {
     const w = ed3.world, b = w.bounds;
     if (w.__pt) return w.__pt;
-    const c = Math.max(0.5, Math.max(b.xMax - b.xMin, b.zMax - b.zMin) / 2048), nx = Math.ceil((b.xMax - b.xMin) / c), nz = Math.ceil((b.zMax - b.zMin) / c);
+    const c = Math.max(0.5, Math.max(b.xMax - b.xMin, b.zMax - b.zMin) / 4096), nx = Math.ceil((b.xMax - b.xMin) / c), nz = Math.ceil((b.zMax - b.zMin) / c);
     return w.__pt = { c, nx, nz, x0: b.xMin, z0: b.zMin, a: new Uint8Array(nx * nz * 2), refs: [null] };
   }
   function ptId(ref) {

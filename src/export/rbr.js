@@ -278,67 +278,89 @@
         await expYield();
       }
     }
-    // qué celdas se refinan
-    const fino = new Uint8Array((nx - 1) * (nz - 1)), Zc = E + 2.5, pin = typeof ptVer === "function" ? ptVer : () => null, dl = typeof ed3Delta === "function" && ed3.world === world ? ed3Delta : () => 0;
-    let nf = 0;
+    // qué celdas se refinan, y cuánto: cada una se divide en 1, 2, 4 u 8 según lo cerca que está del camino, lo que se
+    // pierde de relieve y si por ahí pasa el borde de una textura pintada. Así los cerros pintados no le sacan malla a la pista.
+    const nc = (nx - 1) * (nz - 1), Lm = Math.max(dx, dz), nMax = Lm / 8 >= 0.3 ? 8 : Lm / 4 >= 0.3 ? 4 : 2, Zc = E + 2.5, suya = typeof ed3Delta === "function" && ed3.world === world, pin = suya ? ptVer : () => null, dl = suya ? ed3Delta : () => 0;
+    const lado = (s) => {
+      let n = 1;
+      while (n < nMax && Lm / n > s) n *= 2;
+      return n;
+    };
+    const dist = new Float32Array(nc), err = [new Float32Array(nc), new Float32Array(nc), new Float32Array(nc)], bor = new Uint8Array(nc), niv = new Uint8Array(nc), DM = suya && typeof ceMapa === "function" ? ceMapa() : null, D9 = new Float32Array(81);
     for (let j = 0; j < nz - 1; j++) {
       for (let i = 0; i < nx - 1; i++) {
-        const x = b.xMin + (i + 0.5) * dx, z = b.zMin + (j + 0.5) * dz;
-        let f = cinta && cerca(x, z) < Zc + 0.7 * Math.max(dx, dz) ? 1 : 0;
-        if (!f) {
-          // relieve esculpido que la malla gruesa no copia, o borde de pintura
-          const D = [], P0 = pin(x, z), id0 = P0 ? P0[0] : 0, w0 = P0 ? P0[1] : 0;
-          for (let v = 0; v < 5 && !f; v++) for (let u = 0; u < 5; u++) {
-            const fx = u / 4, fz = v / 4, px = b.xMin + (i + fx) * dx, pz = b.zMin + (j + fz) * dz;
-            D[v * 5 + u] = dl(px, pz);
-            const q = pin(px, pz);
-            if ((q ? q[0] : 0) !== id0 || Math.abs((q ? q[1] : 0) - w0) > 0.15) {
-              f = 1;
-              break;
-            }
-          }
-          for (let v = 0; v < 5 && !f; v++) for (let u = 0; u < 5; u++) {
-            const fx = u / 4, fz = v / 4, l = (D[0] * (1 - fx) + D[4] * fx) * (1 - fz) + (D[20] * (1 - fx) + D[24] * fx) * fz;
-            if (Math.abs(D[v * 5 + u] - l) > 0.06) {
-              f = 1;
-              break;
-            }
-          }
+        const c = j * (nx - 1) + i, x0 = b.xMin + i * dx, z0 = b.zMin + j * dz, x = x0 + dx / 2, z = z0 + dz / 2;
+        let d = cerca(x, z);
+        if (d >= 24 && DM) d = Math.max(24, DM.D[Math.min(DM.nz - 1, Math.max(0, Math.round((z - DM.z0) / DM.c - 0.5))) * DM.nx + Math.min(DM.nx - 1, Math.max(0, Math.round((x - DM.x0) / DM.c - 0.5)))]);
+        dist[c] = d;
+        if (!suya) continue;
+        let hay = false;
+        const P0 = pin(x, z), id0 = P0 ? P0[0] : 0, w0 = P0 ? P0[1] : 0;
+        for (let v = 0; v < 5; v++) for (let u = 0; u < 5; u++) {
+          const px = x0 + u / 4 * dx, pz = z0 + v / 4 * dz, q = bor[c] ? null : pin(px, pz);
+          if (!bor[c] && ((q ? q[0] : 0) !== id0 || Math.abs((q ? q[1] : 0) - w0) > 0.15)) bor[c] = 1;
+          if (D9[v * 18 + u * 2] = dl(px, pz)) hay = true;
         }
-        if (f) fino[j * (nx - 1) + i] = 1, nf++;
+        if (!hay) continue;
+        for (let v = 0; v < 9; v++) for (let u = 0; u < 9; u++) if (u & 1 || v & 1) D9[v * 9 + u] = dl(x0 + u / 8 * dx, z0 + v / 8 * dz);
+        for (let e = 0; e < 3; e++) {
+          // cuánto se aparta el relieve de una malla de 1, 2 o 4 divisiones
+          const p = 8 >> e;
+          let m = 0;
+          for (let v = 0; v < 9; v++) for (let u = 0; u < 9; u++) {
+            const a = Math.min(8 - p, u - u % p), f = Math.min(8 - p, v - v % p), s = (u - a) / p, t = (v - f) / p, k = f * 9 + a;
+            m = Math.max(m, Math.abs(D9[v * 9 + u] - (D9[k] * (1 - s) + D9[k + p] * s) * (1 - t) - (D9[k + p * 9] * (1 - s) + D9[k + p * 9 + p] * s) * t));
+          }
+          err[e][c] = m;
+        }
       }
       if ((j & 15) === 0) {
         progress(0.22 + 0.2 * j / nz);
         await expYield();
       }
     }
-    const cabe = Math.sqrt(3e5 / Math.max(1, nf)), N = Math.max(2, Math.min(Math.round(Math.max(dx, dz) / 0.7), Math.floor(cabe)));
-    const esF = (i, j) => i >= 0 && j >= 0 && i < nx - 1 && j < nz - 1 && fino[j * (nx - 1) + i] === 1, V1 = N + 1;
-    const FB = new ArrayBuffer(8 + nf * (4 + V1 * V1 * 4)), FI = new Int32Array(FB), FF = new Float32Array(FB), finoEn = /* @__PURE__ */ new Map();
-    FI[0] = nf, FI[1] = N;
+    const tope = { liviana: 22e4, alta: 85e4 }[o.malla] || 45e4;
+    let nf = 0, nv = 0, caras = 0;
+    for (let k = 1, q = 1, v = 0; v < 30; v++, k *= 1.3, q *= 0.88) {
+      nf = nv = caras = 0;
+      for (let c = 0; c < nc; c++) {
+        const d = dist[c], tol = k * (0.035 + 3e-3 * Math.max(0, d - 8));
+        let n = cinta && d < Zc + 0.7 * Lm || d < 14 * q ? lado(0.95) : 1;
+        if (err[0][c] > tol) n = Math.max(n, 2);
+        if (err[1][c] > tol) n = Math.max(n, 4);
+        if (err[2][c] > tol) n = Math.max(n, 8);
+        if (bor[c]) n = Math.max(n, d < 35 * q ? lado(0.5) : d < 80 * q ? lado(0.95) : d < 160 * q ? lado(1.9) : 1);
+        n = Math.min(n, nMax), niv[c] = n;
+        if (n > 1) nf++, nv += (n + 1) * (n + 1), caras += n * n;
+      }
+      if (caras <= tope) break;
+    }
+    const nEn = (i, j) => i >= 0 && j >= 0 && i < nx - 1 && j < nz - 1 ? niv[j * (nx - 1) + i] : 1;
+    const FB = new ArrayBuffer(8 + nf * 8 + nv * 4), FI = new Int32Array(FB), FF = new Float32Array(FB), finoEn = /* @__PURE__ */ new Map();
+    // -1: cada celda trae su propia división
+    FI[0] = nf, FI[1] = -1;
     let fo = 2;
-    const W1 = cinta ? W2 - 1 : 0;
+    const W1 = cinta ? W2 - 1 : 0, alt = (x, z) => {
+      const h = hf(x, z);
+      // debajo de la cinta de la pista el terreno se hunde para no asomar
+      return W1 > 0 && cerca(x, z) < W1 ? (sunk++, h - 0.3) : h;
+    };
+    // las esquinas son las mismas para las cuatro celdas que se tocan
+    const esq = (i, j) => nEn(i - 1, j - 1) > 1 && nEn(i, j - 1) > 1 && nEn(i - 1, j) > 1 && nEn(i, j) > 1 ? alt(b.xMin + i * dx, b.zMin + j * dz) : H[j * nx + i];
+    /** Altura en un borde de celda (de la esquina a a la esquina c), con m divisiones: las de la celda vecina más gruesa. */
+    const enBorde = (ia, ja, ic, jc, m, t) => {
+      const f = t * m, k = Math.min(m - 1, Math.floor(f)), s = f - k, y = (q) => q === 0 ? esq(ia, ja) : q === m ? esq(ic, jc) : alt(b.xMin + (ia + (ic - ia) * q / m) * dx, b.zMin + (ja + (jc - ja) * q / m) * dz);
+      return s < 1e-6 ? y(k) : s > 1 - 1e-6 ? y(k + 1) : y(k) * (1 - s) + y(k + 1) * s;
+    };
     for (let j = 0; j < nz - 1; j++) {
       for (let i = 0; i < nx - 1; i++) {
-        if (!fino[j * (nx - 1) + i]) continue;
-        finoEn.set(j * (nx - 1) + i, fo + 1);
+        const N = nEn(i, j);
+        if (N < 2) continue;
         FI[fo++] = j * (nx - 1) + i;
-        const h00 = H[j * nx + i], h10 = H[j * nx + i + 1], h01 = H[(j + 1) * nx + i], h11 = H[(j + 1) * nx + i + 1];
-        for (let v = 0; v <= N; v++) for (let u = 0; u <= N; u++) {
-          const fx = u / N, fz = v / N, x = b.xMin + (i + fx) * dx, z = b.zMin + (j + fz) * dz;
-          let h;
-          // bordes contra celdas gruesas: exactamente sobre la recta, sin grietas
-          if (u === 0 && !esF(i - 1, j)) h = h00 + (h01 - h00) * fz;
-          else if (u === N && !esF(i + 1, j)) h = h10 + (h11 - h10) * fz;
-          else if (v === 0 && !esF(i, j - 1)) h = h00 + (h10 - h00) * fx;
-          else if (v === N && !esF(i, j + 1)) h = h01 + (h11 - h01) * fx;
-          else {
-            h = hf(x, z);
-            // debajo de la cinta de la pista el terreno se hunde para no asomar
-            if (W1 > 0 && cerca(x, z) < W1) h -= 0.3, sunk++;
-          }
-          FF[fo++] = h;
-        }
+        FI[fo++] = N;
+        finoEn.set(j * (nx - 1) + i, [fo, N]);
+        const mi = Math.min(N, nEn(i - 1, j)), md = Math.min(N, nEn(i + 1, j)), ma = Math.min(N, nEn(i, j - 1)), mb = Math.min(N, nEn(i, j + 1));
+        for (let v = 0; v <= N; v++) for (let u = 0; u <= N; u++) FF[fo++] = u === 0 ? enBorde(i, j, i, j + 1, mi, v / N) : u === N ? enBorde(i + 1, j, i + 1, j + 1, md, v / N) : v === 0 ? enBorde(i, j, i + 1, j, ma, u / N) : v === N ? enBorde(i, j + 1, i + 1, j + 1, mb, u / N) : alt(b.xMin + (i + u / N) * dx, b.zMin + (j + v / N) * dz);
       }
       if ((j & 15) === 0) {
         progress(0.42 + 0.15 * j / nz);
@@ -351,7 +373,7 @@
       const fx = Math.min(nx - 1.0001, Math.max(0, (x - b.xMin) / dx)), fz = Math.min(nz - 1.0001, Math.max(0, (z - b.zMin) / dz)), i = Math.floor(fx), j = Math.floor(fz), o2 = finoEn.get(j * (nx - 1) + i);
       const bi = (a, c, d, e, u, v) => (a * (1 - u) + c * u) * (1 - v) + (d * (1 - u) + e * u) * v;
       if (o2 == null) return bi(H[j * nx + i], H[j * nx + i + 1], H[(j + 1) * nx + i], H[(j + 1) * nx + i + 1], fx - i, fz - j);
-      const gx = (fx - i) * N, gz = (fz - j) * N, p = Math.min(N - 1, Math.floor(gx)), q = Math.min(N - 1, Math.floor(gz)), k = o2 + q * V1 + p;
+      const N = o2[1], V1 = N + 1, gx = (fx - i) * N, gz = (fz - j) * N, p = Math.min(N - 1, Math.floor(gx)), q = Math.min(N - 1, Math.floor(gz)), k = o2[0] + q * V1 + p;
       return bi(FF[k], FF[k + 1], FF[k + V1], FF[k + V1 + 1], gx - p, gz - q);
     };
     files.push({ name: "terreno_alturas.f32", data: new Uint8Array(H.buffer) });
@@ -562,7 +584,7 @@
       generado: (/* @__PURE__ */ new Date()).toISOString(),
       coordinates: "Blender: X este, Y norte (= -z del simulador), Z arriba; metros",
       bounds: { xMin: expR3(b.xMin), xMax: expR3(b.xMax), yMin: expR3(-b.zMax), yMax: expR3(-b.zMin) },
-      terrain: { file: "terreno_alturas.f32", fino: "terreno_fino.bin", celdasFinas: nf, division: N, dtype: "float32 little-endian", nx, nz, dx: expR3(dx), dy: expR3(dz), xMin: expR3(b.xMin), yMax: expR3(-b.zMin), rowOrder: "fila 0 = norte", blockCells, minZ: expR3(H.reduce((a, c) => Math.min(a, c), 1 / 0)), maxZ: expR3(H.reduce((a, c) => Math.max(a, c), -1 / 0)) },
+      terrain: { file: "terreno_alturas.f32", fino: "terreno_fino.bin", celdasFinas: nf, carasFinas: caras, dtype: "float32 little-endian", nx, nz, dx: expR3(dx), dy: expR3(dz), xMin: expR3(b.xMin), yMax: expR3(-b.zMin), rowOrder: "fila 0 = norte", blockCells, minZ: expR3(H.reduce((a, c) => Math.min(a, c), 1 / 0)), maxZ: expR3(H.reduce((a, c) => Math.max(a, c), -1 / 0)) },
       texture: texInfo,
       surfaceMap: { file: "superficies_color.png", width: sw, height: sh, legend: EXP_SURF.map((s, i) => ({ id: i, name: s[0], nombre: s[1], rgb: s[2] })) },
       road: { length: expR3(LT), halfWidth: hw, shoulder, closed, tipo: world.options && world.options.roadSurface === SURF.DIRT ? "DIRT" : "GRAVEL" },
@@ -693,7 +715,7 @@
         const res = await exportWorldRBR(g.world, {
           name: ($("#expName").value || "tramo").trim(),
           trackId: idDe(),
-          aspecto: $("#expBri") ? { brillo: +$("#expBri").value, saturacion: +$("#expSat").value, detalle: +$("#expDet").value } : null,
+          malla: $("#expMalla") ? $("#expMalla").value : "", aspecto: $("#expBri") ? { brillo: +$("#expBri").value, saturacion: +$("#expSat").value, detalle: +$("#expDet").value } : null,
           step: +$("#expStep").value || 0,
           texSize: +$("#expTex").value || 4096,
           maxTrees: +$("#expTrees").value,
