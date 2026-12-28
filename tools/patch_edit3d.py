@@ -28,6 +28,7 @@ def leer_js():
     js += open(os.path.join(ROOT, "src/edit3d/tramo.js"), encoding="utf-8").read()
     js += open(os.path.join(ROOT, "src/edit3d/suelo.js"), encoding="utf-8").read()
     js += open(os.path.join(ROOT, "src/edit3d/cielo.js"), encoding="utf-8").read()
+    js += open(os.path.join(ROOT, "src/edit3d/rocas.js"), encoding="utf-8").read()
     js += open(os.path.join(ROOT, "src/edit3d/rio.js"), encoding="utf-8").read()
     assert js.count("__ED3_PRE__") == 1
     return js.replace("__ED3_PTX__", json.dumps(V["tex"])).replace("__ED3_PRE__", json.dumps(pre, ensure_ascii=False))
@@ -49,7 +50,9 @@ def rep(a, b, n=1):
 js = leer_js()
 rep("  // src/main.js\n", "  /*ED3-BEGIN*/\n" + js + "  /*ED3-END*/\n  // src/main.js\n")
 # datos del tramo que necesita el editor (traza, marco geográfico y zonas)
-rep("if (__eo) { await expOnlyFlow(o, e); }", "o.__te = { path: i2, frame: n.frame, zonas: zonasClone(ov ? ov.zonas || null : settings.zonas) };\n      if (__eo) { await expOnlyFlow(o, e); }")
+# foto satelital original y dirección del sol, para sacar las rocas
+rep("o(\"albedo\");", "o(\"albedo\"), Le.foto = { sat: i2.sat, sun: an.sun };")
+rep("if (__eo) { await expOnlyFlow(o, e); }", "rfFoto(o);\n      o.__te = { path: i2, frame: n.frame, zonas: zonasClone(ov ? ov.zonas || null : settings.zonas) };\n      if (__eo) { await expOnlyFlow(o, e); }")
 # bucle, teclado y mouse
 rep("    if (t.replay) return replayFrame(i2, t);\n", "    if (t.replay) return replayFrame(i2, t);\n    if (t.edit3d) return ed3Tick(i2, t);\n")
 rep("if (!game || game.replay) return;\n    const t = actionOf(i2.code);", "if (!game || game.replay || game.edit3d) return;\n    const t = actionOf(i2.code);")

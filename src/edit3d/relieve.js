@@ -189,6 +189,7 @@
   }
   /** Aplica un punto de un trazo de relieve. st guarda lo ya aplicado en el trazo (dentro de un trazo no se acumula). */
   function rlPunto(T, st, x, z, n) {
+    if (T.o === "x") return rfBorrar(T, x, z);
     const w = ed3.world, b = w.bounds, G = w.__rl, rd = w.road, hw = rd ? rd.halfWidth : 0, E = hw + (rd ? rd.shoulder || 0 : 0), pista = T.d === "p" && T.f !== "baches" && T.f !== "aflora" && !ED3_TRAZO.has(T.f);
     let cx = x, cz = z, R = T.r * 1.25, ux = 0, uz = 0, lg = 0;
     const tz = ED3_TRAZO.has(T.f) && T.o !== "a" && T.o !== "u";
@@ -535,8 +536,10 @@
     if (rz) {
       w.__jz = jz;
       w.__rl = /* @__PURE__ */ new Map();
+      w.__rf = null;
       w.__esc.f = ed3Delta;
       for (const T of ed3.tz) {
+        if (T.f === "foto") rfRelieve(T);
         const st = /* @__PURE__ */ new Map();
         T.p.forEach((p, n) => rlPunto(T, st, p[0], p[1], n));
       }
@@ -551,7 +554,8 @@
       w.__jp = jp;
       if (w.__pt) w.__pt.a.fill(0);
       riPintar();
-      for (const T of ed3.pt) for (const p of T.p) ptPunto(T, p[0], p[1]);
+      for (const T of ed3.pt) if (T.f === "foto") rfPinta(T);
+      else for (const p of T.p) ptPunto(T, p[0], p[1]);
       rlSuperficie();
       const S = game && game.world === w && game.scene;
       if (S && S.grass && S.grass.cells) S.grass.cells.clear(), S.grass._last.set(1e9, 0, 0);
@@ -598,7 +602,12 @@
     ed3.world.__rl = ed3.world.__rl || /* @__PURE__ */ new Map();
     ed3.world.__esc.f = ed3Delta;
     rlSuperficie();
-    if (ed3.tool === "re") {
+    if (ed3.tool === "re" && ed3.re.o === "f") {
+      if (!rfHay()) return ed3.tr = null, ed3Msg("Primero tocá «Generar rocas». Después, con la brocha quitás las que sobren.");
+      const r = ed3.re.radio;
+      ed3.tz.push(ed3.tr.re = { o: "x", d: "t", f: "quita", r, h: 0, s, p: P });
+      ed3.pt.push(ed3.tr.pi = { q: null, d: "t", f: "quita", r, p: P, a: 1 });
+    } else if (ed3.tool === "re") {
       const u = ed3.re, er = u.o === "e", T = { o: er ? ED3_EROS[u.e][1] : u.o, d: u.d, f: er ? u.e : u.o === "s" || u.o === "b" ? u.f : "meseta", r: u.radio, h: u.h, s, p: P };
       if (u.o === "a") T.y = +ed3.world.heightNoMicro(h.x, h.z).toFixed(3);
       ed3.tz.push(T), ed3.tr.re = T;

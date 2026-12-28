@@ -69,7 +69,7 @@
     clearTimeout(ed3.st);
     ed3.dirty = false;
     const F = ed3Frame();
-    await ed3Put("scene", { id: ed3.key, geo: F.geo, at: Date.now(), p0: ed3.world.__te && ed3.world.__te.path ? [ed3.world.__te.path[0].lon, ed3.world.__te.path[0].lat] : null, pista: ed3.pista, piedras: ed3.piedras, zonas: ed3.zonas, cie: ed3.cie || null, rio: ed3.rio.map((R) => ({ ...R, p: R.p.map((q) => [...F.to(q[0], q[1]), q[2] ?? 1]) })), ...ed3Trz((x, z) => F.to(x, z), ed3.tz, ed3.pt), bor: ed3.bor.map((c) => {
+    await ed3Put("scene", { id: ed3.key, geo: F.geo, at: Date.now(), p0: ed3.world.__te && ed3.world.__te.path ? [ed3.world.__te.path[0].lon, ed3.world.__te.path[0].lat] : null, pista: ed3.pista, piedras: ed3.piedras, zonas: ed3.zonas, rf: rfGuarda(F), cie: ed3.cie || null, rio: ed3.rio.map((R) => ({ ...R, p: R.p.map((q) => [...F.to(q[0], q[1]), q[2] ?? 1]) })), ...ed3Trz((x, z) => F.to(x, z), ed3.tz, ed3.pt), bor: ed3.bor.map((c) => {
       const [x, z] = F.to(c.x, c.z);
       return { ...c, x, z };
     }), items: ed3.items.map((t) => {
@@ -187,6 +187,7 @@
         return { ...c, x, z };
       });
       Object.assign(ed3, ed3Trz((x, z) => F.from(x, z), sc.tz, sc.pt));
+      rfCarga(F, sc.rf);
       ed3.pt = ed3.pt.flatMap(rlBaches);
       rlTodo();
       ed3.items = sc.items.map((t) => {
@@ -1639,7 +1640,14 @@
         if (o === "e") u.g0 = u.g0 || [u.h, u.radio], [u.radio, u.h] = ED3_EROS[u.e].slice(2);
         else if (u.g0) [u.h, u.radio] = u.g0, u.g0 = null;
       };
-      C.push(sel("Acción", [["s", "Subir"], ["b", "Bajar / excavar"], ["e", "Erosión por agua"], ["a", "Aplanar"], ["u", "Suavizar"]], u.o, (v) => (eros(u.o = v), ed3Ui())), sel("Mueve", [["t", "Solo el terreno"], ["p", "La pista (todo el ancho)"], ["a", "Terreno y pista juntos"]], u.d, (v) => (u.d = v, ed3Ui())));
+      C.push(sel("Acción", [["s", "Subir"], ["b", "Bajar / excavar"], ["e", "Erosión por agua"], ["a", "Aplanar"], ["u", "Suavizar"], ["f", "Rocas según la foto"]], u.o, (v) => (eros(u.o = v), ed3Ui())));
+      if (u.o === "f") {
+        const f = ed3.fo, SO = [[-1, "Automático"], [0, "Norte"], [45, "Noreste"], [90, "Este"], [135, "Sudeste"], [180, "Sur"], [225, "Sudoeste"], [270, "Oeste"], [315, "Noroeste"]];
+        C.push(num("Cuánto detecta", f, "sens", 0, 1, 0.05, ""), num("Altura", f, "h", 0.2, 10, 0.1, " m"), num("Hasta", f, "dist", 15, RF_MAX, 5, " m del camino"), num("Textura de roca", f, "tex", 0, 1, 0.05, ""), sel("El sol viene del", SO, f.sol, (v) => f.sol = +v), E("div", { className: "ed3b" }, btn(ed3.foT ? "Buscando…" : rfHay() ? "Volver a generar" : "🪨 Generar rocas", rfGenerar, "btn small primary", !!ed3.foT), rfHay() && !ed3.foT && btn("Quitar todas", rfQuitar)), hint("Busca en la foto satelital las zonas con roca y les da volumen según sus luces y sombras. No toca la pista. Si las rocas quedan hundidas en vez de salidas, cambiá de dónde viene el sol."));
+        if (rfHay()) C.push(H("Quitar las que sobren"), num("Radio", u, "radio", 1, ED3_RMAX, 0.5, " m"), hint("Pasá la brocha sobre lo que no era roca (una huella, una sombra): vuelve al terreno original. Lo que esculpiste vos no cambia."));
+        else C.push(hint("Después de generar vas a poder borrar con la brocha las que sobren."));
+      } else {
+      C.push(sel("Mueve", [["t", "Solo el terreno"], ["p", "La pista (todo el ancho)"], ["a", "Terreno y pista juntos"]], u.d, (v) => (u.d = v, ed3Ui())));
       if (sb) C.push(sel("Forma", Object.entries(ED3_FORMAS), u.f, (v) => {
         // las rocas que asoman son bajas y van sobre la pista
         if (v === "aflora") u.h0 = u.f === v ? u.h0 : u.h, u.h = 0.15, u.d === "t" && (u.d = "p"), u.radio = Math.min(u.radio, 4), u.o = "s";
@@ -1651,6 +1659,7 @@
       if (er) C.push(chk("Pintar tierra erosionada", u, "lava"));
       if (u.o === "s" && ro) C.push(chk("Pintar textura de roca", u, "roca"));
       C.push(hint(er ? ED3_EROS[u.e][4] : sb && /escalon|terrazas/.test(u.f) ? "Arrastrá: el desnivel queda a la derecha del trazo, y a la izquierda el suelo no cambia." : u.f === "aflora" && sb ? "Lajas irregulares que sobresalen del suelo, con su textura. «La pista» = solo sobre el camino; «Terreno y pista juntos» = también en la banquina. Pasá la brocha de a poco: más de 20 cm frena el auto." : { t: "El nivel de la pista no cambia: el relieve empieza en la banquina.", p: er || ED3_TRAZO.has(u.f) ? "Se marca solo sobre el camino, sin tocar los costados." : "La pista sube o baja pareja en todo su ancho, con taludes a los costados. Sirve para lomos, saltos y vados.", a: "Mueve todo lo que toca la brocha, incluida la pista." }[u.d]), hint(u.o === "a" ? "Lleva todo a la altura del punto donde empezás." : ro && sb && !ED3_FIJAS.has(u.f) ? "Un clic = una roca. Arrastrando, cada golpe deja una distinta." : "Dentro de un mismo trazo la altura no se acumula; para subir más, pasá otra vez."), hint("Rueda = tamaño · Ctrl + rueda = acercar · derecho = girar · Ctrl+Z deshace."));
+      }
     } else if (ed3.tool === "pi") {
       cmMinis();
       const gp = E("div", { className: "ed3g" }), bp = (id, n, im) => gp.append(E("button", { className: (ed3.pista || "") === id ? "on" : "", title: n, onclick: () => (ed3Do(() => ed3.pista = id || null), ed3Ground(), ed3Ui()) }, im ? E("img", { src: im, alt: "" }) : E("i", { textContent: id ? "…" : "🛰" }), E("span", { textContent: cmCorto(n) })));
