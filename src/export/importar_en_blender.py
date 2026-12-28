@@ -583,7 +583,7 @@ def _piso_pista(tree, tira, i):
     _rbr_modulo("ffi").set_material_maps(tree, {p: [[ids[int(g[f * 16 + c])][p // 3] for c in range(16)] for f in range(16)] for p in range(9)})
 
 
-def _material(nombre, tree=None, color=None, tipo="GEOM_BLOCK", colision=False, uv="UVMap", capa="NEAR"):
+def _material(nombre, tree=None, color=None, tipo="GEOM_BLOCK", colision=False, uv="UVMap", capa="ANY"):
     m = bpy.data.materials.new(nombre)
     m.use_nodes = True
     nt = m.node_tree
@@ -674,7 +674,11 @@ def _capa(me, nombre, uv):
     (me.uv_layers.get(nombre) or me.uv_layers.new(name=nombre)).data.foreach_set("uv", uv.astype(np.float32).ravel())
 
 
-ASPECTO = {"brillo": 1.0, "saturacion": 1.0, "niebla": 1.0, "detalle": 1.0}
+ASPECTO = {"brillo": 1.0, "saturacion": 1.0, "detalle": 1.0}
+# lo que se elige en la pestaña Cielo del editor
+CIELO = {"nub": "auto", "nie": "suave", "ini": 300, "fin": 2600, "tono": "auto", "vis": 3000}
+NUBES = {"auto": ("CLEAR02", "CLOUDED02", "PARTLY_CLOUDED02", "OVERCAST02"), "despejado": ("CLEAR02",) * 4, "pocas": ("PARTLY_CLOUDED02",) * 4,
+         "nubes": ("CLOUDED02",) * 4, "cubierto": ("OVERCAST02",) * 4, "tormenta": ("PRECIPITATION_PC",) * 4}
 
 
 def _revelar(c):
@@ -1395,6 +1399,13 @@ def suelo_fino(d, J, bloques, camino):
     cp, ct = lin(G["pista"]["color"]), lin(G["tierra"]["color"])
     cc = np.stack([lin(G[q]["color"]) for q in ("pasto", "roca", "bosque")])
     eje_c = _eje_camino(d, J) if camino is not None else None
+    # cerros lejanos: una cuarta clase de suelo, con el monte visto de lejos
+    ce = J.get("cerros")
+    CL = (("pasto", "GRASS"), ("roca", "ROCK"), ("bosque", "FOREST"))
+    if ce:
+        G["monte"], CL = ce["tex"], CL + (("monte", "GRASS"),)
+        cc = np.concatenate([cc, lin(ce["tex"]["color"])[None]])
+        cer = _pixeles(os.path.join(d, ce["file"]))[:, :, :1]
     if ASPECTO["detalle"] > 0:
         for n, q in enumerate(("tierra", "pasto", "roca", "bosque")):
             _sin_repetir(d, G[q], "fino_" + q, n)
@@ -1424,9 +1435,13 @@ def suelo_fino(d, J, bloques, camino):
                 r, kl = _propio(cc[1], m)
                 e = 0.85 * emp[:, None]
                 suelo = suelo * (1 - e) + r * np.clip(kl, 0.4, 2.2) ** 0.35 * e
+            if W.shape[1] > 3:
+                # monte: su propio verde, apenas más claro u oscuro según la foto
+                r, kl = _propio(cc[3], m)
+                e = 0.85 * W[:, 3:4]
+                suelo = suelo * (1 - e) + r * np.clip(kl, 0.4, 2.2) ** 0.35 * e
         q = _escalon(hw + 0.25 * sh, hw + 1.1 * sh, dist_c)[:, None]
         return _revelar(np.clip(cam * (1 - q) + suelo * q, 0, 1) ** (1 / 2.2))
-    CL = (("pasto", "GRASS"), ("roca", "ROCK"), ("bosque", "FOREST"))
     img = {q: _imagen(d, G[q]["file"], "fino_" + q) for q in ("tierra", "pista")}
     base = _arbol_textura("suelo_tierra", img["tierra"], "DIRT")
     niv = _Niveles(d)
@@ -1457,16 +1472,22 @@ def suelo_fino(d, J, bloques, camino):
         emp = np.clip((0.643 - nz) / 0.143, 0, 1)
         W = W * (1 - emp)[:, None]
         W[:, 1] += emp
+        if ce:
+            q0 = _bilineal(cer, (co[:, 0] - ce["x0"]) / ce["paso"] - 0.5, (-co[:, 1] - ce["z0"]) / ce["paso"] - 0.5)[:, 0]
+            q = q0 * (1 - emp)
+            W = np.concatenate([W * (1 - q)[:, None], q[:, None]], 1)
         cara = W[n4].sum(1).argmax(-1)
         cl = np.repeat(cara, 4)
         w = W[vi]
         propio = w[np.arange(len(vi)), cl]
-        otro = np.where(np.arange(3)[None] == cl[:, None], 0, w).max(1)
+        otro = np.where(np.arange(len(CL))[None] == cl[:, None], 0, w).max(1)
         # en el límite entre dos clases la mezcla llega a 0 y se ve la tierra de base: no hay costuras
         mz = _escalon(0.02, 0.5, propio - otro) if G["pasto"].get("proc") else np.clip((propio - otro) * 1.5, 0, 1)
         # manchones: la tierra asoma entre el pasto, la hojarasca y la roca, y el tono cambia de un lugar a otro
         a, e = _manchas(co[:, 0], co[:, 1], 11), _manchas(co[:, 0], co[:, 1], 23)
         mz = mz * ((0.5 + 0.5 * _escalon(0.25, 0.45, a)) if G["pasto"].get("proc") else (0.25 + 0.75 * _escalon(0.3, 0.52, a)))[vi]
+        if ce:
+            mz = np.where(cl == 3, _escalon(0.02, 0.5, propio - otro), mz)
         tono = (0.88 + 0.24 * e)[:, None] * (1 + (a[:, None] - 0.5) * np.array([0.05, 0.01, -0.05]))
         P = co[vi]
         c = np.ones((len(vi), 4), np.float32)
@@ -1479,7 +1500,11 @@ def suelo_fino(d, J, bloques, camino):
             f = np.repeat((nc[:, 2] < 0.6) & (nc[:, eje] >= nc[:, 1 - eje]) & (cara == 1), 4)
             uv2[f] = P[f][:, [1 - eje, 2]]
             _eje(me, f[::4], eje + 1)
-        _capa(me, "UVsuelo2", uv2 / metros[cl][:, None])
+        esc = metros[cl]
+        if ce:
+            # la roca de los cerros lejanos va cuatro veces más grande: de lejos no se nota que se repite
+            esc = np.where((cl == 1) & np.repeat(q0[n4].mean(1) > 0.5, 4), 4 * esc, esc)
+        _capa(me, "UVsuelo2", uv2 / esc[:, None])
         _tinte(me, c)
         cen = co[n4].mean(1)
         fx = np.clip(((cen[:, 0] - B["xMin"]) / (B["xMax"] - B["xMin"]) * sup.shape[1]).astype(int), 0, sup.shape[1] - 1)
@@ -1839,7 +1864,7 @@ def construir_objetos(d, J, col):
                 exacta = O["colision"] == "edificio"
                 tr = _arbol_textura(n, img, "ROCK" if exacta and not alfa else None, formato="DXT5" if alfa else "DXT1")
                 mats.append(_material("rbr_" + n, tr, color=M["color"] if M["tex"] else None, tipo="OBJECT_BLOCK" if alfa else "GEOM_BLOCK",
-                                      colision=exacta and not alfa, capa="NEAR" if exacta else "ANY"))
+                                      colision=exacta and not alfa, capa="ANY"))
             else:
                 m = bpy.data.materials.new(n)
                 m.use_nodes = True
@@ -2004,7 +2029,8 @@ def configurar_rbr(J, bloques, camino, img, extras=()):
             nt.nodes.remove(n)
         sh = nt.nodes.new("ShaderNodeRBR")
         sh.mesh_type = "GEOM_BLOCK"
-        sh.geom_block_type = "NEAR"
+        # "NEAR" se dejaba de dibujar a los 600 m: los cerros se cortaban
+        sh.geom_block_type = "ANY"
         sh.is_geom_block_collision = True
         tx = nt.nodes.new("ShaderNodeRBRTexture")
         tx.node_tree = tree
@@ -2223,6 +2249,20 @@ def _notas_del_copiloto(pts, acc, Id):
     return out
 
 
+def _distancia_visible(dl, cs, vis):
+    """Distancia de dibujo del juego: la lleva la driveline. Si no se toca queda en 300 m y los cerros aparecen cortados."""
+    import sys
+    try:
+        f = next(m.fixup_driveline_obj for k, m in list(sys.modules.items()) if "rbr_track_exporter" in k and hasattr(m, "fixup_driveline_obj"))
+        f(dl)
+        z = next(o for o in dl.children if o.type == "EMPTY" and o.empty_display_type == "CIRCLE")
+        cs.render_distance_scale = max(1.0, vis / 1000.0)
+        z.empty_display_size = vis / cs.render_distance_scale
+        print("Distancia de dibujo: %.0f m" % (z.empty_display_size * cs.render_distance_scale))
+    except Exception as e:
+        FALLAS.append("distancia de dibujo: %r" % e)
+
+
 def configurar_extras(d, J, sol=None):
     """Con el addon RBR: eventos (inicio, parciales, llegada, fin), notas del copiloto por curvatura, brake wall
     (polígono cerrado alrededor del área), zona de registro, juegos de tinte (mañana/mediodía/tarde/nublado),
@@ -2256,6 +2296,7 @@ def configurar_extras(d, J, sol=None):
                 pn.pacenote_id = nid
                 n += 1
         cs.update_sorted_pacenotes()
+        _distancia_visible(dl, cs, float(CIELO["vis"]))
         # brake wall: polígono cerrado (Z=0) a 10 m del borde del terreno
         b = J["bounds"]
         m = 10.0
@@ -2304,11 +2345,23 @@ def configurar_extras(d, J, sol=None):
             # color de neblina, inicio, fin, Rayleigh y saturación del cielo (con 0 el cielo es solo color de neblina)
             col_f, f0, f1, ray, sat_c = {"morning": ((0.64, 0.73, 0.84), 300, 2600, 0.08, 0.35), "noon": ((0.62, 0.73, 0.86), 400, 3200, 0.10, 0.40),
                                          "evening": ((0.80, 0.68, 0.58), 250, 2200, 0.08, 0.30), "overcast": ((0.66, 0.69, 0.73), 150, 1400, 0.05, 0.15)}[nombre]
-            nb = ASPECTO["niebla"]
-            st.use_fog = nb > 0.02
-            st.fog_color = col_f
-            st.fog_start = min(1000.0, f0 / max(nb, 0.1))
-            st.fog_end = min(10000.0, f1 / max(nb, 0.1))
+            nie, vis = CIELO["nie"], float(CIELO["vis"])
+            if nie in ("media", "densa"):
+                k = {"morning": 1.0, "noon": 1.15, "evening": 0.9, "overcast": 0.75}[nombre]
+                f0, f1 = [x * k for x in {"media": (100, 1300), "densa": (5, 450)}[nie]]
+            elif nie == "medida":
+                f0, f1 = float(CIELO["ini"]), float(CIELO["fin"])
+            # la neblina tapa todo antes de la distancia de dibujo: así no se ve el corte de los cerros
+            f1 = min(f1, 0.97 * vis)
+            f0 = min(f0, 0.6 * f1)
+            st.use_fog = nie != "no"
+            st.fog_color = {"azul": (0.60, 0.72, 0.87), "gris": (0.68, 0.70, 0.72), "calida": (0.80, 0.71, 0.60)}.get(CIELO["tono"], col_f)
+            st.fog_start = min(1000.0, f0)
+            st.fog_end = min(10000.0, f1)
+            try:
+                st.cloud_name = NUBES.get(CIELO["nub"], NUBES["auto"])[("morning", "noon", "evening", "overcast").index(nombre)]
+            except Exception as e:
+                print("Nubes: no se pudo elegir el cielo de %s: %r" % (nombre, e))
             # atmósfera dentro del rango de los tramos del juego (con los valores por defecto del addon la imagen sale lavada)
             st.inscattering = 0.14
             st.rayleigh_multiplier = ray
@@ -2351,6 +2404,7 @@ def main():
     d = carpeta()
     J = cargar_json(d, "stage.json")
     ASPECTO.update(J.get("aspecto") or {})
+    CIELO.update({k: v for k, v in (J.get("cielo") or {}).items() if k in CIELO})
     bpy.context.scene.unit_settings.system = "METRIC"
     bpy.context.scene.unit_settings.scale_length = 1.0
     col = bpy.data.collections.new("Tramo_" + J["name"])

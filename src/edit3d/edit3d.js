@@ -5,7 +5,7 @@
   var ED3_SUELOS = [["GRAVEL", "Grava"], ["DIRT", "Tierra"], ["GRASS", "Pasto"], ["FOREST", "Bosque"], ["ASPHALT", "Asfalto"], ["MUD", "Barro"], ["SAND", "Arena"], ["ROCK", "Roca"]];
   var ED3_COLS = [["ninguna", "Ninguna (se atraviesa)"], ["arbol", "Árbol (tronco)"], ["arbusto", "Arbusto (frena suave)"], ["poste", "Poste"], ["roca", "Roca"], ["barrera", "Barrera / caja"], ["edificio", "Edificio (malla exacta)"]];
   var ED3_VEG = { _arbol: { nombre: "Árbol simple", alto: 10, kind: 0 }, _arbusto: { nombre: "Arbusto simple", alto: 2, kind: 3 } };
-  var ED3_RMAX = 60, ED3_MAXR = 5000, ED3_MAXO = 8000, ED3_MAXL = 12000;
+  var ED3_RMAX = 60, ED3_MAXR = 10000, ED3_MAXO = 20000, ED3_MAXL = 40000;
   var ed3 = { world: null, on: false, items: [], undo: [], redo: [], lib: new Map(), tex: new Map(), pista: null, piedras: null, zonas: {}, bor: [], zl: [], sel: null, tool: "sel", ref: null, nid: 1, meshes: new Map(), key: null, loaded: null };
   // ---- almacenamiento
   function ed3Db() {
@@ -69,7 +69,7 @@
     clearTimeout(ed3.st);
     ed3.dirty = false;
     const F = ed3Frame();
-    await ed3Put("scene", { id: ed3.key, geo: F.geo, at: Date.now(), p0: ed3.world.__te && ed3.world.__te.path ? [ed3.world.__te.path[0].lon, ed3.world.__te.path[0].lat] : null, pista: ed3.pista, piedras: ed3.piedras, zonas: ed3.zonas, ...ed3Trz((x, z) => F.to(x, z), ed3.tz, ed3.pt), bor: ed3.bor.map((c) => {
+    await ed3Put("scene", { id: ed3.key, geo: F.geo, at: Date.now(), p0: ed3.world.__te && ed3.world.__te.path ? [ed3.world.__te.path[0].lon, ed3.world.__te.path[0].lat] : null, pista: ed3.pista, piedras: ed3.piedras, zonas: ed3.zonas, cie: ed3.cie || null, ...ed3Trz((x, z) => F.to(x, z), ed3.tz, ed3.pt), bor: ed3.bor.map((c) => {
       const [x, z] = F.to(c.x, c.z);
       return { ...c, x, z };
     }), items: ed3.items.map((t) => {
@@ -150,6 +150,7 @@
       ed3.pista = null;
     }
     ed3.zonas = {};
+    ed3.cie = null;
     ed3.bor = [];
     ed3.tz = [];
     ed3.pt = [];
@@ -177,6 +178,7 @@
       ed3.pista = ed3.tex.has(sc.pista) || CM[sc.pista] ? sc.pista : null;
       ed3.piedras = ed3.tex.has(sc.piedras) ? sc.piedras : null;
       ed3.zonas = sc.zonas || {};
+      ed3.cie = sc.cie || null;
       ed3.bor = (sc.bor || []).map((c) => {
         const [x, z] = F.from(c.x, c.z);
         return { ...c, x, z };
@@ -655,7 +657,7 @@
     }
   }
   // ---- cambios con deshacer
-  var ed3Snap = () => JSON.stringify([ed3.items, ed3.pista, ed3.piedras, ed3.zonas, ed3.bor, ed3.tz, ed3.pt]);
+  var ed3Snap = () => JSON.stringify([ed3.items, ed3.pista, ed3.piedras, ed3.zonas, ed3.bor, ed3.tz, ed3.pt, ed3.cie]);
   function ed3Do(fn) {
     const a = ed3Snap();
     fn();
@@ -674,12 +676,13 @@
     const A = rev ? ed3.redo : ed3.undo, B = rev ? ed3.undo : ed3.redo;
     if (!A.length) return;
     B.push(ed3Snap());
-    [ed3.items, ed3.pista, ed3.piedras, ed3.zonas, ed3.bor, ed3.tz, ed3.pt] = JSON.parse(A.pop());
+    [ed3.items, ed3.pista, ed3.piedras, ed3.zonas, ed3.bor, ed3.tz, ed3.pt, ed3.cie] = JSON.parse(A.pop());
     ed3.items = ed3.items.filter((t) => t.k !== "o" || ed3.lib.has(t.ref));
     rlTodo();
     ed3Sync();
     ed3Ground();
     ed3Auto();
+    ceVista();
     ed3Save();
     ed3Ui();
   }
@@ -1184,6 +1187,7 @@
     ed3Tool(ed3.tool);
     ed3Sync();
     ed3Ground();
+    ceVista();
     if (ed3.aviso) ed3Msg(ed3.aviso), ed3.aviso = null;
   }
   function ed3Exit() {
@@ -1416,8 +1420,8 @@
       const l = ed3.lib.get(t.ref);
       tr += l.cap ? Math.min(l.cap, l.tris) : l.tris;
     } else if (t.k === "v") tr += 15;
-    e.textContent = o + " objetos · " + r + " piedras · " + (tr > 1e3 ? Math.round(tr / 1e3) + " mil" : tr) + " triángulos" + (tr > 6e5 ? " ⚠ pesado para RBR" : "");
-    e.style.color = tr > 6e5 ? "var(--warn,#ffa24c)" : "";
+    e.textContent = o + " objetos · " + r + " piedras · " + (tr > 1e3 ? Math.round(tr / 1e3) + " mil" : tr) + " triángulos" + (tr > 15e5 ? " ⚠ pesado: puede bajar la fluidez en RBR" : "");
+    e.style.color = tr > 15e5 ? "var(--warn,#ffa24c)" : "";
   }
   function ed3Ui() {
     const box = document.getElementById("ed3body");
@@ -1621,6 +1625,13 @@
       C.push(btn("🏁 Armar largada y llegada", ed3Largada, "btn small primary"), H("Entre dos puntos"), hint(!ed3.ref ? "Elegí un objeto de la biblioteca, abajo." : ed3.lnA ? "Ahora tocá dónde termina." : "Tocá al costado del camino dónde empieza «" + (o ? o.nombre : "el objeto") + "» y después dónde termina. " + (o && o.linea ? "Se arma seguido, con las curvas y la pendiente." : "Se repite cada " + u.paso + " m.")));
       ed3.lnA && C.push(btn("Cancelar", () => (ed3.lnA = null, ed3Guia(), ed3Ui())));
       C.push(...lib("al"), H("O por porcentaje del tramo"), sel("Lado", [["der", "Derecho"], ["izq", "Izquierdo"], ["ambos", "Ambos"]], u.lado, (v) => u.lado = v), num("Al borde", u, "dist", 0, 20, 0.25, " m"), num("Cada", u, "paso", 0.5, 100, 0.5, " m"), num("Desde", u, "desde", 0, 100, 1, " %"), num("Hasta", u, "hasta", 0, 100, 1, " %"), num("Giro", u, "giro", 0, 360, 5, "°"), chk("Giro al azar", u, "azar"), btn("Colocar a lo largo del camino", ed3Along, "btn small primary"));
+    } else if (ed3.tool === "ci") {
+      const u = ceDe(), pon = (k, v) => ed3Do(() => ed3.cie = { ...ceDe(), [k]: v }), lis = (k) => (v) => (pon(k, v), ceVista()), nm = (n, k, a, b, p) => num(n, u, k, a, b, p, " m", (f) => f && (pon(k, u[k]), ceVista()));
+      C.push(H("Cielo y neblina en RBR"), sel("Nubes", Object.entries(CE_NUB), u.nub, lis("nub")), sel("Neblina", Object.entries(CE_NIE).map(([k, q]) => [k, q[0]]), u.nie, lis("nie")));
+      if (u.nie === "medida") C.push(nm("Empieza a", "ini", 0, 1000, 10), nm("Tapa todo a", "fin", 100, 6000, 50));
+      if (u.nie !== "no") C.push(sel("Color", [["auto", "Según la hora"], ["azul", "Azulada"], ["gris", "Gris"], ["calida", "Cálida, de polvo"]], u.tono, lis("tono")));
+      C.push(nm("Se ve hasta", "vis", 300, 6000, 100), hint("En RBR el cielo depende de la hora que elijas al largar: mañana, mediodía, tarde o nublado. Con «Según la hora» cada una lleva sus nubes. El cielo del editor es solo una idea."), hint("«Se ve hasta» es la distancia de dibujo de RBR: más allá, los cerros se cortan. Si el juego pierde fluidez, bajala y poné neblina que tape antes."));
+      C.push(H("Cerros lejanos"), sel("Textura", Object.entries(CE_CER), u.cer, lis("cer")), u.cer && nm("Desde", "desde", 40, 400, 10), hint(u.cer ? "Se pinta sola en lo que está en alto o en pendiente, a partir de esa distancia del camino. Lo que pintes a mano y las laderas de roca quedan encima." : "Pinta los cerros como monte visto de lejos, con las copas y sus sombras."), sel("Plantar con", [["monte", "Monte"], ["bosque", "Bosque"], ["pastizal", "Pastizal"]], u.con, lis("con")), btn("Plantar las crestas a la vista", ceCrestas, "btn small primary"), hint("Busca los bordes de los cerros que se ven desde el camino y los llena de vegetación liviana; en las laderas pone poca."));
     } else if (ed3.tool === "tex") {
       const LP = [["", "— original —"], ...Object.keys(CM).map((k) => [k, CM[k].nombre]), ...[...ed3.tex.values()].map((t) => [t.id, t.nombre])], L = [["", "— original —"]].concat([...ed3.tex.values()].map((t) => [t.id, t.nombre])), ap = (fn) => (ed3Do(fn), ed3Ground(), ed3Sync());
       const pk = async (f) => {

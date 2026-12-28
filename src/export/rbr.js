@@ -579,6 +579,8 @@
     if (o.editor !== false) {
       progress(0.88, "Agregando tus objetos y texturas…");
       ed = await ed3Export(world, files, J);
+      progress(0.9, "Cielo y cerros lejanos…");
+      await ceExport(files, J);
     }
     if (o.trackId > 0) J.trackId = o.trackId | 0;
     if (o.aspecto) J.aspecto = o.aspecto;
@@ -691,7 +693,7 @@
         const res = await exportWorldRBR(g.world, {
           name: ($("#expName").value || "tramo").trim(),
           trackId: idDe(),
-          aspecto: $("#expBri") ? { brillo: +$("#expBri").value, saturacion: +$("#expSat").value, niebla: +$("#expNie").value, detalle: +$("#expDet").value } : null,
+          aspecto: $("#expBri") ? { brillo: +$("#expBri").value, saturacion: +$("#expSat").value, detalle: +$("#expDet").value } : null,
           step: +$("#expStep").value || 0,
           texSize: +$("#expTex").value || 4096,
           maxTrees: +$("#expTrees").value,

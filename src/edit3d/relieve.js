@@ -42,6 +42,8 @@
     return y <= 0 ? 0 : (e + rlSS(0, 0.3, t - e)) / 4 * (1 - rlSS(0.65, 1, y));
   }
   var ED3_ROCAS = /* @__PURE__ */ new Set(["escarpa", "redonda", "angulosa", "capas", "aflora"]), ED3_FIJAS = /* @__PURE__ */ new Set(["escarpa", "aflora"]);
+  // lugares del paquete de texturas del editor: 0 vacío, los dos últimos son del monte lejano y de la roca de las laderas
+  var ED3_CAPA = 31;
   var ED3_PAL = {
     p_asfalto: { nombre: "Asfalto", kind: "asphalt", suelo: "ASPHALT", surf: 4, metros: 1.6 },
     p_roto: { nombre: "Asfalto roto", kind: "roto", suelo: "ASPHALT", surf: 4, metros: 5 },
@@ -57,7 +59,10 @@
     p_hojas: { nombre: "Hojarasca", kind: "forestFloor", suelo: "FOREST", surf: 3, metros: 3 },
     p_roca: { nombre: "Roca", kind: "rock", suelo: "ROCK", surf: 8, metros: 8, su: "roca" },
     p_aflora: { nombre: "Roca en el camino", kind: "rock", suelo: "ROCK", surf: 8, metros: 8, su: "aflora" },
-    p_erosion: { nombre: "Tierra erosionada", kind: "dirt", suelo: "DIRT", surf: 1, metros: 8, su: "erosion" }
+    p_erosion: { nombre: "Tierra erosionada", kind: "dirt", suelo: "DIRT", surf: 1, metros: 8, su: "erosion" },
+    p_monte_serrano: { nombre: "Monte serrano (de lejos)", kind: "grass", suelo: "GRASS", surf: 2, metros: 64, su: "monte_serrano" },
+    p_monte_bosque: { nombre: "Bosque (de lejos)", kind: "forestFloor", suelo: "FOREST", surf: 3, metros: 64, su: "monte_bosque" },
+    p_monte_pasto: { nombre: "Pastizal (de lejos)", kind: "dryGrass", suelo: "GRASS", surf: 2, metros: 64, su: "monte_pasto" }
   };
   ed3.tz = [];
   ed3.pt = [];
@@ -265,7 +270,7 @@
     const M = ptMapa();
     let i = M.refs.indexOf(ref);
     if (i < 0) {
-      if (M.refs.length > 14) return ed3Msg("Hasta 14 texturas pintadas por tramo."), 0;
+      if (M.refs.length > ED3_CAPA - 2) return ed3Msg("Hasta " + (ED3_CAPA - 2) + " texturas pintadas por tramo."), 0;
       i = M.refs.push(ref) - 1;
     }
     return i;
@@ -373,7 +378,7 @@
     if (!U || !U.uPint) return;
     const S = 512;
     if (!ed3.pl) {
-      const t = new DataArrayTexture(new Uint8Array(S * S * 4 * 16).fill(128), S, S, 16);
+      const t = new DataArrayTexture(new Uint8Array(S * S * 4 * (ED3_CAPA + 1)).fill(128), S, S, ED3_CAPA + 1);
       t.colorSpace = SRGBColorSpace;
       t.wrapS = t.wrapT = RepeatWrapping;
       t.generateMipmaps = true;
@@ -388,8 +393,9 @@
       ed3.pl.t.image.data.set(D, i * S * S * 4);
       ed3.pl.t.needsUpdate = true;
     };
+    ed3.pl.capa = capa;
     // roca de las laderas de más de 60 grados: ocupa siempre la última capa
-    if (!ed3.pl.pe) ed3.pl.pe = capa(15, "p_roca");
+    if (!ed3.pl.pe) ed3.pl.pe = capa(ED3_CAPA, "p_roca");
     ed3.pl.pe.then(() => {
       U.tPLay.value = ed3.pl.t;
       U.uPena.value = 1;

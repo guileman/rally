@@ -52,7 +52,7 @@
   var suListo = /* @__PURE__ */ new Map();
   async function suLienzo(clase, S) {
     const k = clase + ":" + S + ":" + (PK.info || "");
-    if (!suListo.has(k)) suListo.set(k, (clase === "erosion" ? suErosion(S) : suHacer(clase, S)).then((U) => {
+    if (!suListo.has(k)) suListo.set(k, (clase.startsWith("monte") ? suMonte(clase, S) : clase === "erosion" ? suErosion(S) : suHacer(clase, S)).then((U) => {
       const D = new Uint8ClampedArray(S * S * 4), G = new Uint8Array(S * S);
       for (let p = 0; p < G.length; p++) D[p * 4] = U.F[p * 3], D[p * 4 + 1] = U.F[p * 3 + 1], D[p * 4 + 2] = U.F[p * 3 + 2], D[p * 4 + 3] = 255, G[p] = Math.max(0, Math.min(255, U.M[p] * 255));
       return { im: new ImageData(D, S, S), G };

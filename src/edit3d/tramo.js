@@ -70,7 +70,7 @@
     }).sort((p, q) => q.at - p.at)[0] || null;
   }
   var tmPuntos = (s) => [...s.items.map((t) => [t.x, t.z]), ...(s.bor || []).map((t) => [t.x, t.z]), ...[...s.tz || [], ...s.pt || []].flatMap((T) => T.p)];
-  var tmHay = (s) => !!s && !!(s.items.length || s.pista || s.piedras || (s.tz || []).length || (s.pt || []).length || (s.bor || []).length);
+  var tmHay = (s) => !!s && !!(s.items.length || s.pista || s.piedras || (s.tz || []).length || (s.pt || []).length || (s.bor || []).length || s.cie);
   /** "3D: 34 objetos, relieve, pintura, pavimento nuevo" */
   function tmResumen(s) {
     if (!tmHay(s)) return "";
