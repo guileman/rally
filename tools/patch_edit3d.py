@@ -29,6 +29,7 @@ def leer_js():
     js += open(os.path.join(ROOT, "src/edit3d/suelo.js"), encoding="utf-8").read()
     js += open(os.path.join(ROOT, "src/edit3d/cielo.js"), encoding="utf-8").read()
     js += open(os.path.join(ROOT, "src/edit3d/rocas.js"), encoding="utf-8").read()
+    js += open(os.path.join(ROOT, "src/edit3d/auto.js"), encoding="utf-8").read()
     js += open(os.path.join(ROOT, "src/edit3d/rio.js"), encoding="utf-8").read()
     assert js.count("__ED3_PRE__") == 1
     return js.replace("__ED3_PTX__", json.dumps(V["tex"])).replace("__ED3_PRE__", json.dumps(pre, ensure_ascii=False))
@@ -85,12 +86,13 @@ rep("""<option value="0">Ripio</option><option value="1">Tierra</option></select
 rep("    t.value = String(settings.roadSurface | 0);\n", "    t.value = String(settings.roadSurface | 0);\n    try {\n      const p = localStorage.getItem(\"rbrte.pista\");\n      CM[p] && (t.value = p);\n    } catch {\n    }\n")
 rep("      settings.roadSurface = parseInt(t.value, 10) || 0;\n", "      const cm = CM[t.value];\n      settings.roadSurface = cm ? cm.surf === 1 ? 1 : 0 : parseInt(t.value, 10) || 0;\n      try {\n        cm ? localStorage.setItem(\"rbrte.pista\", t.value) : localStorage.removeItem(\"rbrte.pista\");\n      } catch {\n      }\n")
 # pintura en el sombreador del terreno
-rep("      tLayB: { value: texs.layB },\n", "      tLayB: { value: texs.layB },\n      tPint: { value: ED3_T0() },\n      tPLay: { value: ED3_T1() },\n      uPint: { value: new Vector4() },\n      uPSc: { value: new Array(32).fill(0.3) },\n      uPena: { value: 0 },\n      tCer: { value: ED3_T0() },\n      uCer: { value: new Vector4() },\n      uCerS: { value: 0 },\n      uCinta: { value: new Vector2() },\n")
+rep("      tLayB: { value: texs.layB },\n", "      tLayB: { value: texs.layB },\n      tPint: { value: ED3_T0() },\n      tPLay: { value: ED3_T1() },\n      uPint: { value: new Vector4() },\n      uPSc: { value: new Array(32).fill(0.3) },\n      uPFo: { value: new Array(32).fill(0) },\n      uPena: { value: 0 },\n      tCer: { value: ED3_T0() },\n      uCer: { value: new Vector4() },\n      uCerS: { value: 0 },\n      uCinta: { value: new Vector2() },\n")
 rep("  function makeCoarseSampler(c) {\n", "  var ED3_T0 = () => { const t = new DataTexture(new Uint8Array(4), 1, 1, RGBAFormat); t.needsUpdate = true; return t; }, ED3_T1 = () => { const t = new DataArrayTexture(new Uint8Array(4), 1, 1, 1); t.needsUpdate = true; return t; };\n  function makeCoarseSampler(c) {\n")
-rep("uniform sampler2D tAlb, tSplat, tAux;\nuniform highp sampler2DArray tLayA, tLayB;\n", "uniform sampler2D tAlb, tSplat, tAux;\nuniform highp sampler2DArray tLayA, tLayB, tPLay;\nuniform highp sampler2D tPint;\nuniform vec4 uPint;\nuniform float uPSc[32];\nuniform float uPena;\nuniform sampler2D tCer;\nuniform vec4 uCer;\nuniform float uCerS;\nuniform vec2 uCinta;\n")
+rep("uniform sampler2D tAlb, tSplat, tAux;\nuniform highp sampler2DArray tLayA, tLayB;\n", "uniform sampler2D tAlb, tSplat, tAux;\nuniform highp sampler2DArray tLayA, tLayB, tPLay;\nuniform highp sampler2D tPint;\nuniform vec4 uPint;\nuniform float uPSc[32];\nuniform float uPFo[32];\nuniform float uPena;\nuniform sampler2D tCer;\nuniform vec4 uCer;\nuniform float uCerS;\nuniform vec2 uCinta;\n")
 # las laderas se ven de roca a partir de los 48 grados; a los 60, roca pura (suelo.js) con su color propio
 rep("max(smoothstep(0.82, 0.62, Ng.y), smoothstep(0.25, 0.75, AUX.a))", "max(smoothstep(0.68, 0.5, Ng.y), smoothstep(0.25, 0.75, AUX.a))")
 rep("  diffuseColor.rgb = col;\n  tRough = mix(0.92", """  float pinK = 0.0, pinE = 0.0;
+  vec3 fotoC = macro;
   if (uCerS > 0.0) {
     // cerros lejanos: monte visto de lejos, con la sombra de las copas ya dibujada
     float ce = texture2D(tCer, (xz - uCer.xy) * uCer.zw).r * (1.0 - roadAll);
@@ -129,7 +131,10 @@ rep("  diffuseColor.rgb = col;\n  tRough = mix(0.92", """  float pinK = 0.0, pin
       if (e.x < 0 || e.y < 0 || e.x >= ps.x || e.y >= ps.y) continue;
       vec4 tq = texelFetch(tPint, e, 0); vec2 t = i < 4 ? tq.rg : tq.ba;
       float w = t.g * (o.x == 1 ? pf.x : 1.0 - pf.x) * (o.y == 1 ? pf.y : 1.0 - pf.y);
-      if (w > 0.0) { int id = int(t.r * 255.0 + 0.5); float s = uPSc[id]; if (s < 0.0) { ps1 += w * cin; w *= 1.0 - cin; s = -s; } pc4 += w * textureGrad(tPLay, vec3(q * s, float(id)), qx * s, qy * s); pw += w; }
+      if (w > 0.0) { int id = int(t.r * 255.0 + 0.5); float s = uPSc[id]; if (s < 0.0) { ps1 += w * cin; w *= 1.0 - cin; s = -s; } vec4 tx = textureGrad(tPLay, vec3(q * s, float(id)), qx * s, qy * s);
+        // texturas automáticas: el dibujo es de la textura y el color, en su mayor parte, el de la foto en ese lugar
+        if (uPFo[id] > 0.0) tx.rgb *= mix(vec3(1.0), clamp(fotoC / max(textureLod(tPLay, vec3(0.5, 0.5, float(id)), 12.0).rgb, vec3(0.02)), 0.25, 2.5), uPFo[id]);
+        pc4 += w * tx; pw += w; }
     }
     if (pw > 0.0) {
       vec3 pc = pc4.rgb / pw;

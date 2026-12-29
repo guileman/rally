@@ -415,7 +415,16 @@
     let roadMesh = null;
     if (o.roadMesh !== false) {
       // sección real: cada columna copia la altura del simulador; el borde se clava en el terreno
-      const lado = Math.max(4, Math.round(W2 / 0.62)), M = 2 * lado + 1, ds = Math.max(0.75, L * M * 2 / 26e4), ns = Math.max(2, Math.ceil(L / ds) + 1), v = [], f = [], uvm = [];
+      const lado = Math.max(4, Math.round(W2 / 0.62)), LA = Array.from({ length: 2 * lado + 1 }, (q, m) => -W2 + 2 * W2 * m / (2 * lado));
+      if (road.sup) {
+        // con asfalto se agregan columnas en el borde de la cinta, al pie del escalón y donde la textura se espeja
+        for (const e of [hw - 0.02, hw + 0.24, hw + CM_BORDE]) for (const q of [-1, 1]) {
+          const m = LA.findIndex((x) => Math.abs(x - q * e) < 0.12 && Math.abs(x) < W2 - 0.01);
+          m < 0 ? LA.push(q * e) : LA[m] = q * e;
+        }
+        LA.sort((a, b) => a - b);
+      }
+      const M = LA.length, ds = Math.max(0.75, L * M * 2 / 26e4), ns = Math.max(2, Math.ceil(L / ds) + 1), v = [], f = [], uvm = [];
       const mic = typeof world.groundHeight === "function" ? (x, z) => {
         let a = 0;
         for (const [p, q] of [[0, 0], [0.3, 0], [-0.3, 0], [0, 0.3], [0, -0.3]]) a += world.groundHeight(x + p, z + q) - hf(x + p, z + q);
@@ -425,7 +434,7 @@
         const s = Math.min(L, k * L / (ns - 1)), p = at(s), t = tang(s), nxv = -t[1], nzv = t[0], ri = Math.min(road.n - 1, Math.round(s / road.ds));
         const pu = puentes.length && puentes.some((q) => ri >= q.i0 && ri <= q.i1), t2 = tang(Math.min(L, s + 2)), t1 = tang(Math.max(0, s - 2)), giro = Math.asin(Math.max(-1, Math.min(1, t1[0] * t2[1] - t1[1] * t2[0]))) / 4, Rm = Math.abs(giro) > 1e-3 ? 0.9 / Math.abs(giro) : 1e9;
         for (let m = 0; m < M; m++) {
-          let off = -W2 + 2 * W2 * m / (M - 1);
+          let off = LA[m];
           const o1 = off, a = Math.abs(off);
           if (a > Rm && off * giro > 0) off = Math.sign(off) * Rm;
           const x = p.x + nxv * off, z = p.z + nzv * off;
@@ -500,7 +509,7 @@
     let bFile = null, nB = 0, fuera = () => false;
     if (typeof ed3Load === "function") {
       await ed3Load(world);
-      if (ed3Bor().length) fuera = ed3Quitado; // borrado con la brocha del editor 3D
+      if (ed3Bor().length || ed3.au.arb) fuera = ed3Quitado; // borrado con la brocha del editor 3D
     }
     if (o.buildings !== false && world.buildings && world.buildings.length) {
       const arr = [];

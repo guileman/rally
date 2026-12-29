@@ -444,7 +444,7 @@
   /** Tipos de pista usados con la brocha: [id de la pintura, tipo]. */
   var cmPintados = () => {
     const M = ed3.world && ed3.world.__pt;
-    return M ? M.refs.map((q, i) => [i, q]).filter((q) => CM[q[1]] && ed3.pt.some((T) => T.q === q[1])) : [];
+    return M ? M.refs.map((q, i) => [i, q]).filter((q) => CM[q[1]] && (ed3.pt.some((T) => T.q === q[1]) || auPista(q[1]).length)) : [];
   };
   function cmMapas(t) {
     return t.map = t.map || t.cv.map((c) => {

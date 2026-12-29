@@ -1382,6 +1382,18 @@ class _Pintura:
         n4 = vi.reshape(-1, 4)
         W = np.stack([sum(np.where(q == k, w, 0) for q, w in C) for k in ids])   # [textura, vértice]
         tir = np.array([bool(self.tex[k].get("tiras")) for k in ids])
+        ban = np.array([bool(self.tex[k].get("banq")) for k in ids])
+        asf = np.zeros(len(co), bool)
+        if uv_tira is not None and ban.any() and tir.any():
+            # la cinta de asfalto ya trae su borde de ripio dibujado: ahí no se le mezcla el de la banquina
+            k = W[tir].argmax(0)
+            t0 = np.nonzero(tir)[0][k]
+            f = np.nonzero(W[t0, np.arange(W.shape[1])] + W[ban].sum(0) > 0.5)[0]
+            W[t0[f], f] += W[ban][:, f].sum(0)
+            W[np.ix_(np.nonzero(ban)[0], f)] = 0
+            asf[f] = True
+        elif uv_tira is not None and ban.any() and limpio is not None:
+            W[ban] = 0   # la pista de todo el tramo ya trae su borde
         if not self.P.get("file2"):
             W[tir] = _escalon(0.15, 0.6, W[tir])
         fw = W[:, n4].sum(-1)
@@ -1389,7 +1401,7 @@ class _Pintura:
         hay = fw.max(0) > 0.05
         if banquina is not None:
             # en el borde manda la tierra que se funde con el campo
-            hay &= fw.max(0) > banquina[n4].sum(1)
+            hay &= (fw.max(0) > banquina[n4].sum(1)) | asf[n4].all(1)
             # dos filas más de caras con peso 0: la unión entre materiales, que baja el peso, cae afuera y no se come el bache
             libre = ~hay & (fw.max(0) <= 0.05) & (banquina[n4].max(1) < 0.02)
             for k in np.nonzero(tir)[0]:
@@ -1467,6 +1479,11 @@ class _Pintura:
             if self.tex[k].get("sigue"):
                 m0 = np.maximum(np.array(self.tex[k]["color"], np.float32), 0.02)
                 pr += Wv[n][:, None] * (np.clip(c[:, :3], 0, 1) - np.clip(_revelar(m0) / m0, 0, 1))
+            # texturas automáticas: el dibujo es de la textura y el color, el de la foto en ese punto
+            elif self.tex[k].get("foto"):
+                f = float(self.tex[k]["foto"])
+                p0 = _revelar(np.array(self.tex[k].get("color", (1, 1, 1))) * cl) / cl
+                pr += Wv[n][:, None] * f * (np.clip(c[:, :3], 0, 1) - p0)
         if limpio is not None:
             # en las caras pintadas la segunda textura ya no es la tierra: lo que no tapa la pintura es la pista, con su tinte
             c[h4, :3] = limpio[h4]
@@ -1685,9 +1702,10 @@ def suelo_fino(d, J, bloques, camino):
         if modelo:
             # cada tramo ocupa un número entero de filas de la malla, para que la unión caiga justo en una fila
             n4 = vi.reshape(-1, 4)
-            ds = float(np.median(np.diff(np.unique(np.round(uv[:, 1], 2)))))
-            ds = float(uv[:, 1].max()) / max(1, round(float(uv[:, 1].max()) / ds))
-            fil = np.rint(uv[:, 1] / ds).astype(np.int64)
+            # todos los puntos de una fila comparten el avance: se numeran las filas (dividir por el paso saltea una en tramos largos)
+            filas, fil = np.unique(uv[:, 1], return_inverse=True)
+            fil = fil.ravel().astype(np.int64)
+            ds = float(filas[-1]) / max(1, len(filas) - 1)
             por = max(2, round(modelo["metros"] / ds))
             bloque = fil[n4].min(1) // por
             orden = np.array([int(x) for x in modelo["orden"]], np.int32)

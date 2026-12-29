@@ -112,7 +112,7 @@
   /** Lo esculpido con las brochas más el cauce de los ríos. */
   function ed3Delta(x, z) {
     const w = ed3.world;
-    return w ? rlLee(w.__rl, x, z) + (w.__rio ? rlLee(w.__rio, x, z) : 0) : 0;
+    return w ? rlLee(w.__rl, x, z) + (w.__rio ? rlLee(w.__rio, x, z) : 0) + (w.__cr ? rlLee(w.__cr, x, z) : 0) : 0;
   }
   function rlLee(G, x, z) {
     if (!G || !G.size) return 0;
@@ -341,7 +341,11 @@
       if (T.f !== "baches" && T.f !== "aflora" && (CM[T.q] || ED3_ROCAS.has(T.f))) v = rlSS(0.15, 0.6, v);
       v = Math.round(v * (T.a == null ? 1 : T.a) * 255);
       if (v <= 0) continue;
-      ptPon(M.a, (j * M.nx + i) * 4, id, v);
+      const o = (j * M.nx + i) * 4, au = ed3.world.__au;
+      // quitar pintura devuelve lo que hay por defecto en ese lugar
+      if (!id && au) {
+        if (v > 127) for (let q = 0; q < 4; q++) M.a[o + q] = au[o + q];
+      } else ptPon(M.a, o, id, v);
     }
     return true;
   }
@@ -351,11 +355,23 @@
     if (!M) return null;
     const i = Math.floor((x - M.x0) / M.c), j = Math.floor((z - M.z0) / M.c);
     if (i < 0 || j < 0 || i >= M.nx || j >= M.nz) return null;
-    const o = (j * M.nx + i) * 4, k = M.a[o + 3] > M.a[o + 1] ? o + 2 : o;
-    return M.a[k + 1] ? [M.a[k], M.a[k + 1] / 255] : null;
+    const o = (j * M.nx + i) * 4, fo = (q) => M.a[q + 1] && (ED3_PAL[M.refs[M.a[q]]] || {}).foto ? 0 : M.a[q + 1], k = fo(o + 2) > fo(o) ? o + 2 : o;
+    // lo pintado solo, según la foto, no cuenta: no cambia el agarre ni saca el pasto
+    return fo(k) ? [M.a[k], M.a[k + 1] / 255] : null;
   }
   /** Imagen repetible de una textura de la paleta (o de la biblioteca), como lienzo de S px. */
   async function ptLienzo(ref, S) {
+    const cv = await ptLienzo0(ref, S), P = ED3_PAL[ref];
+    if (P && P.col) {
+      // mismo dibujo, llevado a otro color medio
+      const cx = cv.getContext("2d"), im = cx.getImageData(0, 0, S, S), D = im.data, m = [0, 0, 0];
+      for (let p = 0; p < D.length; p += 4) for (let c = 0; c < 3; c++) m[c] += D[p + c] / (S * S);
+      for (let p = 0; p < D.length; p += 4) for (let c = 0; c < 3; c++) D[p + c] *= P.col[c] / Math.max(1, m[c]);
+      cx.putImageData(im, 0, 0);
+    }
+    return cv;
+  }
+  async function ptLienzo0(ref, S) {
     const cv = document.createElement("canvas"), P = ED3_PAL[ref], cx = (cv.width = cv.height = S, cv.getContext("2d"));
     if (CM[ref]) {
       // solo se ve por debajo de la cinta, en la transición
@@ -446,7 +462,7 @@
       U.tPLay.value = ed3.pl.t;
       U.uPena.value = 1;
     });
-    if (!M || !ed3.pt.length && !ed3.rio.length) {
+    if (!M || !ed3.pt.length && !ed3.rio.length && !ed3.world.__au) {
       U.uPint.value.w = 0;
       ed3.cmSig && cmVista();
       return;
@@ -462,6 +478,7 @@
     for (let i = 1; i < M.refs.length; i++) {
       const m = ptMetros(M.refs[i]);
       U.uPSc.value[i] = (CM[M.refs[i]] ? -1 : 1) / m;
+      U.uPFo.value[i] = (ED3_PAL[M.refs[i]] || {}).foto ? ed3.au.tinte : 0;
       const k = M.refs[i] === "c_bache" ? "c_bache" + ed3.pista : M.refs[i];
       if (ed3.pl.r[i] === k) continue;
       ed3.pl.r[i] = k;
@@ -552,7 +569,7 @@
     if (rr || rz && ed3.rio.length || jp !== (w.__jp || "[]")) {
       w.__jr = jr;
       w.__jp = jp;
-      if (w.__pt) w.__pt.a.fill(0);
+      if (w.__pt) w.__au ? w.__pt.a.set(w.__au) : w.__pt.a.fill(0);
       riPintar();
       for (const T of ed3.pt) if (T.f === "foto") rfPinta(T);
       else for (const p of T.p) ptPunto(T, p[0], p[1]);
@@ -680,7 +697,7 @@
   /** Mapa de pintura para el .zip */
   async function ptExport(files, J, tx) {
     const M = ed3.world.__pt;
-    if (!M || !ed3.pt.length && !ed3.rio.length) return 0;
+    if (!M || !ed3.pt.length && !ed3.rio.length && !ed3.world.__au) return 0;
     const us = new Set();
     for (let i = 0; i < M.a.length; i += 2) M.a[i + 1] > 8 && us.add(M.a[i]);
     if (!us.size) return 0;
@@ -701,7 +718,7 @@
       }
       const P = ED3_PAL[ref], t = P ? null : await tx(ref);
       if (!P && !t) continue;
-      const cv = await ptLienzo(ref, S), cx = cv.getContext("2d"), im = cx.getImageData(0, 0, S, S), D = im.data, m = [0, 0, 0], n = P ? ref.slice(2) : "u" + i;
+      const cv = await ptLienzo(ref, S), cx = cv.getContext("2d"), im = cx.getImageData(0, 0, S, S), D = im.data, m = [0, 0, 0], n = P ? P.arch || ref.slice(2) : "u" + i;
       const masc = await ptMasc(ref, S, D);
       for (let p2 = 0; p2 < D.length; p2 += 4) for (let c = 0; c < 3; c++) m[c] += D[p2 + c];
       for (let c = 0; c < 3; c++) m[c] = Math.max(8, m[c] / (S * S));
@@ -711,7 +728,7 @@
       cx.putImageData(im, 0, 0);
       const b = await new Promise((ok) => cv.toBlob(ok, "image/jpeg", 0.92)), f = "texturas/pintura_" + n + ".jpg", fm = "texturas/mascp_" + n + ".jpg";
       files.push({ name: f, data: new Uint8Array(await b.arrayBuffer()) }, { name: fm, data: await expGris(masc, S) });
-      lista.push({ id: i, nombre: P ? n : t.nombre, file: f, metros: P ? P.metros : t.metros, suelo: P ? P.suelo : t.suelo, masc: fm, ...P && P.su ? { proc: true, doble: true } : {}, color: m.map((x) => +(x / 255 / cl).toFixed(4)) });
+      lista.push({ id: i, nombre: P ? n : t.nombre, file: f, metros: P ? P.metros : t.metros, suelo: P ? P.suelo : t.suelo, masc: fm, ...P && P.foto ? { foto: ed3.au.tinte } : {}, ...P && P.banq ? { banq: true } : {}, ...P && P.su ? { proc: true, doble: true } : {}, color: m.map((x) => +(x / 255 / cl).toFixed(4)) });
     }
     J.pintura = { file: "pintura.png", file2: "pintura_2.png", nx: M.nx, nz: M.nz, paso: M.c, x0: M.x0, z0: M.z0, lista };
     return lista.length;

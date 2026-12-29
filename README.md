@@ -19,6 +19,7 @@ Tocá **Generar circuito** y después **Editar en 3D** (o **Conducir**). El circ
 - **Insertar y mover** objetos propios (`.glb`, `.fbx`, `.obj`, `.stl`), con tamaño real y colisión.
 - **Biblioteca incluida** de árboles, arbustos, pastos y rocas (12 a 560 triángulos), más una versión lejana de cada uno (4 a 40 triángulos, una sola textura) para cubrir cerros (fotos de [ambientCG](https://ambientcg.com), CC0; se arman con `tools/vegetacion`).
 - **Suelo por ruido** (`src/edit3d/suelo.js`): tierra, pasto, bosque y roca en mosaicos de 8 m; las laderas de más de 60° salen de roca. Rocas que asoman en el camino con la brocha de relieve.
+- **Automático según la foto** (`src/edit3d/auto.js`): texturas del terreno por clase y distancia al camino, árboles donde hay copas, y cruces de caminos. Asfalto o ripio por tramo con su perfil (`tools/patch_camino.py`).
 - **Rocas según la foto satelital** (`src/edit3d/rocas.js`): detecta afloramientos por contraste fino y color, y deduce su forma de las luces y sombras. Se borran con brocha las que sobren.
 - **Erosión por agua** (`src/edit3d/relieve.js`): cárcavas, surcos, cauces, barrancas y cerros con quebradas que siguen el trazo de la brocha, con su tierra erosionada. Brocha de vegetación de un tipo o de varios al azar, con proporciones.
 - **Ríos** (`src/edit3d/rio.js`): trazo por nodos que talla el cauce, pinta el lecho, pone agua animada (Water Object de RBR), rápidos, vados con salpicadura y piedras al azar de la biblioteca.
