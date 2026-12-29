@@ -1098,6 +1098,29 @@ def _sombra_objetos(V, x0, y0, px, sol):
         V[j, i] *= 1 - m
 
 
+def _luz_global(d, J, x0, y0, px, W, Hh):
+    """Luz indirecta calculada en el editor (cielo que se ve + rebotes, con su color). Devuelve (intensidad, color) por píxel, con 1 =
+    campo abierto, o None. Las cuatro celdas vecinas se promedian según la distancia."""
+    G = J.get("luzGlobal")
+    if not G or not os.path.isfile(os.path.join(d, G["file"])):
+        return None
+    A = np.fromfile(os.path.join(d, G["file"]), np.uint8)
+    if A.size != G["nx"] * G["ny"] * 3:
+        return None
+    A = A.reshape(G["ny"], G["nx"], 3).astype(np.float32) / G["plano"]
+    fx = np.clip((x0 + (np.arange(W) + 0.5) * px - G["xMin"]) / G["celda"] - 0.5, 0, G["nx"] - 1.001)
+    fy = np.clip((G["yMax"] - (y0 + (np.arange(Hh) + 0.5) * px)) / G["celda"] - 0.5, 0, G["ny"] - 1.001)
+    i, j = fx.astype(int), fy.astype(int)
+    u, v = (fx - i).astype(np.float32)[None, :, None], (fy - j).astype(np.float32)[:, None, None]
+    C = np.empty((Hh, W, 3), np.float32)
+    for a in range(0, Hh, 512):
+        q, k = j[a:a + 512], v[a:a + 512]
+        C[a:a + 512] = (A[q][:, i] * (1 - u) + A[q][:, i + 1] * u) * (1 - k) + (A[q + 1][:, i] * (1 - u) + A[q + 1][:, i + 1] * u) * k
+    L = C @ np.array([0.3, 0.6, 0.1], np.float32)
+    C /= np.maximum(L, 0.05)[..., None]
+    return L, C
+
+
 def hornear_luz(d, J, bloques, camino, sol_ob):
     """Textura de luz de todo el suelo (canal "Shadow Texture" de RBR): sol, sombras, oclusión y curvatura. Además ajusta el
     tinte por vértice: humedad en los bajos, polvo en las lomas, verdín en las caras a la sombra y desgaste en las aristas."""
@@ -1141,7 +1164,16 @@ def hornear_luz(d, J, bloques, camino, sol_ob):
     c2 = _caja_blur(Hs, max(2, round(4.5 / px))) - Hs
     ao = 1 - np.clip(c1 * 1.6, 0, 0.35) - np.clip(c2 * 0.45, 0, 0.35)
     filo = np.clip(-c1 * 1.4, 0, 0.14)
+    GI = _luz_global(d, J, x0, y0, px, W, Hh)
+    if GI is not None:
+        # el trazador del editor reemplaza a la oclusión estimada a gran escala; la fina (menos de 1 m) sigue siendo la de acá
+        ao = np.clip(GI[0], 0.3, 1.35) * (1 - np.clip(c1 * 1.6, 0, 0.35))
+        GI = GI[1]
     luz = 0.44 * ao + 0.56 * np.minimum(lam, 1.5) * vis + filo
+    if GI is not None:
+        # el color del rebote se nota donde no da el sol
+        t = np.clip(0.44 * ao / np.maximum(luz, 0.05), 0, 1) * 0.8
+        GI = 1 + (np.clip(GI, 0.6, 1.6) - 1) * t[..., None]
     # paredones a la sombra: reciben la luz del cielo y del suelo, no quedan negros
     pared = _escalon(0.7, 0.5, nz)
     luz = luz * (1 - pared) + np.maximum(luz, 0.4 + 0.3 * luz) * pared
@@ -1163,7 +1195,7 @@ def hornear_luz(d, J, bloques, camino, sol_ob):
     F = np.clip(luz * NIV + r.normal(0, 0.006, luz.shape), 0.22, 1).astype(np.float32)
     img = bpy.data.images.new("luz_suelo", W, Hh)
     p = np.ones((Hh, W, 4), np.float32)
-    p[:, :, :3] = F[..., None]
+    p[:, :, :3] = F[..., None] if GI is None else np.clip(F[..., None] * GI, 0, 1)
     img.pixels.foreach_set(p.ravel())
     del p
     img.filepath_raw = os.path.join(d, "texturas", "luz_suelo.png")
@@ -1205,6 +1237,7 @@ def hornear_luz(d, J, bloques, camino, sol_ob):
             u.location = (-700, 350)
             nt.links.new(u.outputs["UV"], ti.inputs["Vector"])
             nt.links.new(ti.outputs["Color"], sh.inputs["Shadow Texture"])
+    print("Luz global del editor: %s" % ("si, %d muestras" % J["luzGlobal"]["muestras"] if GI is not None else "no"))
     print("Luz horneada: %d x %d (%.2f m por píxel), %d sombras, %d materiales" % (W, Hh, px, len(SOMBRAS), len(hechos)))
 
 
@@ -1548,7 +1581,8 @@ class _Pintura:
                     if tb.get("tiras"):
                         b1, s1 = _arbol_tira(self.d, tb, v), "par_%s_%d" % (n1, v + 1)
                     else:
-                        s1 = "par_" + n1
+                        # la cinta y el terreno no comparten material: cada uno tiene sus coordenadas de textura
+                        s1 = ("par_" if uv1 == "UVsuelo" else "par_cinta_") + n1
                         b1 = niveles.trees.get(n1 + "_base")
                         if b1 is None:
                             b1 = niveles.trees[n1 + "_base"] = _arbol_textura(n1 + "_base", _imagen(self.d, tb["file"], n1 + "_base"), tb["suelo"])

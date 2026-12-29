@@ -615,6 +615,9 @@
       ed = await ed3Export(world, files, J);
       progress(0.9, "Cielo y cerros lejanos…");
       await ceExport(files, J);
+      progress(0.92, "Horneando la luz (rebotes y cielo)…");
+      await expYield();
+      if (!await lzExport(world, files, J)) LZ.si && warnings.push("No se pudo hornear la luz global en esta placa de video; en Blender se usa la luz simple.");
     }
     if (o.trackId > 0) J.trackId = o.trackId | 0;
     if (o.aspecto) J.aspecto = o.aspecto;
