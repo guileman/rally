@@ -126,16 +126,19 @@ rep("  diffuseColor.rgb = col;\n  tRough = mix(0.92", """  float pinK = 0.0, pin
     vec4 pc4 = vec4(0.0); float pw = 0.0, ps1 = 0.0;
     // cuánto tapa acá la cinta de la pista: los tipos de pista pintados (escala negativa) se ven en su propia cinta
     float cin = uCinta.x > 0.0 ? 1.0 - smoothstep(hw + 0.15, uCinta.x - 0.02, a) : 0.0;
+    // al lado de la cinta, el pavimento se filtra un poco entre texeles: ahí manda la banquina, si la hay
+    vec4 fl4 = vec4(0.0); float flw = 0.0; bool orilla = uCinta.x > 0.0 && a < hw + 2.6;
     for (int i = 0; i < 8; i++) {
       ivec2 o = ivec2(i & 1, (i >> 1) & 1), e = pb + o;
       if (e.x < 0 || e.y < 0 || e.x >= ps.x || e.y >= ps.y) continue;
       vec4 tq = texelFetch(tPint, e, 0); vec2 t = i < 4 ? tq.rg : tq.ba;
       float w = t.g * (o.x == 1 ? pf.x : 1.0 - pf.x) * (o.y == 1 ? pf.y : 1.0 - pf.y);
-      if (w > 0.0) { int id = int(t.r * 255.0 + 0.5); float s = uPSc[id]; if (s < 0.0) { ps1 += w * cin; w *= 1.0 - cin; s = -s; } vec4 tx = textureGrad(tPLay, vec3(q * s, float(id)), qx * s, qy * s);
+      if (w > 0.0) { int id = int(t.r * 255.0 + 0.5); float s = uPSc[id]; bool filt = s < 0.0 && orilla; if (s < 0.0) { ps1 += w * cin; w *= 1.0 - cin; s = -s; } vec4 tx = textureGrad(tPLay, vec3(q * s, float(id)), qx * s, qy * s);
         // texturas automáticas: el dibujo es de la textura y el color, en su mayor parte, el de la foto en ese lugar
         if (uPFo[id] > 0.0) tx.rgb *= mix(vec3(1.0), clamp(fotoC / max(textureLod(tPLay, vec3(0.5, 0.5, float(id)), 12.0).rgb, vec3(0.02)), 0.25, 2.5), uPFo[id]);
-        pc4 += w * tx; pw += w; }
+        if (filt) { fl4 += w * tx; flw += w; } else { pc4 += w * tx; pw += w; } }
     }
+    if (flw > 0.0) { float kf = smoothstep(0.01, 0.1, pw); pc4 += fl4 * (1.0 - kf); pw += flw * (1.0 - kf); ps1 += flw * kf; }
     if (pw > 0.0) {
       vec3 pc = pc4.rgb / pw;
       // la intensidad manda; el relieve de la textura solo la acentúa un poco: primero asoman las partes altas

@@ -340,10 +340,11 @@
     // -1: cada celda trae su propia división
     FI[0] = nf, FI[1] = -1;
     let fo = 2;
+    const tapa = suya && typeof cxTapa === "function" && (world.__cxS || []).some((S) => S.sup === "asfalto") ? cxTapa : () => false;
     const W1 = cinta ? W2 - 1 : 0, alt = (x, z) => {
       const h = hf(x, z);
       // debajo de la cinta de la pista el terreno se hunde para no asomar
-      return W1 > 0 && cerca(x, z) < W1 ? (sunk++, h - 0.3) : h;
+      return W1 > 0 && (cerca(x, z) < W1 || tapa(x, z, 0.55)) ? (sunk++, h - 0.3) : h;
     };
     // las esquinas son las mismas para las cuatro celdas que se tocan
     const esq = (i, j) => nEn(i - 1, j - 1) > 1 && nEn(i, j - 1) > 1 && nEn(i - 1, j) > 1 && nEn(i, j) > 1 ? alt(b.xMin + i * dx, b.zMin + j * dz) : H[j * nx + i];
@@ -444,6 +445,8 @@
           else {
             y = hf(x, z) + 0.025 + (a < hw ? mic(x, z) : 0);
             if (a > W1 - 0.3) y = Math.max(y, malla(x, z) + 0.02);
+            // por acá pasa el asfalto que sigue de largo: la pista queda debajo
+            if (tapa(x, z, 0.3)) y -= 0.06;
           }
           v.push(expR3(x), expR3(-z), expR3(y));
           uvm.push(expR3(o1), expR3(s));
@@ -454,7 +457,7 @@
         }
         if ((k & 127) === 0) await expYield();
       }
-      roadMesh = { file: "camino.json", vertices: v.length / 3, quads: f.length / 4 };
+      roadMesh = { file: "camino.json", vertices: v.length / 3, quads: f.length / 4, filas: ns };
       files.push({ name: "camino.json", data: new TextEncoder().encode(JSON.stringify({ v, f, uv: uvm })) });
     }
     // ---- driveline (extendida antes del inicio y después de la llegada)
@@ -596,7 +599,7 @@
       terrain: { file: "terreno_alturas.f32", fino: "terreno_fino.bin", celdasFinas: nf, carasFinas: caras, dtype: "float32 little-endian", nx, nz, dx: expR3(dx), dy: expR3(dz), xMin: expR3(b.xMin), yMax: expR3(-b.zMin), rowOrder: "fila 0 = norte", blockCells, minZ: expR3(H.reduce((a, c) => Math.min(a, c), 1 / 0)), maxZ: expR3(H.reduce((a, c) => Math.max(a, c), -1 / 0)) },
       texture: texInfo,
       surfaceMap: { file: "superficies_color.png", width: sw, height: sh, legend: EXP_SURF.map((s, i) => ({ id: i, name: s[0], nombre: s[1], rgb: s[2] })) },
-      road: { length: expR3(LT), halfWidth: hw, shoulder, closed, tipo: world.options && world.options.roadSurface === SURF.DIRT ? "DIRT" : "GRAVEL" },
+      road: { length0: expR3(L), length: expR3(LT), halfWidth: hw, shoulder, closed, tipo: world.options && world.options.roadSurface === SURF.DIRT ? "DIRT" : "GRAVEL" },
       roadMesh,
       sueloFino: suelo,
       driveline: { points: pts, spacing: DS, extensionBefore: PRE, extensionAfter: POST, events },

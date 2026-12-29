@@ -895,7 +895,49 @@ def _eje_camino(d, J):
         return None
     R = cargar_json(d, J["roadMesh"]["file"])
     u, v = np.abs(np.array(R["uv"], np.float32).reshape(-1, 2)[:, 0]), np.array(R["v"], np.float32).reshape(-1, 3)[:, :2]
-    return v[u <= max(0.35, float(u.min()) + 0.01)]
+    v = v[u <= max(0.35, float(u.min()) + 0.01)]
+    for q in cargar_json(d, J["ramales"]) if J.get("ramales") else []:
+        w = np.abs(np.array(q["uv"], np.float32).reshape(-1, 2)[:, 0] - 0.5)
+        v = np.concatenate([v, np.array(q["v"], np.float32).reshape(-1, 3)[w <= float(w.min()) + 0.01][:, :2]])
+    return v
+
+
+RAMALES = []
+
+
+def construir_ramales(d, J, col):
+    """Asfaltos que siguen de largo o cruzan la pista: cada uno es una cinta con las texturas de pista, apoyada en el suelo."""
+    if not J.get("ramales"):
+        return
+    for n, q in enumerate(cargar_json(d, J["ramales"])):
+        v, f = np.array(q["v"], np.float32).reshape(-1, 3), np.array(q["f"], np.int32).reshape(-1, 4)
+        # cara hacia arriba
+        a = v[f]
+        if (np.cross(a[:, 1] - a[:, 0], a[:, 2] - a[:, 0])[:, 2]).sum() < 0:
+            f = f[:, ::-1]
+        me = bpy.data.meshes.new("camino_ramal_%d" % (n + 1))
+        me.from_pydata(v.tolist(), [], f.tolist())
+        me.update()
+        co, vi = _coords(me)
+        _capa(me, "UVpista", np.array(q["uv"], np.float32).reshape(-1, 2)[vi])
+        m0 = np.array(q["tira"]["color"], np.float32)
+        c = np.zeros((len(vi), 4), np.float32)
+        c[:, :3] = (np.clip(_revelar(m0) / np.maximum(m0, 0.02), 0, 1) * (0.92 + 0.16 * _manchas(co[:, 0], co[:, 1], 9))[:, None])[vi]
+        _tinte(me, _tope4(c))
+        t = np.array(q["t"], np.int32)
+        for i in np.unique(t):
+            me.materials.append(_material_suelo("rbr_ramal_%d_%d" % (n + 1, i + 1), _arbol_tira(d, q["tira"], int(i)), "UVpista"))
+            t[np.array(q["t"]) == i] = len(me.materials) - 1
+        me.polygons.foreach_set("material_index", t)
+        ob = crear_objeto(me.name, me, col, None)
+        ob["rbr_tipo"] = "camino"
+        RAMALES.append(ob)
+    print("Asfaltos que cruzan o siguen de largo: %d" % len(RAMALES))
+
+
+def _tope4(c):
+    c[:, :3] = np.clip(c[:, :3], 0, 1)
+    return c
 
 
 def _lejos(eje, X, Y, tope):
@@ -1067,7 +1109,7 @@ def hornear_luz(d, J, bloques, camino, sol_ob):
     lado = max(LX, LY)
     W = Hh = 4096 if lado > 420 else 2048
     px = lado / W
-    obs = list(bloques) + ([camino] if camino is not None else [])
+    obs = list(bloques) + ([camino] if camino is not None else []) + RAMALES
     H = _alturas_raster(obs, x0, y0, px, W, Hh)
     v = sol_ob.matrix_world.to_quaternion() if sol_ob.matrix_world.to_euler()[0] else sol_ob.rotation_euler.to_quaternion()
     from mathutils import Vector
@@ -2717,6 +2759,13 @@ def main():
         FALLAS.append("suelo fino: %r" % e)
     if not fino:
         configurar_superficies(d, J, camino)
+    else:
+        try:
+            construir_ramales(d, J, col)
+        except Exception as e:
+            import traceback
+            traceback.print_exc()
+            FALLAS.append("cruces de asfalto: %r" % e)
     for paso, fn in (("texturas", lambda: aplicar_texturas(d, J, bloques, camino, piedras, fino)), ("objetos", lambda: construir_objetos(d, J, col)), ("ríos", lambda: construir_rios(d, J, col))):
         try:
             fn()

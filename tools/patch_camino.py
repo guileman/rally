@@ -116,12 +116,35 @@ r('''    ui.nodeBox = h2(
       mv.setNodeAttrs(i2, a);
     } }, h2("option", { value: "", text: "Sigue igual" }), h2("option", { value: "r", text: "Ripio / tierra" }), ["c_pav_nuevo", "c_pav_gastado", "c_pav_viejo", "c_pav_grava"].map((k) => h2("option", { value: k, text: "Asfalto: " + CM[k].nombre.replace("Pavimento ", "") })));
     ui.nodeSuTxt = h2("div", { class: "te-hint" });
+    // desvío: la pista cambia de superficie en este nodo y el asfalto continúa como otro camino
+    const desvio = (sale) => {
+      const i2 = mv.selected, su = caSuper(mv.path.map((p) => p.a), mv.closed);
+      if (i2 < 1 || i2 >= mv.path.length - 1) return say("Elegí un punto del medio del trazado, justo donde la pista deja o toma el asfalto.", "warn", 5e3);
+      const pone = (i, v) => mv.setNodeAttrs(i, { ...mv.path[i].a || {}, su: v });
+      if (sale) {
+        // lo que venía antes es asfalto, desde el último punto donde se eligió la superficie
+        if (su[i2 - 1] === "r") {
+          let k = i2 - 1;
+          while (k > 0 && !(mv.path[k].a && mv.path[k].a.su)) k--;
+          pone(k, "c_pav_gastado");
+        }
+        pone(i2, "r");
+      } else {
+        su[i2 - 1] !== "r" && !(mv.path[0].a && mv.path[0].a.su) && pone(0, "r");
+        su[i2] === "r" && pone(i2, "c_pav_gastado");
+      }
+      mv.select(i2);
+      zui.desvio({ lon: mv.path[i2].lon, lat: mv.path[i2].lat }, sale);
+    };
+    ui.nodeD1 = h2("button", { class: "te-btn small", text: "↗ Sale del asfalto", title: "La pista se va al ripio en este punto y el asfalto sigue de largo", onclick: () => desvio(true) });
+    ui.nodeD2 = h2("button", { class: "te-btn small", text: "↘ Entra al asfalto", title: "La pista viene del ripio y en este punto se suma a un asfalto que viene de otro lado", onclick: () => desvio(false) });
     ui.nodeBox = h2(
       "div",
       { style: "display:flex;flex-direction:column;gap:6px" },
       h2("div", { class: "te-sub", text: "Superficie desde este nodo" }),
       ui.nodeSu,
       ui.nodeSuTxt,
+      h2("div", { class: "te-row" }, ui.nodeD1, ui.nodeD2),
 ''')
 r('''      const forma = (at) => {
 ''', '''      const suN = suDe(i2);
@@ -355,5 +378,19 @@ r('''      ui.mapTools.firstChild.appendChild(ui.mTools.zonas);
 r('''        cardZ.sumInfo.textContent =''', '''        cardC.sumInfo.textContent = ((n) => n ? n + (n === 1 ? " camino" : " caminos") : "")(z.lista.filter(esCam).length);
         cardZ.sumInfo.textContent =''')
 r('''nt = z.lista.length - nv;''', '''nt = z.lista.length - nv - z.lista.filter(esCam).length;''')
+r('''        /** Reemplaza todo settings.zonas''', '''        /** Empieza a dibujar el asfalto que continúa, enganchado al nodo p. */
+        desvio(p, sale) {
+          startDraw("camino");
+          Z.drawing.pts.push({ lon: r7(p.lon), lat: r7(p.lat) });
+          Z.drawing.ext = { sup: "asfalto", ancho: +Math.max(2.5, Math.min(14, st.roadWidth)).toFixed(1) };
+          syncDraw();
+          say(sale ? "Ahora marcá por dónde sigue el asfalto: tocá un par de puntos y terminá con Enter." : "Ahora marcá de dónde viene el asfalto: tocá un par de puntos, alejándote de la pista, y terminá con Enter.", "ok", 9e3);
+          mv.requestRedraw();
+        },
+        /** Reemplaza todo settings.zonas''')
+r('''        L.push(z);
+        Z.drawing = null;''', '''        d.ext && Object.assign(z, d.ext, { nombre: z.nombre.replace("Cruce", "Asfalto que sigue") });
+        L.push(z);
+        Z.drawing = null;''')
 open(path, "w", encoding="utf-8").write(s)
 print("camino: OK")

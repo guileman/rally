@@ -550,14 +550,19 @@
   }
   /** Los tramos de la pista para el .zip. */
   async function cmExport(files, hw, id = ed3.pista) {
-    const P = CM[id], t = await cmTiras(id, 2048, hw), L = [];
+    // la misma pista con el mismo ancho se guarda una sola vez (la usan la pista y los cruces de asfalto)
+    const he = files.__cm = files.__cm || /* @__PURE__ */ new Map(), kh = id + ":" + hw;
+    if (he.has(kh)) return { ...he.get(kh) };
+    const ot = [...he.keys()].some((q) => q.startsWith(id + ":")) ? "_a" + Math.round(hw * 20) : "", P = CM[id], t = await cmTiras(id, 2048, hw), L = [];
     for (let i = 0; i < t.cv.length; i++) {
-      const b = await new Promise((ok) => t.cv[i].toBlob(ok, "image/jpeg", 0.93)), f = "texturas/pista_" + id.slice(2) + "_" + (i + 1) + ".jpg";
+      const b = await new Promise((ok) => t.cv[i].toBlob(ok, "image/jpeg", 0.93)), f = "texturas/pista_" + id.slice(2) + ot + "_" + (i + 1) + ".jpg";
       files.push({ name: f, data: new Uint8Array(await b.arrayBuffer()) });
       L.push(f);
     }
     cmCache.delete(cmClave(id, 2048, hw, CM_NV));
-    return { file: L[0], tiras: L, mapas: t.mapas, orden: cmOrden.slice(0, 512).join(""), ancho: +t.ancho.toFixed(3), nombre: P.nombre, metros: +t.largo.toFixed(3), suelo: P.suelo, piso: P.piso, otro: P.otro || null, color: t.color, ...t.tono && !ed3.pista ? { sigue: true } : {} };
+    const sal = { file: L[0], tiras: L, mapas: t.mapas, orden: cmOrden.slice(0, 512).join(""), ancho: +t.ancho.toFixed(3), nombre: P.nombre + (ot && " " + ot.slice(2)), metros: +t.largo.toFixed(3), suelo: P.suelo, piso: P.piso, otro: P.otro || null, color: t.color, ...t.tono && !ed3.pista ? { sigue: true } : {} };
+    he.set(kh, sal);
+    return { ...sal };
   }
   ed3.cmHacer = cmHacer;
   ed3.cmTiras = cmTiras;

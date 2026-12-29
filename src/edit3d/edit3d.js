@@ -606,6 +606,7 @@
     }
     ed3.gm = [];
     cmVista();
+    cxCintas();
     const w = ed3.world, r = w.road, mk = (P, U, I, C, map, off) => {
       const g = new BufferGeometry();
       g.setAttribute("position", new BufferAttribute(new Float32Array(P), 3));
@@ -1101,6 +1102,7 @@
     J.texturas = T;
     info.pintadas = await ptExport(files, J, tx);
     info.rios = await riExport(files, J);
+    if (J.roadMesh && J.roadMesh.filas) info.ramales = await cxExport(files, J, J.road.length0 / (J.roadMesh.filas - 1), world.heightNoMicro);
     const rk = ed3.items.filter((t) => t.k === "r"), vg = ed3.items.filter((t) => t.k === "v"), ob = ed3.items.filter((t) => t.k === "o");
     if (rk.length) {
       info.piedras = rk.length;
