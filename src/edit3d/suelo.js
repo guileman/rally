@@ -52,7 +52,7 @@
   var suListo = /* @__PURE__ */ new Map();
   async function suLienzo(clase, S) {
     const k = clase + ":" + S + ":" + (PK.info || "");
-    if (!suListo.has(k)) suListo.set(k, (SU_PASTOS[clase] ? suPasto(clase, S) : clase.startsWith("monte") ? suMonte(clase, S) : clase === "erosion" ? suErosion(S) : clase === "lecho" ? suLecho(S) : suHacer(clase, S)).then((U) => {
+    if (!suListo.has(k)) suListo.set(k, (SU_PASTOS[clase] ? suPasto(clase, S) : clase.startsWith("foto_") ? suFoto(clase, S) : clase.startsWith("monte") ? suMonte(clase, S) : clase === "erosion" ? suErosion(S) : clase === "lecho" ? suLecho(S) : suHacer(clase, S)).then((U) => {
       const D = new Uint8ClampedArray(S * S * 4), G = new Uint8Array(S * S);
       for (let p = 0; p < G.length; p++) D[p * 4] = U.F[p * 3], D[p * 4 + 1] = U.F[p * 3 + 1], D[p * 4 + 2] = U.F[p * 3 + 2], D[p * 4 + 3] = 255, G[p] = Math.max(0, Math.min(255, U.M[p] * 255));
       return { im: new ImageData(D, S, S), G };
@@ -125,6 +125,14 @@
       M[q] += H[p] * w;
     }
     return { F, M, S, m: C.m };
+  }
+  // mosaicos sacados de fotos propias con tools/pasto_foto.py
+  var SU_FOTO = __ED3_FOTO__;
+  async function suFoto(clase, S) {
+    const bin = Uint8Array.from(atob(SU_FOTO[clase]), (c) => c.charCodeAt(0)), D = await pkPx(new Blob([bin], { type: "image/webp" }), S), F = new Float32Array(S * S * 3), Y = new Float32Array(S * S);
+    for (let p = 0; p < S * S; p++) for (let c = 0; c < 3; c++) F[p * 3 + c] = D[p * 4 + c], Y[p] += D[p * 4 + c] / 765;
+    // sin mapa de altura: las hojas claras se toman como altas y la sombra, como hueco
+    return { F, M: suParejo(Y), S, m: 6 };
   }
   /** Tierra lavada por el agua: la de siempre, sin pasto, ocre, con costra clara donde se secó, arrastres y grietas finas. */
   async function suErosion(S) {

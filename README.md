@@ -27,7 +27,8 @@ Tocá **Generar circuito** y después **Editar en 3D** (o **Conducir**). El circ
 - **Cielo y cerros** (`src/edit3d/cielo.js`): nubes, neblina y distancia de dibujo para RBR; textura de monte visto de lejos que se aplica sola en los cerros, y botón que planta las crestas visibles desde el camino.
 - **Brochas** de piedras y vegetación, con mezclas de especies, y modo borrar.
 - **Camino:** armar largada y llegada con un botón; cinta, vallas y alambrado entre dos puntos marcados, siguiendo curvas y pendientes; o repetir un objeto a lo largo de la pista.
-- **Tipos de pista:** 4 ripios, 2 tierras y 4 pavimentos generados por ruido, de borde a borde, en 4 tramos salteados que empalman entre sí (`src/edit3d/pista.js`); cada uno con su piso físico en RBR.
+- **Tipos de pista:** 4 ripios, 3 tierras y 4 pavimentos generados por ruido, de borde a borde, en 4 tramos salteados que empalman entre sí (`src/edit3d/pista.js`); cada uno con su piso físico en RBR.
+- **Pasto de una foto propia:** `tools/pasto_foto.py` arma un mosaico sin costuras de 6 m con una foto tomada desde arriba (`src/edit3d/fotos`).
 - **Largada y llegada planas:** los tramos abiertos llevan 50 m de pista recta y a nivel antes de la largada y después de la llegada (`tools/patch_largada.py`).
 - **Objetos de rally:** 25 modelos propios (arcos, controles, vallas, fardos, público…), hechos con `tools/vegetacion/rally.py`.
 - **Texturas** propias para la pista, y las piedras.

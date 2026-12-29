@@ -32,6 +32,8 @@ def leer_js():
     js += open(os.path.join(ROOT, "src/edit3d/auto.js"), encoding="utf-8").read()
     js += open(os.path.join(ROOT, "src/edit3d/rio.js"), encoding="utf-8").read()
     assert js.count("__ED3_PRE__") == 1
+    F = {"foto_gramilla": base64.b64encode(open(os.path.join(ROOT, "src/edit3d/fotos/pasto_gramilla.webp"), "rb").read()).decode()}
+    js = js.replace("__ED3_FOTO__", json.dumps(F))
     return js.replace("__ED3_PTX__", json.dumps(V["tex"])).replace("__ED3_PRE__", json.dumps(pre, ensure_ascii=False))
 
 

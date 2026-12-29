@@ -1687,7 +1687,7 @@
       if (ed3.world.__esc) {
         const u = ed3.au;
         C.push(H("Terreno según la foto"), chk("Texturas automáticas", u, "tex", (v) => auCambia("tex", v)));
-        if (u.tex) C.push(auNum("Fina hasta", "cerca", 5, 40, 1, " m"), auNum("Media hasta", "media", 25, 150, 5, " m"), auNum("Color de la foto", "tinte", 0, 1, 0.05, ""), hint("Elige pasto, tierra, monte o roca según la foto y usa tres tamaños de textura: fina cerca del camino, media después y grande a lo lejos. Lo que pintes a mano queda encima; «Quitar pintura» vuelve a esto."));
+        if (u.tex) C.push(sel("Pasto cerca", [["gramilla", "Gramilla corta"], ["foto", "Gramilla con hojas (foto)"]], u.pasto || "gramilla", (v) => auCambia("pasto", v)), auNum("Fina hasta", "cerca", 5, 40, 1, " m"), auNum("Media hasta", "media", 25, 150, 5, " m"), auNum("Color de la foto", "tinte", 0, 1, 0.05, ""), hint("Elige pasto, tierra, monte o roca según la foto y usa tres tamaños de textura: fina cerca del camino, media después y grande a lo lejos. Lo que pintes a mano queda encima; «Quitar pintura» vuelve a esto."));
       }
       const gp = E("div", { className: "ed3g" }), bp = (id, n, im) => gp.append(E("button", { className: (ed3.pista || "") === id ? "on" : "", title: n, onclick: () => (ed3Do(() => ed3.pista = id || null), ed3Ground(), ed3Ui()) }, im ? E("img", { src: im, alt: "" }) : E("i", { textContent: id ? "…" : "🛰" }), E("span", { textContent: cmCorto(n) })));
       bp("", "Original");

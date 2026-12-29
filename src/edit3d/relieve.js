@@ -55,6 +55,7 @@
     p_arena: { nombre: "Arena", kind: "sand", suelo: "SAND", surf: 7, metros: 3 },
     p_pasto: { nombre: "Pasto", kind: "grass", suelo: "GRASS", surf: 2, metros: 2.4 },
     p_gramilla: { nombre: "Gramilla corta", kind: "dryGrass", suelo: "GRASS", surf: 2, metros: 8, su: "gramilla" },
+    p_foto: { nombre: "Gramilla con hojas (foto)", kind: "dryGrass", suelo: "GRASS", surf: 2, metros: 6, su: "foto_gramilla" },
     p_silvestre: { nombre: "Pasto silvestre", kind: "wild", suelo: "GRASS", surf: 2, metros: 2.4 },
     p_seco: { nombre: "Pasto seco", kind: "dryGrass", suelo: "GRASS", surf: 2, metros: 2.4 },
     p_hojas: { nombre: "Hojarasca", kind: "forestFloor", suelo: "FOREST", surf: 3, metros: 3 },

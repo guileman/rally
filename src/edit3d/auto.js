@@ -2,12 +2,12 @@
   // Lo que se arma solo a partir del trazado y de la foto: cinta de asfalto por tramos, cruces de caminos, texturas del terreno
   // según la foto y la distancia al camino, y árboles. La pintura automática va en w.__au, una copia del mapa de pintura
   // que rlTodo usa de base: lo que se pinta a mano queda siempre encima.
-  var AU_DEF = { tex: false, arb: false, cerca: 14, media: 60, tinte: 0.7, dist: 150, esp: "forma" };
+  var AU_DEF = { tex: false, arb: false, cerca: 14, media: 60, tinte: 0.7, pasto: "gramilla", dist: 150, esp: "forma" };
   ed3.au = { ...AU_DEF };
   // texturas automáticas: las mismas de la paleta, pero con el color de la foto. No aparecen en la lista para pintar.
   // [textura, veces más grande]
   var AU_TEX = {
-    gramilla: ["p_gramilla", 1], tierra: ["p_tierra", 1.6], hojas: ["p_hojas", 1.4], roca: ["p_roca", 1],
+    gramilla: ["p_gramilla", 1], foto: ["p_foto", 1], tierra: ["p_tierra", 1.6], hojas: ["p_hojas", 1.4], roca: ["p_roca", 1],
     campo: ["p_campo", 1], pradera: ["p_pradera", 1], ralo: ["p_ralo", 1], matas: ["p_matas", 1], roca2: ["p_roca", 3],
     lpasto: ["p_monte_pasto", 1], lmonte: ["p_monte_serrano", 1], lbosque: ["p_monte_bosque", 1], lralo: ["p_ralo", 3], lroca: ["p_roca", 7]
   };
@@ -273,7 +273,7 @@
     if (A.tex) {
       const Q = auClases(), D = Q && ceMapa();
       if (Q) {
-        const T = Q.N.map((k) => AU_CLASE[k].map((r) => ptId(r)));
+        const T = Q.N.map((k) => AU_CLASE[k].map((r) => ptId(r === "@gramilla" && A.pasto === "foto" ? "@foto" : r)));
         // ruido precalculado: los bordes entre clases y entre distancias salen irregulares
         const n = 256, n1 = suRuido(n, 16, 907, 4), n2 = suRuido(n, 16, 911, 4), ce = M.c;
         for (let j = 0; j < M.nz; j++) for (let i = 0; i < M.nx; i++) {
