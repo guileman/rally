@@ -2,7 +2,7 @@
 
 Editor de tramos para Richard Burns Rally, con simulador incluido, en un solo archivo HTML (`index.html`). Se juega en el navegador, con modo VR (WebXR) para Meta Quest.
 
-- Autos: Focus, Polo, Subaru y buggy diésel.
+- Autos: Focus, Polo, Subaru, buggy diésel y camión KAMAZ 4326-9 del Dakar (`src/autos`, `tools/patch_kamaz.py`).
 - Caja automática o manual, teclas reasignables.
 - VR: botón "Entrar en VR" (requiere abrirlo por https).
 
