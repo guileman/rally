@@ -1,10 +1,10 @@
   // src/edit3d/rocas.js
-  // Rocas según la foto satelital. Se buscan zonas con mucho contraste fino y sin verde, y las luces y sombras de la foto dan
+  // Rocas según la foto satelital. La roca es más gris que el pasto y menos rojiza que la tierra de la misma foto; las luces y sombras de la foto dan
   // la forma: la cara clara mira al sol y la oscura le da la espalda. El resultado es una grilla (rf) que se guarda con el tramo;
   // ed3.tz / ed3.pt llevan una entrada f:"foto" que la nombra, así deshacer funciona igual que con las brochas.
   var RF_C = 0.8, RF_N = 32, RF_F = 0.6, RF_MAX = 120;
   ed3.rf = /* @__PURE__ */ new Map();
-  ed3.fo = { sens: 0.5, h: 2, dist: 60, tex: 0.7, sol: -1 };
+  ed3.fo = { sens: 0.5, h: 2, dist: 60, tex: 0.7, sol: -1, tipo: "gris" };
   /** Se queda solo con la foto cercana al camino, para no retener la imagen entera en memoria. */
   function rfFoto(w) {
     const g = w && w.ground, F = g && g.foto, r = w && w.road, b = w && w.bounds;
@@ -44,9 +44,43 @@
     }
     return a;
   }
+  /** Saturación (0 = gris) y tono (0 = rojizo, 1 = amarillo, más = verdoso) de un color. */
+  var rfSat = (r, g, b) => {
+    const a = Math.max(r, g, b);
+    return (a - Math.min(r, g, b)) / (a + 0.012);
+  }, rfTono = (r, g, b) => Math.max(-1, Math.min(2, (g - b) / (Math.max(r - b, 0) + 0.02)));
+  /** Referencias de esta foto: hasta qué saturación es gris, y el brillo y el tono del medio. Así sirve en una sierra seca o en una verde. */
+  function rfRef(F) {
+    const S = [], L = [], H = [];
+    // promedios de 4 x 4 puntos: sin el ruido de la compresión
+    for (const t of F.T.values()) for (let v = 0; v < 64; v += 8) for (let u = 0; u < 64; u += 8) {
+      let r = 0, g = 0, b = 0;
+      for (let q = 0; q < 16; q++) {
+        const o = ((v + (q >> 2)) * 64 + u + (q & 3)) * 3;
+        r += t[o], g += t[o + 1], b += t[o + 2];
+      }
+      r /= 4080, g /= 4080, b /= 4080;
+      const l = 0.3 * r + 0.59 * g + 0.11 * b;
+      if (l > 0.12) S.push(rfSat(r, g, b)), L.push(l), H.push(rfTono(r, g, b));
+    }
+    if (S.length < 50) return { s: 0.24, l: 0.35, t: 0.65 };
+    // corte entre gris y color: el que mejor separa la foto en dos grupos (Otsu)
+    const h = new Float64Array(100), n = S.length;
+    let m = 0, w0 = 0, m0 = 0, bs = -1, k = 0;
+    for (const x of S) h[Math.min(99, x * 100 | 0)]++;
+    for (let i = 0; i < 100; i++) m += i * h[i];
+    for (let i = 0; i < 99; i++) {
+      w0 += h[i], m0 += i * h[i];
+      if (!w0 || w0 === n) continue;
+      const d = m0 / w0 - (m - m0) / (n - w0), q = w0 * (n - w0) * d * d;
+      if (q > bs) bs = q, k = i + 1;
+    }
+    const me = (A) => A.sort((a, b) => a - b)[A.length >> 1];
+    return { s: Math.max(0.14, Math.min(0.31, k / 100)), l: me(L), t: me(H) };
+  }
   /** Un bloque de la foto -> [M: dónde hay roca 0..1, h: forma según las sombras] a RF_F metros por punto. */
-  function rfBloque(F, b, x0, z0, W, H, sens, ax, az) {
-    const N = W * H, L = new Float32Array(N), ex = new Float32Array(N), px = RF_F;
+  function rfBloque(F, b, x0, z0, W, H, sens, ax, az, ref) {
+    const N = W * H, L = new Float32Array(N), ex = new Float32Array(N), cr = new Float32Array(N), cg = new Float32Array(N), cb = new Float32Array(N), px = RF_F, roja = ed3.fo.tipo === "roja";
     let t = null, tk = -1, hay = 0;
     const lee = (i, j, c) => {
       const k = (j >> 6) * 65536 + (i >> 6);
@@ -69,6 +103,7 @@
         continue;
       }
       R /= n * 255, G /= n * 255, B /= n * 255, hay++;
+      cr[o] = R, cg[o] = G, cb[o] = B;
       L[o] = 0.3 * R + 0.59 * G + 0.11 * B, ex[o] = (2 * G - R - B) / (R + G + B + 0.02);
     }
     if (!hay) return null;
@@ -79,12 +114,24 @@
     const bo = (A, m) => rfBorra(A, W, H, m / px), m14 = bo(L, 14), L8 = bo(L, 0.8), L7 = bo(L, 7), e15 = bo(ex, 1.5), ar = new Float32Array(N);
     // árboles: manchas muy oscuras que no tiran a gris ni a rosado. Se tapan para que no parezcan roca
     for (let o = 0; o < N; o++) ar[o] = (1 - rlSS(0.42, 0.62, L8[o] / m14[o])) * rlSS(-0.03, 0.01, e15[o]) > 0.4 ? 1 : 0;
-    const A = bo(ar, 2), L2 = new Float32Array(N), e2 = new Float32Array(N);
-    for (let o = 0; o < N; o++) A[o] = Math.min(1, A[o] * 4), L2[o] = L[o] * (1 - A[o]) + L7[o] * A[o], e2[o] = ex[o] * (1 - A[o]);
+    const A = bo(ar, 2), L2 = new Float32Array(N);
+    for (let o = 0; o < N; o++) A[o] = Math.min(1, A[o] * 4), L2[o] = L[o] * (1 - A[o]) + L7[o] * A[o];
     const a6 = bo(L2, 0.6), a7 = bo(L2, 7), a14 = bo(L2, 14), rel = new Float32Array(N), r2 = new Float32Array(N);
     for (let o = 0; o < N; o++) rel[o] = Math.max(-0.28, Math.min(0.28, (a6[o] - a7[o]) / (a14[o] + 0.05))), r2[o] = rel[o] * rel[o];
-    const en = bo(r2, 4), co = bo(e2, 2.5), M = new Float32Array(N), u = 0.095 - 0.07 * sens;
-    for (let o = 0; o < N; o++) M[o] = rlSS(u * 0.75, u * 1.35, Math.sqrt(en[o]) * (1 - rlSS(-5e-3, 0.045, co[o])) * (1 - A[o]));
+    const en = bo(r2, 4), R1 = bo(cr, 0.9), G1 = bo(cg, 0.9), B1 = bo(cb, 0.9), g0 = new Float32Array(N), M = new Float32Array(N), sg = ref.s + 0.1 * (sens - 0.5);
+    if (roja) {
+      // roca del color de la tierra: el color no ayuda, manda el contraste fino en lo que no es verde
+      const co = bo(ex.map((v, o) => v * (1 - A[o])), 2.5), u = 0.095 - 0.07 * sens;
+      for (let o = 0; o < N; o++) M[o] = rlSS(u * 0.75, u * 1.35, Math.sqrt(en[o]) * (1 - rlSS(-5e-3, 0.045, co[o])) * (1 - A[o]));
+    } else for (let o = 0; o < N; o++) {
+      const s = rfSat(R1[o], G1[o], B1[o]), l = 0.3 * R1[o] + 0.59 * G1[o] + 0.11 * B1[o];
+      // tierra pelada y huellas: claras y más rojizas que el resto. Si casi no hay color el tono no dice nada
+      const ti = (1 - rlSS(ref.t - 0.11, ref.t - 0.02, rfTono(R1[o], G1[o], B1[o]))) * rlSS(0.1, 0.17, s) * rlSS(ref.l * 0.9, ref.l * 1.15, l);
+      g0[o] = (1 - rlSS(sg - 0.045, sg + 0.035, s)) * rlSS(ref.l * 0.45, ref.l * 0.7, l) * (1 - ti) * (1 - A[o]);
+    }
+    // se juntan los pedazos de un mismo afloramiento y se descartan los puntos sueltos y lo liso (asfalto, techos, campo parejo)
+    const g1 = bo(g0, 1.2);
+    if (!roja) for (let o = 0; o < N; o++) M[o] = rlSS(0.3, 0.6, g1[o]) * rlSS(0.02, 0.045, Math.sqrt(en[o]));
     // altura: se suman las luces del lado del sol y se restan las del otro, cada vez con menos peso
     const la = 4 / px, h = new Float32Array(N), T = [];
     for (let k = 1; k < 3 * la; k++) T.push([Math.round(k * ax) + Math.round(k * az) * W, Math.round(k * ax), Math.round(k * az), Math.exp(-k / la)]);
@@ -112,13 +159,13 @@
     ed3.foT = true;
     ed3Ui();
     try {
-      const b = w.bounds, B = 160, m = 24, D = u.dist, az = rfSol(F) * Math.PI / 180, bl = /* @__PURE__ */ new Set(), st = Math.max(1, Math.round(8 / r.ds)), P = [];
+      const b = w.bounds, B = 160, m = 24, D = u.dist, az = rfSol(F) * Math.PI / 180, bl = /* @__PURE__ */ new Set(), st = Math.max(1, Math.round(8 / r.ds)), P = [], ref = rfRef(F);
       for (let k = 0; k < r.n; k += st) P.push([r.x[k], r.z[k]]);
       for (const p of P) for (let j = Math.floor((p[1] - D - b.zMin) / B); j <= Math.floor((p[1] + D - b.zMin) / B); j++) for (let i = Math.floor((p[0] - D - b.xMin) / B); i <= Math.floor((p[0] + D - b.xMin) / B); i++) if (i >= 0 && j >= 0 && b.xMin + i * B < b.xMax && b.zMin + j * B < b.zMax) bl.add(j * 65536 + i);
       const nb = B / RF_C, W = Math.round((B + 2 * m) / RF_F), out = [], mu = [];
       let n = 0, tot = 0, con = 0;
       for (const q of bl) {
-        const X = b.xMin + (q & 65535) * B, Z = b.zMin + (q >> 16) * B, R = rfBloque(F, b, X - m, Z - m, W, W, u.sens, Math.sin(az), -Math.cos(az)), c = P.filter((p) => p[0] > X - D && p[0] < X + B + D && p[1] > Z - D && p[1] < Z + B + D);
+        const X = b.xMin + (q & 65535) * B, Z = b.zMin + (q >> 16) * B, R = rfBloque(F, b, X - m, Z - m, W, W, u.sens, Math.sin(az), -Math.cos(az), ref), c = P.filter((p) => p[0] > X - D && p[0] < X + B + D && p[1] > Z - D && p[1] < Z + B + D);
         ed3Msg("Buscando rocas en la foto… " + Math.round(++n / bl.size * 100) + " %");
         await expYield();
         if (!R) continue;
@@ -138,7 +185,7 @@
         }
         out.push([q, o]);
       }
-      if (!con) return ed3Msg("No encontré rocas en la foto cerca del camino. Probá subir «Cuánto detecta».");
+      if (!con) return ed3Msg("No encontré rocas en la foto cerca del camino. Probá subir «Cuánto detecta» o cambiar el «Color de la roca».");
       // las rocas más marcadas de esta foto llegan a la altura elegida
       mu.sort((p, q) => p - q);
       const p93 = Math.max(0.15, mu[Math.min(mu.length - 1, mu.length * 0.93 | 0)]), T = /* @__PURE__ */ new Map();
@@ -237,7 +284,8 @@
   function rfPinta(T) {
     const R = ed3.rf.get(T.k);
     if (!R) return;
-    const M = ptMapa(), id = ptId(T.q), rd = ed3.world.road, hw = rd ? rd.halfWidth : 0;
+    // con el color de la foto: así cada afloramiento queda del gris que tiene
+    const M = ptMapa(), id = ptId(T.q === "p_roca" ? "@rocafoto" : T.q), rd = ed3.world.road, hw = rd ? rd.halfWidth : 0;
     if (!id) return;
     rfZona(R, M.c, M.x0 + M.c / 2, M.z0 + M.c / 2, M.nx, M.nz, (i, j, x, z) => {
       let v = rlSS(0.1, 0.3, rfLee(R, x, z) + (rlFbm(x * 0.8, z * 0.8, 23) - 0.5) * 0.12);

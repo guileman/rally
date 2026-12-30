@@ -12,6 +12,8 @@
     lpasto: ["p_monte_pasto", 1], lmonte: ["p_monte_serrano", 1], lbosque: ["p_monte_bosque", 1], lralo: ["p_ralo", 3], lroca: ["p_roca", 7]
   };
   for (const k in AU_TEX) Object.defineProperty(ED3_PAL, "@" + k, { enumerable: false, value: { ...ED3_PAL[AU_TEX[k][0]], metros: ED3_PAL[AU_TEX[k][0]].metros * AU_TEX[k][1], foto: true, arch: "auto_" + k } });
+  // la de «Rocas según la foto»: color de la foto, pero cuenta como pintada a mano (agarre de roca y sin pasto encima)
+  Object.defineProperty(ED3_PAL, "@rocafoto", { enumerable: false, value: { ...ED3_PAL.p_roca, foto: true, mano: true, arch: "roca_foto" } });
   Object.defineProperty(ED3_PAL, "@banquina", { enumerable: false, value: { ...ED3_PAL.p_ripio, arch: "banquina", banq: true, col: [167, 137, 108] } });
   // la de los cruces es la misma, pero la pista no la toma como borde propio
   Object.defineProperty(ED3_PAL, "@banquina2", { enumerable: false, value: { ...ED3_PAL["@banquina"], arch: "banquina2", banq: false } });

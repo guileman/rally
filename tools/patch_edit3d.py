@@ -106,6 +106,7 @@ rep("  diffuseColor.rgb = col;\n  tRough = mix(0.92", """  float pinK = 0.0, pin
       pinK = ck;
     }
   }
+  float penR = 0.0;
   float penK = uPena * (1.0 - roadAll) * smoothstep(0.66, 0.5, Ng.y + (tvn(xz * 0.7) - 0.5) * 0.06);
   if (penK > 0.0) {
     vec3 b3 = pow(abs(Ng), vec3(4.0)); float ex = b3.x / max(b3.x + b3.z, 1e-4);
@@ -119,7 +120,7 @@ rep("  diffuseColor.rgb = col;\n  tRough = mix(0.92", """  float pinK = 0.0, pin
     float pt = mix(1.1, -0.1, penK);
     float rk = smoothstep(pt - 0.15, pt + 0.15, rc.a);
     col = mix(col, rc.rgb * (0.75 + 0.3 * tvn(xz * 0.11) + 0.15 * tvn(wp.xy * 0.5)), rk);
-    pinK = max(pinK, rk);
+    pinK = max(pinK, rk); penR = rk;
   }
   if (uPint.w > 0.5) {
     vec2 pu = (xz - uPint.xy) / uPint.z - 0.5; ivec2 pb = ivec2(floor(pu)), ps = textureSize(tPint, 0); vec2 pf = fract(pu);
@@ -134,6 +135,8 @@ rep("  diffuseColor.rgb = col;\n  tRough = mix(0.92", """  float pinK = 0.0, pin
       ivec2 o = ivec2(i & 1, (i >> 1) & 1), e = pb + o;
       if (e.x < 0 || e.y < 0 || e.x >= ps.x || e.y >= ps.y) continue;
       vec4 tq = texelFetch(tPint, e, 0); vec2 t = i < 4 ? tq.rg : tq.ba;
+      // la pintura automática no tapa la roca de las laderas; la hecha a mano sí
+      if (uPFo[int(t.r * 255.0 + 0.5)] > 0.0) t.g *= 1.0 - penR;
       float w = t.g * (o.x == 1 ? pf.x : 1.0 - pf.x) * (o.y == 1 ? pf.y : 1.0 - pf.y);
       if (w > 0.0) { int id = int(t.r * 255.0 + 0.5); float s = uPSc[id]; bool filt = s < 0.0 && orilla; if (s < 0.0) { ps1 += w * cin; w *= 1.0 - cin; s = -s; } vec4 tx = textureGrad(tPLay, vec3(q * s, float(id)), qx * s, qy * s);
         // texturas automáticas: el dibujo es de la textura y el color, en su mayor parte, el de la foto en ese lugar

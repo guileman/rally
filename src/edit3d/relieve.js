@@ -356,7 +356,7 @@
     if (!M) return null;
     const i = Math.floor((x - M.x0) / M.c), j = Math.floor((z - M.z0) / M.c);
     if (i < 0 || j < 0 || i >= M.nx || j >= M.nz) return null;
-    const o = (j * M.nx + i) * 4, fo = (q) => M.a[q + 1] && (ED3_PAL[M.refs[M.a[q]]] || {}).foto ? 0 : M.a[q + 1], k = fo(o + 2) > fo(o) ? o + 2 : o;
+    const o = (j * M.nx + i) * 4, P = (q) => ED3_PAL[M.refs[M.a[q]]] || {}, fo = (q) => M.a[q + 1] && P(q).foto && !P(q).mano ? 0 : M.a[q + 1], k = fo(o + 2) > fo(o) ? o + 2 : o;
     // lo pintado solo, según la foto, no cuenta: no cambia el agarre ni saca el pasto
     return fo(k) ? [M.a[k], M.a[k + 1] / 255] : null;
   }
