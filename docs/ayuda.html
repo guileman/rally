@@ -155,10 +155,11 @@ figure.shot{margin:12px 0;padding:0}figure.shot img{display:block;max-width:100%
 <tr><td>Superficie del camino</td><td>Ripio o Tierra.</td></tr>
 <tr><td>Ancho del camino</td><td>En metros.</td></tr>
 <tr><td>Margen alrededor del trazado</td><td>Cuánto terreno se genera a cada lado del camino, en metros.</td></tr>
-<tr><td>Exageración vertical del relieve</td><td>Multiplica las diferencias de altura.</td></tr>
+<tr><td>Exageración vertical del relieve</td><td>Multiplica las diferencias de altura. En 1 son las del mapa.</td></tr>
 <tr><td>Rugosidad del camino</td><td>Baches y corrugado.</td></tr>
 <tr><td>Densidad de vegetación</td><td>Cantidad de árboles y pasto.</td></tr>
-<tr><td>Relieve extra y rocas en montaña</td><td>Más relieve y rocas en zonas de montaña.</td></tr>
+<tr><td>Quitar lomas falsas de los datos de altura</td><td>Los datos públicos de altura tienen un punto cada 30 m y varios metros de error, que en lugares parejos aparecen como lomas y pozos. Esto los alisa donde el terreno varía poco y respeta las sierras. En 0 usa los datos sin tocar; si todavía ves lomas que no existen, subilo. No se aplica a tu propio modelo de elevación.</td></tr>
+<tr><td>Relieve inventado y rocas en montaña</td><td>Agrega lomas y rocas que no están en los datos, para que la montaña se vea más quebrada. En 0 (de fábrica) queda solo el relieve del lugar.</td></tr>
 <tr><td>Pendiente máxima del eje</td><td>Limita la pendiente del camino, en %.</td></tr>
 <tr><td>Vueltas</td><td>Solo para circuito cerrado.</td></tr>
 <tr><td>Semilla</td><td>Con la misma semilla se obtiene el mismo tramo (vegetación y baches).</td></tr>
@@ -318,7 +319,7 @@ figure.shot{margin:12px 0;padding:0}figure.shot img{display:block;max-width:100%
 <tr><th>Objeto</th><th>Qué es</th></tr>
 <tr><td><code>GeomBlock_*</code></td><td>El terreno en bloques de ~200 m, con material RBR (Geom Block cercano, con colisión) y la textura satelital.</td></tr>
 <tr><td><code>camino</code></td><td>Cinta del camino, 2 cm sobre el terreno.</td></tr>
-<tr><td><code>Driveline</code></td><td>Curva Bezier del eje, con 50 m antes de la largada y 150 m después de la llegada. En los tramos abiertos, el camino sigue plano y recto 50 m antes de la largada y 50 m después de la llegada.</td></tr>
+<tr><td><code>Driveline</code></td><td>Curva Bezier del eje, con 50 m antes de la largada y 150 m después de la llegada. En los tramos abiertos, el camino sigue recto 50 m antes de la largada y 50 m después de la llegada: los 20 m pegados al arco van a nivel y el resto acompaña al terreno.</td></tr>
 <tr><td><code>CarLocation</code></td><td>Dónde arranca el auto, 8 m antes de la línea. Su eje Y mira hacia donde se avanza.</td></tr>
 <tr><td><code>Evento_*</code></td><td>Marcadores de inicio, dos parciales, llegada y fin del tramo.</td></tr>
 <tr><td><code>piedras</code></td><td>Geometría real: se exporta con el terreno.</td></tr>

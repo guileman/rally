@@ -78,7 +78,7 @@
     return "3D: " + [o && o + (o === 1 ? " objeto" : " objetos"), r && r + (r === 1 ? " piedra" : " piedras"), (s.tz || []).length && "relieve", (s.pt || []).length && "pintura", (s.rio || []).length && "ríos", s.pista && (CM[s.pista] ? CM[s.pista].nombre.toLowerCase() : "pista propia")].filter(Boolean).join(", ");
   }
   // ---- guardar y abrir
-  var TM_AJ = ["roadWidth", "margin", "verticalExaggeration", "roughnessScale", "vegetationDensity", "maxRoadGrade", "seed", "roadSurface", "mountainRelief", "laps"];
+  var TM_AJ = ["roadWidth", "margin", "verticalExaggeration", "roughnessScale", "vegetationDensity", "maxRoadGrade", "seed", "roadSurface", "mountainRelief", "demLimpieza", "laps"];
   /** Baja el tramo entero: trazado, ajustes, edición 3D y los objetos y texturas que usa. Devuelve un resumen. */
   async function tmGuardar(track) {
     if (!track || !track.points || track.points.length < 2) throw new Error("Dibujá al menos 2 puntos antes de guardar.");
@@ -118,6 +118,7 @@
     } };
   }
   function tmAjustes(a) {
+    a = alAjustes({ ...a });
     for (const k of TM_AJ) if (typeof a[k] === "number" && isFinite(a[k])) settings[k] = a[k];
     try {
       a.pista && CM[a.pista] ? localStorage.setItem("rbrte.pista", a.pista) : localStorage.removeItem("rbrte.pista");
