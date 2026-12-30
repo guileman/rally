@@ -102,7 +102,7 @@ figure.shot{margin:12px 0;padding:0}figure.shot img{display:block;max-width:100%
 <h3 id="ed-mapa">Mapa y capas</h3>
 <ul>
   <li><b>Mapa real / Demo sin conexión</b>: el mapa real usa imágenes satelitales y datos de elevación de internet. El demo es un paisaje generado (campos, bosques, caseríos y un río) para probar sin conexión.</li>
-  <li><b>Satélite / Calles / Topográfico / Alturas (DEM)</b>: cambia lo que ves. <b>Etiquetas</b> muestra rutas, calles y localidades sobre el satélite y las alturas; los mapas de calles y topográfico ya traen los nombres. Es solo una guía para dibujar: el circuito se genera siempre con la foto satelital. Alturas (DEM) muestra los datos de elevación que usa el simulador, con curvas de nivel.</li>
+  <li><b>Satélite / Calles / Topográfico / Alturas (DEM)</b>: cambia lo que ves. <b>Etiquetas</b> muestra rutas, calles y localidades sobre el satélite y las alturas; los mapas de calles y topográfico ya traen los nombres. Es solo una guía para dibujar: el circuito se genera siempre con la foto satelital. Alturas (DEM) muestra los datos de elevación que usa el simulador, con curvas de nivel y su altura en metros. Salen de Mapterhorn: láser medido en el suelo donde el país lo publica (buena parte de Europa, entre ellos Finlandia) y Copernicus, con un punto cada 30 m, en el resto, como la Argentina. Copernicus puede incluir algo de la altura de los árboles. Si Mapterhorn no responde se usan los datos de AWS, menos precisos.</li>
   <li><b>Capas propias (WebODM)</b>: podés cargar tu <b>ortofoto</b> y tu <b>modelo de elevación</b> en GeoTIFF (en WebODM: Descargar → Ortofoto y Modelo de superficie/terreno). Se usan donde hay cobertura; el resto sigue con el mapa base. Con <b>Quitar</b> las sacás.</li>
   <li><b>Buscar lugar o coordenadas</b>: escribí un lugar o <code>lat, lon</code> y tocá <b>Ir</b>.</li>
   <li>Los botones <b>+</b> y <b>−</b> acercan y alejan.</li>
@@ -158,7 +158,7 @@ figure.shot{margin:12px 0;padding:0}figure.shot img{display:block;max-width:100%
 <tr><td>Exageración vertical del relieve</td><td>Multiplica las diferencias de altura. En 1 son las del mapa.</td></tr>
 <tr><td>Rugosidad del camino</td><td>Baches y corrugado.</td></tr>
 <tr><td>Densidad de vegetación</td><td>Cantidad de árboles y pasto.</td></tr>
-<tr><td>Quitar lomas falsas de los datos de altura</td><td>Los datos públicos de altura tienen un punto cada 30 m y varios metros de error, que en lugares parejos aparecen como lomas y pozos. Esto los alisa donde el terreno varía poco y respeta las sierras. En 0 usa los datos sin tocar; si todavía ves lomas que no existen, subilo. No se aplica a tu propio modelo de elevación.</td></tr>
+<tr><td>Quitar lomas falsas de los datos de altura</td><td>Los datos de altura de radar tienen un punto cada 30 m y algunos metros de error, que en lugares parejos aparecen como lomas y pozos. Esto los alisa donde el terreno varía poco y respeta las sierras. En 0 usa los datos sin tocar; si todavía ves lomas que no existen, subilo. No se aplica a las alturas por láser ni a tu propio modelo de elevación.</td></tr>
 <tr><td>Relieve inventado y rocas en montaña</td><td>Agrega lomas y rocas que no están en los datos, para que la montaña se vea más quebrada. En 0 (de fábrica) queda solo el relieve del lugar.</td></tr>
 <tr><td>Pendiente máxima del eje</td><td>Limita la pendiente del camino, en %.</td></tr>
 <tr><td>Vueltas</td><td>Solo para circuito cerrado.</td></tr>

@@ -14,6 +14,8 @@ GitHub no ejecuta el programa: descargá [`index.html`](index.html) (botón **Do
 
 Vistas de satélite, calles, topográfico y alturas, con etiquetas de rutas, calles y localidades (`tools/patch_mapas.py`).
 
+Las alturas salen de [Mapterhorn](https://mapterhorn.com/attribution) (láser donde hay, Copernicus en el resto) y, si no responde, de AWS Terrain Tiles; las curvas de nivel van rotuladas (`tools/patch_dem.py`).
+
 Las alturas se limpian de lomas falsas antes de generar, y de fábrica el relieve no se exagera ni se le agregan cerros (`tools/patch_alturas.py`).
 
 ## Editar en 3D

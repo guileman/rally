@@ -479,7 +479,7 @@
     for (let i = 1; i < M.refs.length; i++) {
       const m = ptMetros(M.refs[i]);
       U.uPSc.value[i] = (CM[M.refs[i]] ? -1 : 1) / m;
-      U.uPFo.value[i] = (ED3_PAL[M.refs[i]] || {}).foto ? ed3.au.tinte : 0;
+      U.uPFo.value[i] = (ED3_PAL[M.refs[i]] || {}).foto ? Math.max(1e-4, ed3.au.tinte) : 0;
       const k = M.refs[i] === "c_bache" ? "c_bache" + ed3.pista : M.refs[i];
       if (ed3.pl.r[i] === k) continue;
       ed3.pl.r[i] = k;

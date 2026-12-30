@@ -17,4 +17,5 @@ python3 tools/patch_nombre.py index.html
 python3 tools/patch_kamaz.py index.html
 python3 tools/patch_mapas.py index.html
 python3 tools/patch_alturas.py index.html
+python3 tools/patch_dem.py index.html
 python3 tools/patch_solo_exportar.py

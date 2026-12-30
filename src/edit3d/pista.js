@@ -502,7 +502,8 @@
     ivec2 o = ivec2(i & 1, (i >> 1) & 1), e = pb + o; if (e.x < 0 || e.y < 0 || e.x >= ps.x || e.y >= ps.y) continue;
     vec4 q = texelFetch(tPint, e, 0); vec2 t = i < 4 ? q.rg : q.ba;
     int id = int(t.r * 255.0 + 0.5); float w = t.g * (o.x == 1 ? pf.x : 1.0 - pf.x) * (o.y == 1 ? pf.y : 1.0 - pf.y);
-    if (w <= 0.0) continue;
+    // la pintura automática del terreno nunca corta la pista
+    if (w <= 0.0 || uPFo[id] > 0.0) continue;
     if (((uSobre >> id) & 1) == 1) { if (id == cual) c += w; else if (id > cual) s += w; }
     else if (id == uRoA) pr += w;
     else pn += w;
@@ -572,11 +573,11 @@
       if (U && U.uPint) {
         const cual = { value: pi };
         m.onBeforeCompile = (s) => {
-          s.uniforms.tPint = U.tPint, s.uniforms.uPint = U.uPint, s.uniforms.uCual = cual, s.uniforms.uRoA = CM_ROA, s.uniforms.uSobre = CM_SOBRE;
+          s.uniforms.tPint = U.tPint, s.uniforms.uPint = U.uPint, s.uniforms.uPFo = U.uPFo, s.uniforms.uCual = cual, s.uniforms.uRoA = CM_ROA, s.uniforms.uSobre = CM_SOBRE;
           s.vertexShader = s.vertexShader.replace("#include <common>", "#include <common>\nvarying vec2 vCmXZ;").replace("#include <begin_vertex>", "#include <begin_vertex>\nvCmXZ = position.xz;");
-          s.fragmentShader = s.fragmentShader.replace("#include <common>", "#include <common>\nvarying vec2 vCmXZ;\nuniform highp sampler2D tPint;\nuniform vec4 uPint;\nuniform int uCual, uRoA, uSobre;\n" + CM_GLSL).replace("#include <alphatest_fragment>", "diffuseColor.a *= uCual == 0 ? 1.0 - cmPeso(0) : cmPeso(uCual);\n#include <alphatest_fragment>");
+          s.fragmentShader = s.fragmentShader.replace("#include <common>", "#include <common>\nvarying vec2 vCmXZ;\nuniform highp sampler2D tPint;\nuniform vec4 uPint;\nuniform int uCual, uRoA, uSobre;\nuniform float uPFo[32];\n" + CM_GLSL).replace("#include <alphatest_fragment>", "diffuseColor.a *= uCual == 0 ? 1.0 - cmPeso(0) : cmPeso(uCual);\n#include <alphatest_fragment>");
         };
-        m.customProgramCacheKey = () => "cmpista5";
+        m.customProgramCacheKey = () => "cmpista6";
       }
       const q = new Mesh(g, m);
       q.receiveShadow = true;

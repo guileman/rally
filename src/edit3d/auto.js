@@ -282,10 +282,14 @@
           const x = M.x0 + (i + 0.5) * ce, z = M.z0 + (j + 0.5) * ce, r = ((z * 2.7 | 0) & 255) * n + ((x * 2.7 | 0) & 255), r2 = ((z * 0.83 | 0) & 255) * n + ((x * 0.83 | 0) & 255), u = n1[r] - 0.5, v = n2[r2] - 0.5;
           const ci = Math.max(0, Math.min(Q.nx - 1, Math.round((x - b.xMin + u * 7 + v * 5) / Q.C))), cj = Math.max(0, Math.min(Q.nz - 1, Math.round((z - b.zMin + v * 7 - u * 5) / Q.C))), t = T[Q.K[cj * Q.nx + ci]];
           // distancia al camino
-          const fx = Math.min(D.nx - 1.001, (x - D.x0) / D.c), fz = Math.min(D.nz - 1.001, (z - D.z0) / D.c), p = Math.floor(fx), q = Math.floor(fz), f = fx - p, g = fz - q, o = q * D.nx + p, d = (D.D[o] * (1 - f) + D.D[o + 1] * f) * (1 - g) + (D.D[o + D.nx] * (1 - f) + D.D[o + D.nx + 1] * f) * g;
-          if (d < hw + 0.8) {
+          const fx = Math.min(D.nx - 1.001, (x - D.x0) / D.c), fz = Math.min(D.nz - 1.001, (z - D.z0) / D.c), p = Math.floor(fx), q = Math.floor(fz), f = fx - p, g = fz - q, o = q * D.nx + p;
+          let d = (D.D[o] * (1 - f) + D.D[o + 1] * f) * (1 - g) + (D.D[o + D.nx] * (1 - f) + D.D[o + D.nx + 1] * f) * g;
+          // cerca del camino la distancia se mide de verdad: en tramos largos la grilla de distancias tiene cuadros de hasta 30 m.
+          // El margen crece con el cuadro de pintura, para que el pasto no se meta en la pista
+          if (d < hw + 3 + 1.5 * D.c) {
             const c = ed3Cerca(x, z);
-            if (c && c.d < hw + 0.5) continue;
+            if (c && c.d < hw + 0.5 + Math.max(0, M.c - 0.5) * 0.7) continue;
+            d = c ? c.d : Math.max(d, 24);
           }
           const k1 = rlSS(A.cerca * 0.65, A.cerca * 1.5, d + v * A.cerca * 0.9), k2 = rlSS(A.media * 0.75, A.media * 1.35, d + v * A.media * 0.5), k = (j * M.nx + i) * 4, m = Math.round(255 * (k2 > 0 ? k2 : k1)), i1 = k2 > 0 ? t[1] : t[0], i2 = k2 > 0 ? t[2] : t[1];
           if (i1 === i2) a[k] = i1, a[k + 1] = 255;
