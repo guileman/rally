@@ -10,6 +10,10 @@ Editor de tramos para Richard Burns Rally, con simulador incluido, en un solo ar
 
 GitHub no ejecuta el programa: descargá [`index.html`](index.html) (botón **Download raw file**, arriba a la derecha del archivo) y abrilo con Chrome o Edge.
 
+## Mapa
+
+Vistas de satélite, calles, topográfico y alturas, con etiquetas de rutas, calles y localidades (`tools/patch_mapas.py`).
+
 ## Editar en 3D
 
 Tocá **Generar circuito** y después **Editar en 3D** (o **Conducir**). El circuito queda generado al volver al editor.
