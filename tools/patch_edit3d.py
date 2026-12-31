@@ -18,8 +18,11 @@ def leer_js():
     Y = json.load(open(os.path.join(ROOT, "src/edit3d/objetos/rally.json"), encoding="utf-8"))   # tools/vegetacion/rally.py
     V["tex"].update(Y["tex"])
     V["obj"] += Y["obj"]
+    Y = json.load(open(os.path.join(ROOT, "src/edit3d/objetos/paredones.json"), encoding="utf-8"))   # tools/vegetacion/paredones.py (Poly Haven, CC0)
+    V["tex"].update(Y["tex"])
+    V["obj"] += Y["obj"]
     for o in V["obj"]:
-        h = hashlib.sha1((o["geo"] + "".join(V["tex"][m["t"]] for m in o["mats"]) + json.dumps([o["dim"], o["cat"], o["suelo"]] + [o.get(k) for k in ("mira", "linea", "somb", "patas", "col") if o["cat"] in ("largada", "borde", "campo", "publico")])).encode()).hexdigest()[:8]
+        h = hashlib.sha1((o["geo"] + "".join(V["tex"][m["t"]] for m in o["mats"]) + json.dumps([o["dim"], o["cat"], o["suelo"]] + [o.get(k) for k in ("mira", "linea", "somb", "patas", "col") if o["cat"] in ("largada", "borde", "campo", "publico")] + [o[k] for k in ("caja", "linea", "serie") if o.get("caja") and k in o])).encode()).hexdigest()[:8]
         pre.append({**o, "ver": h})
     js = open(os.path.join(ROOT, "src/edit3d/edit3d.js"), encoding="utf-8").read()
     js += open(os.path.join(ROOT, "src/edit3d/relieve.js"), encoding="utf-8").read()
