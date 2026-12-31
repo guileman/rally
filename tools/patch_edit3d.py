@@ -31,6 +31,7 @@ def leer_js():
     js += open(os.path.join(ROOT, "src/edit3d/rocas.js"), encoding="utf-8").read()
     js += open(os.path.join(ROOT, "src/edit3d/auto.js"), encoding="utf-8").read()
     js += open(os.path.join(ROOT, "src/edit3d/rio.js"), encoding="utf-8").read()
+    js += open(os.path.join(ROOT, "src/edit3d/foto.js"), encoding="utf-8").read()
     assert js.count("__ED3_PRE__") == 1
     F = {"foto_gramilla": base64.b64encode(open(os.path.join(ROOT, "src/edit3d/fotos/pasto_gramilla.webp"), "rb").read()).decode()}
     for t in ("rocky_terrain_02", "rocky_terrain_03", "rocks_ground_02", "rocks_ground_05", "marble_cliff_06"):
@@ -65,7 +66,7 @@ rep("if (!game || game.replay) return;\n    const t = actionOf(i2.code);", "if (
 rep("if (!game || ev.button !== 0) return;\n      last =", "if (!game || game.edit3d || ev.button !== 0) return;\n      last =")
 rep("  function stopGame() {\n    if (game) {\n", "  function stopGame() {\n    if (game) {\n      ed3Exit();\n")
 # al empezar: cargar lo que ya estaba puesto en este tramo
-rep("bindLookMouse(game.scene.renderer.domElement), initPace()", "ed3Load(i2).then(() => game && game.world === i2 && (ed3Sync(), ed3Ground(), riVista(), ed3Auto(), ed3Obst())).catch((x2) => console.error(x2)), bindLookMouse(game.scene.renderer.domElement), initPace()")
+rep("bindLookMouse(game.scene.renderer.domElement), initPace()", "ed3Load(i2).then(() => game && game.world === i2 && (ed3Sync(), ed3Ground(), riVista(), ed3Auto(), ed3Obst(), fiCarga(i2))).catch((x2) => console.error(x2)), bindLookMouse(game.scene.renderer.domElement), initPace()")
 # relieve: la altura del mundo suma lo esculpido
 rep("    function Et(F, $, it, ot) {\n", "    const __esc = { f: null };\n    function Et(F, $, it, ot) {\n      return __esc.f ? Et0(F, $, it, ot) + __esc.f(F, $) : Et0(F, $, it, ot);\n    }\n    function Et0(F, $, it, ot) {\n")
 rep("      heightNoMicro: Gt,\n", "      heightNoMicro: Gt,\n      __esc,\n")
@@ -91,9 +92,24 @@ rep("""<option value="0">Ripio</option><option value="1">Tierra</option></select
 rep("    t.value = String(settings.roadSurface | 0);\n", "    t.value = String(settings.roadSurface | 0);\n    try {\n      const p = localStorage.getItem(\"rbrte.pista\");\n      CM[p] && (t.value = p);\n    } catch {\n    }\n")
 rep("      settings.roadSurface = parseInt(t.value, 10) || 0;\n", "      const cm = CM[t.value];\n      settings.roadSurface = cm ? cm.surf === 1 ? 1 : 0 : parseInt(t.value, 10) || 0;\n      try {\n        cm ? localStorage.setItem(\"rbrte.pista\", t.value) : localStorage.removeItem(\"rbrte.pista\");\n      } catch {\n      }\n")
 # pintura en el sombreador del terreno
-rep("      tLayB: { value: texs.layB },\n", "      tLayB: { value: texs.layB },\n      tPint: { value: ED3_T0() },\n      tPLay: { value: ED3_T1() },\n      uPint: { value: new Vector4() },\n      uPSc: { value: new Array(32).fill(0.3) },\n      uPFo: { value: new Array(32).fill(0) },\n      uPena: { value: 0 },\n      tCer: { value: ED3_T0() },\n      uCer: { value: new Vector4() },\n      uCerS: { value: 0 },\n      uCinta: { value: new Vector2() },\n")
+rep("      tLayB: { value: texs.layB },\n", "      tLayB: { value: texs.layB },\n      tPint: { value: ED3_T0() },\n      tPLay: { value: ED3_T1() },\n      uPint: { value: new Vector4() },\n      uPSc: { value: new Array(32).fill(0.3) },\n      uPFo: { value: new Array(32).fill(0) },\n      uPena: { value: 0 },\n      tCer: { value: ED3_T0() },\n      uCer: { value: new Vector4() },\n      tFi: { value: ED3_T1() },\n      tFiX: { value: ED3_T0() },\n      uFi: { value: new Vector4() },\n      uCerS: { value: 0 },\n      uCinta: { value: new Vector2() },\n")
 rep("  function makeCoarseSampler(c) {\n", "  var ED3_T0 = () => { const t = new DataTexture(new Uint8Array(4), 1, 1, RGBAFormat); t.needsUpdate = true; return t; }, ED3_T1 = () => { const t = new DataArrayTexture(new Uint8Array(4), 1, 1, 1); t.needsUpdate = true; return t; };\n  function makeCoarseSampler(c) {\n")
-rep("uniform sampler2D tAlb, tSplat, tAux;\nuniform highp sampler2DArray tLayA, tLayB;\n", "uniform sampler2D tAlb, tSplat, tAux;\nuniform highp sampler2DArray tLayA, tLayB, tPLay;\nuniform highp sampler2D tPint;\nuniform vec4 uPint;\nuniform float uPSc[32];\nuniform float uPFo[32];\nuniform float uPena;\nuniform sampler2D tCer;\nuniform vec4 uCer;\nuniform float uCerS;\nuniform vec2 uCinta;\n")
+rep("  vec3 macro = texture2D(tAlb, (xz - uAlbXf.xy) * uAlbXf.zw).rgb;\n", """  vec3 macro = texture2D(tAlb, (xz - uAlbXf.xy) * uAlbXf.zw).rgb;
+  // foto fina por cuadros: multiplica, 0.5 = igual (src/edit3d/foto.js)
+  float fiL = 1.0;
+  if (uFi.w > 0.0) {
+    vec2 fc = (xz - uFi.xy) * uFi.z, fk = floor(fc);
+    ivec2 fz = textureSize(tFiX, 0);
+    vec2 fdx = dFdx(xz) * uFi.z * 0.9765625, fdy = dFdy(xz) * uFi.z * 0.9765625;
+    if (fk.x >= 0.0 && fk.y >= 0.0 && fk.x < float(fz.x) && fk.y < float(fz.y)) {
+      float fl = floor(texelFetch(tFiX, ivec2(fk), 0).r * 255.0 + 0.5);
+      if (fl > 0.5) fiL = textureGrad(tFi, vec3((fc - fk) * 0.9765625 + 0.01171875, fl - 1.0), fdx, fdy).r * 2.0;
+    }
+    fiL *= fiL;
+  }
+""")
+rep("  float roadAll = 1.0 - smoothstep(hw + sh * 0.25 + en, hw + sh * 0.7 + en, a);\n", "  float roadAll = 1.0 - smoothstep(hw + sh * 0.25 + en, hw + sh * 0.7 + en, a);\n  macro *= mix(fiL, 1.0, roadAll);\n")
+rep("uniform sampler2D tAlb, tSplat, tAux;\nuniform highp sampler2DArray tLayA, tLayB;\n", "uniform sampler2D tAlb, tSplat, tAux;\nuniform highp sampler2DArray tLayA, tLayB, tPLay;\nuniform mediump sampler2DArray tFi;\nuniform highp sampler2D tFiX;\nuniform vec4 uFi;\nuniform highp sampler2D tPint;\nuniform vec4 uPint;\nuniform float uPSc[32];\nuniform float uPFo[32];\nuniform float uPena;\nuniform sampler2D tCer;\nuniform vec4 uCer;\nuniform float uCerS;\nuniform vec2 uCinta;\n")
 # las laderas se ven de roca a partir de los 48 grados; a los 60, roca pura (suelo.js) con su color propio
 rep("max(smoothstep(0.82, 0.62, Ng.y), smoothstep(0.25, 0.75, AUX.a))", "max(smoothstep(0.68, 0.5, Ng.y), smoothstep(0.25, 0.75, AUX.a))")
 rep("  diffuseColor.rgb = col;\n  tRough = mix(0.92", """  float pinK = 0.0, pinE = 0.0;

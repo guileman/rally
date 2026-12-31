@@ -1101,6 +1101,7 @@
     }
     J.texturas = T;
     info.pintadas = await ptExport(files, J, tx);
+    info.fotoFina = await fiExport(files, J);
     info.rios = await riExport(files, J);
     if (J.roadMesh && J.roadMesh.filas) info.ramales = await cxExport(files, J, J.road.length0 / (J.roadMesh.filas - 1), world.heightNoMicro);
     const rk = ed3.items.filter((t) => t.k === "r"), vg = ed3.items.filter((t) => t.k === "v"), ob = ed3.items.filter((t) => t.k === "o");
@@ -1692,6 +1693,13 @@
         if (u.tex) C.push(sel("Pasto cerca", [["gramilla", "Gramilla corta"], ["foto", "Gramilla con hojas (foto)"]], u.pasto || "gramilla", (v) => auCambia("pasto", v)), auNum("Fina hasta", "cerca", 5, 40, 1, " m"), auNum("Media hasta", "media", 25, 150, 5, " m"), auNum("Color de la foto", "tinte", 0, 1, 0.05, ""), hint("Elige pasto, tierra, monte o roca según la foto y usa tres tamaños de textura: fina cerca del camino, media después y grande a lo lejos. Lo que pintes a mano queda encima; «Quitar pintura» vuelve a esto."));
         C.push(cs, ...csn);
       }
+      if (ed3.world.ground && ed3.world.__te) C.push(chk("Foto satelital fina", ed3.fi, "on", fiPrende), Object.assign(hint(ed3.fi.msg), { id: "ed3fi" }));
+      if (ed3.fi.on && ed3.world.ground && ed3.world.__te) C.push(chk("Foto fina también en RBR (exportación más pesada)", ed3.fi, "rbr", (v) => {
+        try {
+          localStorage.setItem("rbrte.fotofinaRbr", v ? "si" : "no");
+        } catch {
+        }
+      }));
       const gp = E("div", { className: "ed3g" }), bp = (id, n, im) => gp.append(E("button", { className: (ed3.pista || "") === id ? "on" : "", title: n, onclick: () => (ed3Do(() => ed3.pista = id || null), ed3Ground(), ed3Ui()) }, im ? E("img", { src: im, alt: "" }) : E("i", { textContent: id ? "…" : "🛰" }), E("span", { textContent: cmCorto(n) })));
       bp("", "Original");
       for (const k in CM) bp(k, CM[k].nombre, ed3.cmMini && ed3.cmMini[k]);

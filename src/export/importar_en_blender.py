@@ -1252,6 +1252,7 @@ class _Niveles:
         self.d = d
         self.trees = {}
         self.mats = {}
+        self.args = {}   # material -> datos de su segunda textura
 
     def arbol(self, n, archivo, masc, suelo, directa=False):
         if n in self.trees:
@@ -1326,11 +1327,85 @@ class _Niveles:
             me.materials.append(m)
             i = len(me.materials) - 1
         idx[sel] = i
+        self.args[m.name] = (suf, n, archivo, masc, suelo, directa)
         return m
+
+    def de(self, m, suf):
+        """Datos de la segunda textura con que se armó el material m, si es del grupo suf."""
+        a = self.args.get(m.name)
+        return a[1:] if a and a[0] == suf else None
 
 
 # materiales con dos pinturas: nombre -> (textura de abajo, textura de encima)
 PARES = {}
+
+
+class _FotoFina:
+    """Cuadros con el detalle de la foto satelital, en gris: lejos del camino reemplazan a la tierra como textura de abajo."""
+
+    def __init__(self, d, J):
+        self.d, self.F, self.trees, self.n = d, J.get("fotoFina"), {}, 0
+        # lo pintado a mano se respeta; las texturas automáticas y el pasto dejan ver la foto
+        self.mano = {t.get("file") for t in (J.get("pintura") or {}).get("lista", []) if not t.get("foto")}
+
+    def aplicar(self, me, co, vi, eje_c, niv):
+        F = self.F
+        if not F:
+            return
+        dist = _lejos(eje_c, co[:, 0], co[:, 1], F["hasta"] + 60)
+        n4 = vi.reshape(-1, 4)
+        cen = co[n4].mean(1)
+        idx = np.empty(len(n4), np.int32)
+        me.polygons.foreach_get("material_index", idx)
+        eje = np.zeros(len(n4), np.int32)
+        if me.attributes.get("eje"):
+            me.attributes["eje"].data.foreach_get("value", eje)
+        # el cuadro tiene un borde de más: la cara entera tiene que entrar
+        mar = 0.9 * F["borde"] * F["paso"]
+        chica = np.abs(co[n4][:, :, :2] - cen[:, None, :2]).max((1, 2)) < mar
+        ok = (dist[n4].min(1) >= F["desde"]) & (eje == 0) & chica
+        if not ok.any():
+            return
+        qx = np.floor((cen[:, 0] - F["x0"]) / F["lado"]).astype(int)
+        qz = np.floor((-cen[:, 1] - F["z0"]) / F["lado"]).astype(int)
+        uv = np.empty(len(vi) * 2, np.float32)
+        me.uv_layers["UVsuelo"].data.foreach_get("uv", uv)
+        uv = uv.reshape(-1, 2)
+        c = np.empty(len(vi) * 4, np.float32)
+        me.color_attributes["suelo"].data.foreach_get("color", c)
+        c = c.reshape(-1, 4)
+        viejos = list(me.materials)
+        N = F["puntos"]
+        hubo = False
+        for i, j, arch in F["tiles"]:
+            t = ok & (qx == i) & (qz == j)
+            if not t.any():
+                continue
+            for k in np.unique(idx[t]).tolist():
+                m0 = viejos[k] if k < len(viejos) else None
+                # solo suelo de dos texturas con la tierra debajo; agua, barro, asfalto y pinturas dobles quedan como están
+                q = None if m0 is None or m0.name in PARES else niv.de(m0, "suelo")
+                if q is None:
+                    continue
+                nom = "foto_%d_%d" % (i, j)
+                if nom not in self.trees:
+                    self.trees[nom] = _arbol_textura(nom, _imagen(self.d, arch, nom), "DIRT")
+                f = t & (idx == k)
+                m = niv.aplicar(me, f, idx, self.trees[nom], "UVsuelo", nom, *q)
+                PARES[m.name] = ("foto", re.sub(r"^rbr_[^_]+_(?=pintura_)", "", m0.name))
+                e = np.repeat(f, 4)
+                P = co[vi[e]]
+                uv[e, 0] = ((P[:, 0] - F["x0"] - i * F["lado"]) / F["paso"] + F["borde"]) / N
+                uv[e, 1] = 1 - ((-P[:, 1] - F["z0"] - j * F["lado"]) / F["paso"] + F["borde"]) / N
+                if q[1] not in self.mano:
+                    c[e, 3] *= 1 - F["mezcla"] * _escalon(F["desde"], F["hasta"], dist[vi[e]])
+                self.n += int(f.sum())
+                hubo = True
+        if hubo:
+            _capa(me, "UVsuelo", uv)
+            _tinte(me, c)
+            me.polygons.foreach_set("material_index", idx)
+            me.update()
 
 
 def _coser(obs, solos=()):
@@ -1694,6 +1769,7 @@ def suelo_fino(d, J, bloques, camino):
     extra = {}
     pint = _Pintura(d, J)
     npin = 0
+    fina = _FotoFina(d, J)
     for ob in bloques:
         me = ob.data
         co, vi = _coords(me)
@@ -1765,6 +1841,7 @@ def suelo_fino(d, J, bloques, camino):
         me.polygons.foreach_set("material_index", idx)
         me.update()
         npin += pint.aplicar(me, co, vi, base, "UVsuelo", "suelo", niv)
+        fina.aplicar(me, co, vi, eje_c, niv)
     if camino is not None:
         R = cargar_json(d, J["roadMesh"]["file"])
         me = camino.data
@@ -1846,6 +1923,8 @@ def suelo_fino(d, J, bloques, camino):
             _tinte(camino.data, c)
             camino.data.update()
     print("Uniones entre texturas suavizadas: %d caras" % cos)
+    if fina.F:
+        print("Foto satelital fina: %d caras, %d cuadros de %.2f m por punto" % (fina.n, len(fina.trees), fina.F["paso"]))
     if pint.P:
         print("Pintura: %d caras, texturas: %s" % (npin, ", ".join(t["nombre"] for t in pint.tex.values())))
     T = J.setdefault("texturas", {})
