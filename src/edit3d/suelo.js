@@ -126,10 +126,19 @@
     }
     return { F, M, S, m: C.m };
   }
-  // mosaicos sacados de fotos propias con tools/pasto_foto.py
+  // mosaicos sacados de fotos propias con tools/pasto_foto.py, y rocas de Poly Haven (CC0) con tools/texturas_polyhaven.py
   var SU_FOTO = __ED3_FOTO__;
   async function suFoto(clase, S) {
-    const bin = Uint8Array.from(atob(SU_FOTO[clase]), (c) => c.charCodeAt(0)), D = await pkPx(new Blob([bin], { type: "image/webp" }), S), F = new Float32Array(S * S * 3), Y = new Float32Array(S * S);
+    const bin = Uint8Array.from(atob(SU_FOTO[clase]), (c) => c.charCodeAt(0)), D = await pkPx(new Blob([bin], { type: "image/webp" }), S), F = new Float32Array(S * S * 3), Y = new Float32Array(S * S), b64 = SU_FOTO[clase + "_h"];
+    if (b64) {
+      // las de Poly Haven traen su mapa de altura
+      const A = await pkPx(new Blob([Uint8Array.from(atob(b64), (c) => c.charCodeAt(0))], { type: "image/webp" }), S);
+      for (let p = 0; p < S * S; p++) {
+        Y[p] = A[p * 4] / 255;
+        for (let c = 0; c < 3; c++) F[p * 3 + c] = D[p * 4 + c];
+      }
+      return { F, M: suParejo(Y), S, m: 1 };
+    }
     for (let p = 0; p < S * S; p++) for (let c = 0; c < 3; c++) F[p * 3 + c] = D[p * 4 + c], Y[p] += D[p * 4 + c] / 765;
     // sin mapa de altura: las hojas claras se toman como altas y la sombra, como hueco
     return { F, M: suParejo(Y), S, m: 6 };

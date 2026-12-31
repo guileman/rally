@@ -221,7 +221,7 @@
   async function exportWorldRBR(world, o = {}, progress = () => {
   }) {
     const name = (o.name || "tramo").replace(/[^A-Za-z0-9_-]+/g, "_") || "tramo";
-    if (typeof ed3Load === "function" && o.editor !== false) await ed3Load(world);
+    if (typeof ed3Load === "function" && o.editor !== false) await ed3Load(world), riAlDia();
     const b = world.bounds, road = world.road;
     const hf = typeof world.heightNoMicro === "function" ? world.heightNoMicro : world.height;
     const spanX = b.xMax - b.xMin, spanZ = b.zMax - b.zMin;

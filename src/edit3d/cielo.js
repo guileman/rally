@@ -6,8 +6,8 @@
   // cobertura del cielo del editor, para tener una idea
   var CE_COB = { auto: 0.42, despejado: 0.2, pocas: 0.36, nubes: 0.5, cubierto: 0.78, tormenta: 0.95 };
   var CE_NIE = { no: ["Sin neblina"], suave: ["Suave, a lo lejos", 300, 2600], media: ["Media", 100, 1300], densa: ["Densa", 5, 450], medida: ["A medida"] };
-  var CE_CER = { "": "Como está", monte_serrano: "Monte serrano (arbustos y pasto seco)", monte_bosque: "Bosque cerrado", monte_pasto: "Pastizal con arbustos" };
-  var CE_M = 64;
+  var CE_CER = { "": "Como está", monte_serrano: "Monte serrano (arbustos y pasto seco)", monte_bosque: "Bosque cerrado", monte_pasto: "Pastizal con arbustos", rocosa: "Campo con rocas", rocosa2: "Terreno rocoso" };
+  var CE_M = 64, ceM = (cer) => ED3_PAL["p_" + cer].metros;
   /** Vegetación vista de lejos en un mosaico de 64 m: copas con su lado claro, su lado oscuro y la sombra que tiran al lado. */
   async function suMonte(clase, S) {
     const c0 = {
@@ -123,7 +123,7 @@
     U.tCer.value = T.tx;
     U.uCer.value.set(T.x0 - T.c / 2, T.z0 - T.c / 2, 1 / (T.nx * T.c), 1 / (T.nz * T.c));
     U.tPLay.value = ed3.pl.t;
-    U.uCerS.value = 1 / CE_M;
+    U.uCerS.value = 1 / ceM(C.cer);
   }
   async function ceExport(files, J) {
     const C = ceDe();
@@ -133,14 +133,14 @@
     let hay = 0;
     for (let i = 0; i < T.W.length; i++) px[i * 4] = T.W[i], px[i * 4 + 3] = 255, hay += T.W[i] > 20;
     if (!hay) return;
-    const L = await suLienzo(C.cer, S), D = new Uint8ClampedArray(L.im.data), m = [0, 0, 0], G = 0.62 * 255, cv = document.createElement("canvas");
+    const L = await suLienzo(ED3_PAL["p_" + C.cer].su, S), D = new Uint8ClampedArray(L.im.data), m = [0, 0, 0], G = 0.62 * 255, cv = document.createElement("canvas");
     for (let p = 0; p < D.length; p += 4) for (let c = 0; c < 3; c++) m[c] += D[p + c] / (S * S);
     for (let p = 0; p < D.length; p += 4) for (let c = 0; c < 3; c++) D[p + c] = D[p + c] * G / m[c];
     cv.width = cv.height = S;
     cv.getContext("2d").putImageData(new ImageData(D, S, S), 0, 0);
     const b = await new Promise((ok) => cv.toBlob(ok, "image/jpeg", 0.92));
     files.push({ name: "cerros.png", data: await expRgbaToPng(px, T.nx, T.nz) }, { name: "texturas/fino_monte.jpg", data: new Uint8Array(await b.arrayBuffer()) }, { name: "texturas/masc_monte.jpg", data: await expGris(L.G, S) });
-    J.cerros = { file: "cerros.png", paso: T.c, x0: T.x0 - T.c / 2, z0: T.z0 - T.c / 2, tex: { file: "texturas/fino_monte.jpg", masc: "texturas/masc_monte.jpg", metros: CE_M, claro: 0.62, color: m.map((x) => +(x / 255).toFixed(4)), proc: true, doble: true } };
+    J.cerros = { file: "cerros.png", paso: T.c, x0: T.x0 - T.c / 2, z0: T.z0 - T.c / 2, tex: { file: "texturas/fino_monte.jpg", masc: "texturas/masc_monte.jpg", metros: ceM(C.cer), claro: 0.62, color: m.map((x) => +(x / 255).toFixed(4)), proc: true, doble: true } };
   }
   /** Planta las crestas que se recortan contra el cielo o contra el cerro de atrás, vistas desde el camino, y algo en las laderas a la vista. */
   async function ceCrestas() {

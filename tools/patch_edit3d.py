@@ -33,6 +33,9 @@ def leer_js():
     js += open(os.path.join(ROOT, "src/edit3d/rio.js"), encoding="utf-8").read()
     assert js.count("__ED3_PRE__") == 1
     F = {"foto_gramilla": base64.b64encode(open(os.path.join(ROOT, "src/edit3d/fotos/pasto_gramilla.webp"), "rb").read()).decode()}
+    for t in ("rocky_terrain_02", "rocky_terrain_03", "rocks_ground_02", "rocks_ground_05", "marble_cliff_06"):
+        for q in ("", "_h"):
+            F["foto_" + t + q] = base64.b64encode(open(os.path.join(ROOT, "src/edit3d/fotos/" + t + q + ".webp"), "rb").read()).decode()
     js = js.replace("__ED3_FOTO__", json.dumps(F))
     return js.replace("__ED3_PTX__", json.dumps(V["tex"])).replace("__ED3_PRE__", json.dumps(pre, ensure_ascii=False))
 
@@ -135,8 +138,9 @@ rep("  diffuseColor.rgb = col;\n  tRough = mix(0.92", """  float pinK = 0.0, pin
       ivec2 o = ivec2(i & 1, (i >> 1) & 1), e = pb + o;
       if (e.x < 0 || e.y < 0 || e.x >= ps.x || e.y >= ps.y) continue;
       vec4 tq = texelFetch(tPint, e, 0); vec2 t = i < 4 ? tq.rg : tq.ba;
-      // la pintura automática no tapa la roca de las laderas ni la pista; la hecha a mano sí
-      if (uPFo[int(t.r * 255.0 + 0.5)] > 0.0) t.g *= (1.0 - penR) * smoothstep(hw + 0.1, hw + 0.8, a);
+      // la pintura automática no tapa la pista ni la roca de las laderas (salvo la de los costados, que marca 0,0001); la hecha a mano sí
+      float fo1 = uPFo[int(t.r * 255.0 + 0.5)];
+      if (fo1 > 0.0) t.g *= (fo1 > 0.001 ? 1.0 - penR : 1.0) * smoothstep(hw + 0.1, hw + 0.8, a);
       float w = t.g * (o.x == 1 ? pf.x : 1.0 - pf.x) * (o.y == 1 ? pf.y : 1.0 - pf.y);
       if (w > 0.0) { int id = int(t.r * 255.0 + 0.5); float s = uPSc[id]; bool filt = s < 0.0 && orilla; if (s < 0.0) { ps1 += w * cin; w *= 1.0 - cin; s = -s; } vec4 tx = textureGrad(tPLay, vec3(q * s, float(id)), qx * s, qy * s);
         // texturas automáticas: el dibujo es de la textura y el color, en su mayor parte, el de la foto en ese lugar

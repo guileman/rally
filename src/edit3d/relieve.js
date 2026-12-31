@@ -60,7 +60,11 @@
     p_seco: { nombre: "Pasto seco", kind: "dryGrass", suelo: "GRASS", surf: 2, metros: 2.4 },
     p_hojas: { nombre: "Hojarasca", kind: "forestFloor", suelo: "FOREST", surf: 3, metros: 3 },
     p_roca: { nombre: "Roca", kind: "rock", suelo: "ROCK", surf: 8, metros: 8, su: "roca" },
-    p_aflora: { nombre: "Roca en el camino", kind: "rock", suelo: "ROCK", surf: 8, metros: 8, su: "aflora" },
+    p_aflora: { nombre: "Roca en el camino", kind: "rock", suelo: "ROCK", surf: 8, metros: 4, su: "foto_rocks_ground_05" },
+    p_capas: { nombre: "Roca en capas", kind: "rock", suelo: "ROCK", surf: 8, metros: 8.14, su: "foto_marble_cliff_06" },
+    p_costado: { nombre: "Tierra con rocas (costados)", kind: "rock", suelo: "ROCK", surf: 8, metros: 3, su: "foto_rocks_ground_02" },
+    p_rocosa: { nombre: "Campo con rocas (de lejos)", kind: "grass", suelo: "GRASS", surf: 2, metros: 90, su: "foto_rocky_terrain_02" },
+    p_rocosa2: { nombre: "Terreno rocoso (de lejos)", kind: "rock", suelo: "ROCK", surf: 8, metros: 90, su: "foto_rocky_terrain_03" },
     p_erosion: { nombre: "Tierra erosionada", kind: "dirt", suelo: "DIRT", surf: 1, metros: 8, su: "erosion" },
     p_lecho: { nombre: "Lecho de río", kind: "grueso", suelo: "GRAVEL", surf: 0, metros: 8, su: "lecho" },
     p_campo: { nombre: "Gramilla (media distancia)", kind: "dryGrass", suelo: "GRASS", surf: 2, metros: 24, su: "campo" },
@@ -363,6 +367,15 @@
   /** Imagen repetible de una textura de la paleta (o de la biblioteca), como lienzo de S px. */
   async function ptLienzo(ref, S) {
     const cv = await ptLienzo0(ref, S), P = ED3_PAL[ref];
+    if (P && P.cro) {
+      // menos color propio: así manda el de la foto (el pasto de estas texturas es muy verde para una sierra seca)
+      const cx = cv.getContext("2d"), im = cx.getImageData(0, 0, S, S), D = im.data;
+      for (let p = 0; p < D.length; p += 4) {
+        const l = 0.35 * D[p] + 0.5 * D[p + 1] + 0.15 * D[p + 2];
+        for (let c = 0; c < 3; c++) D[p + c] = l + (D[p + c] - l) * P.cro;
+      }
+      cx.putImageData(im, 0, 0);
+    }
     if (P && P.col) {
       // mismo dibujo, llevado a otro color medio
       const cx = cv.getContext("2d"), im = cx.getImageData(0, 0, S, S), D = im.data, m = [0, 0, 0];
@@ -479,7 +492,7 @@
     for (let i = 1; i < M.refs.length; i++) {
       const m = ptMetros(M.refs[i]);
       U.uPSc.value[i] = (CM[M.refs[i]] ? -1 : 1) / m;
-      U.uPFo.value[i] = (ED3_PAL[M.refs[i]] || {}).foto ? Math.max(1e-4, ed3.au.tinte) : 0;
+      U.uPFo.value[i] = (ED3_PAL[M.refs[i]] || {}).foto ? Math.max(2e-3, ed3.au.tinte) : M.refs[i] === "@costado" ? 1e-4 : 0;
       const k = M.refs[i] === "c_bache" ? "c_bache" + ed3.pista : M.refs[i];
       if (ed3.pl.r[i] === k) continue;
       ed3.pl.r[i] = k;
@@ -551,6 +564,7 @@
     const w = ed3.world;
     if (!w.__esc) return;
     const jz = JSON.stringify(ed3.tz), jr = riClave(), jp = JSON.stringify(ed3.pt), rz = jz !== (w.__jz || "[]"), rr = jr !== (w.__jr || "[]");
+    let q = null;
     if (rz) {
       w.__jz = jz;
       w.__rl = /* @__PURE__ */ new Map();
@@ -563,11 +577,14 @@
       }
     }
     if (rz || rr) {
-      // el cauce se talla sobre lo esculpido
-      const q = ed3.rio.length || w.__riC0 ? riTallar() : null;
+      // el cauce se talla sobre lo esculpido. Si solo cambió el relieve no se rehace: tarda, y para eso está «Actualizar el río»
+      q = (rr || ed3.rio.length && !w.__rio) && (ed3.rio.length || w.__riC0) ? riTallar() : null;
       if (rz || q) rlVista(rz ? null : q), rlApoyos();
+      riMira();
     }
-    if (rr || rz && ed3.rio.length || jp !== (w.__jp || "[]")) {
+    // los costados con desnivel dependen del relieve
+    const cs = (rz || q) && coTodo();
+    if (rr || q || cs || jp !== (w.__jp || "[]")) {
       w.__jr = jr;
       w.__jp = jp;
       if (w.__pt) w.__au ? w.__pt.a.set(w.__au) : w.__pt.a.fill(0);
@@ -601,7 +618,7 @@
       };
       w.__noPasto = (x, z) => {
         const q = ed3.world === w && ptVer(x, z), r = q && w.__pt.refs[q[0]];
-        return q && q[1] > 0.4 && !/pasto|seco|hojas|silv|matas|pajonal|pradera/.test(r);
+        return q && q[1] > 0.4 && !/pasto|seco|hojas|silv|matas|pajonal|pradera|rocosa$/.test(r);
       };
     }
   }
@@ -630,7 +647,7 @@
       if (u.o === "a") T.y = +ed3.world.heightNoMicro(h.x, h.z).toFixed(3);
       ed3.tz.push(T), ed3.tr.re = T;
       if (er && u.lava) ed3.pt.push(ed3.tr.pi = { q: "p_erosion", d: u.d === "p" ? "p" : u.d, r: +(T.r * { carcava: 0.85, surcos: 0.95, cauce: 0.9, barranca: 0.75, quebradas: 0.95 }[u.e]).toFixed(2), a: u.e === "surcos" ? 0.6 : 0.9, p: P });
-      if (u.o === "s" && ED3_ROCAS.has(T.f) && u.roca) ed3.pt.push(ed3.tr.pi = { q: T.f === "aflora" ? "p_aflora" : "p_roca", d: u.d, f: T.f, s, r: T.f === "aflora" ? T.r : +(T.r * 1.08).toFixed(2), p: P });
+      if (u.o === "s" && ED3_ROCAS.has(T.f) && u.roca) ed3.pt.push(ed3.tr.pi = { q: T.f === "aflora" ? "p_aflora" : T.f === "capas" ? "p_capas" : "p_roca", d: u.d, f: T.f, s, r: T.f === "aflora" ? T.r : +(T.r * 1.08).toFixed(2), p: P });
     } else {
       const u = ed3.pi, ba = u.q === "baches";
       if (ba) ed3.tz.push(ed3.tr.re = { o: "b", d: u.d, f: "baches", n: u.dens, r: u.radio, h: 0.11, s, p: P });
@@ -661,7 +678,11 @@
     if (!t) return;
     clearTimeout(t.pend);
     t.pend = 0;
-    if (t.caja) rlVista(t.caja), t.caja = null;
+    if (t.caja) {
+      const a = t.caja, b = t.co;
+      rlVista(a), t.caja = null;
+      t.co = b ? [Math.min(a[0], b[0]), Math.max(a[1], b[1]), Math.min(a[2], b[2]), Math.max(a[3], b[3])] : a;
+    }
     t.pi && ptVista();
     t.t = performance.now();
   }
@@ -686,10 +707,9 @@
     const w = ed3.world;
     w.__jz = JSON.stringify(ed3.tz);
     w.__jp = JSON.stringify(ed3.pt);
-    // si se esculpió cerca de un río, el cauce se rehace encima
-    const cr = t.re && w.__riC0, tq = t.re && t.re.p.some((p) => cr && p[0] > cr[0] - t.re.r && p[0] < cr[1] + t.re.r && p[1] > cr[2] - t.re.r && p[1] < cr[3] + t.re.r);
-    if (tq) w.__jr = "", rlTodo();
-    if (t.re) rlApoyos(), ed3Ground();
+    // si se esculpió cerca de un río, queda avisado: el cauce se rehace con el botón
+    if (t.re && riMira()) ed3Msg("El relieve cambió cerca del río. Cuando termines, tocá «Actualizar el río».");
+    if (t.re) rlApoyos(), t.co && coZona(t.co) && ptVista(), ed3Ground();
     else {
       const S = game && game.scene;
       if (S && S.grass && S.grass.cells) S.grass.cells.clear(), S.grass._last.set(1e9, 0, 0);

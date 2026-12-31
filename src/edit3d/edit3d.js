@@ -683,7 +683,7 @@
     ed3.undo.length > 60 && ed3.undo.shift();
     ed3.redo = [];
     ed3Sync();
-    (ed3.rio.length || (ed3.riG || []).length) && riVista();
+    (ed3.rio.length || (ed3.riG || []).length) && riVer();
     ed3Save();
     ed3Ui();
   }
@@ -700,7 +700,7 @@
     ed3Sync();
     ed3Ground();
     ed3Auto();
-    riVista();
+    riVer();
     riNodos();
     ceVista();
     ed3Save();
@@ -1656,6 +1656,7 @@
       C.push(sel("Borrar", [["todo", "Todo"], ["piedras", "Piedras"], ["veg", "Árboles y arbustos"], ["obj", "Casas y objetos"]], u.que, (v) => u.que = v), num("Radio", u, "radio", 1, ED3_RMAX, 0.5, " m"), chk("Borrar también lo que generó el mapa", u, "auto"), hint("Pasá la brocha roja por la base de lo que querés quitar. Con Ctrl+Z vuelve."), hint("Botón izquierdo = borrar · rueda = tamaño de la brocha · Ctrl + rueda = acercar · derecho = girar · W A S D = moverse."));
       if (ed3.bor.length) C.push(btn("Recuperar todo lo del mapa", () => (ed3Do(() => ed3.bor = []), ed3Auto(), ed3Ui())));
     } else if (ed3.tool === "re") {
+      if (ed3.world.__riSucio) C.push(btn("🌊 Actualizar el río", riActualizar, "btn small primary"), hint("El relieve cambió cerca del río. Seguí esculpiendo tranquilo y actualizalo al final."));
       const u = ed3.re, sb = u.o === "s" || u.o === "b", er = u.o === "e", ro = ED3_ROCAS.has(u.f);
       // cada erosión arranca con su medida; al salir vuelven las de antes
       const eros = (o) => {
@@ -1687,7 +1688,9 @@
       if (ed3.world.__esc) {
         const u = ed3.au;
         C.push(H("Terreno según la foto"), chk("Texturas automáticas", u, "tex", (v) => auCambia("tex", v)));
+        const cs = chk("Rocas en los costados con desnivel", u, "cos", (v) => auCambia("cos", v)), csn = u.cos ? [auNum("Desde", "cosP", 10, 60, 1, "° de pendiente"), auNum("Hasta", "cosD", 3, 18, 1, " m del camino")] : [];
         if (u.tex) C.push(sel("Pasto cerca", [["gramilla", "Gramilla corta"], ["foto", "Gramilla con hojas (foto)"]], u.pasto || "gramilla", (v) => auCambia("pasto", v)), auNum("Fina hasta", "cerca", 5, 40, 1, " m"), auNum("Media hasta", "media", 25, 150, 5, " m"), auNum("Color de la foto", "tinte", 0, 1, 0.05, ""), hint("Elige pasto, tierra, monte o roca según la foto y usa tres tamaños de textura: fina cerca del camino, media después y grande a lo lejos. Lo que pintes a mano queda encima; «Quitar pintura» vuelve a esto."));
+        C.push(cs, ...csn);
       }
       const gp = E("div", { className: "ed3g" }), bp = (id, n, im) => gp.append(E("button", { className: (ed3.pista || "") === id ? "on" : "", title: n, onclick: () => (ed3Do(() => ed3.pista = id || null), ed3Ground(), ed3Ui()) }, im ? E("img", { src: im, alt: "" }) : E("i", { textContent: id ? "…" : "🛰" }), E("span", { textContent: cmCorto(n) })));
       bp("", "Original");
@@ -1707,6 +1710,7 @@
     } else if (ed3.tool === "ri") {
       const R = riSel(), N = ed3.riNu;
       C.push(H("Ríos y arroyos"));
+      if (ed3.world.__riSucio) C.push(btn("🌊 Actualizar el río", riActualizar, "btn small primary"), hint("El relieve cambió cerca del río: el cauce y el agua todavía son los de antes."));
       if (N) C.push(hint(N.p.length ? "Seguí tocando el terreno para agregar nodos (" + N.p.length + "). Podés arrastrar los que ya pusiste." : "Tocá el terreno donde empieza el río y seguí marcando su recorrido."), E("div", { className: "ed3b" }, btn("Terminar río (Enter)", riTerminar, "btn small primary", N.p.length < 2), btn("Cancelar", () => (ed3.riNu = null, ed3.riN = null, riNodos(), ed3Ui()))));
       else C.push(btn("＋ Dibujar un río", riNuevo, "btn small primary"));
       if (!N && ed3.rio.length) C.push(sel("Río", [["", "— elegí uno —"], ...ed3.rio.map((q, i) => [q.i, "Río " + (i + 1)])], ed3.riS || "", (v) => (ed3.riS = v || null, ed3.riN = null, riNodos(), ed3Ui())));

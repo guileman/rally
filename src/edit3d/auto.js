@@ -2,23 +2,25 @@
   // Lo que se arma solo a partir del trazado y de la foto: cinta de asfalto por tramos, cruces de caminos, texturas del terreno
   // según la foto y la distancia al camino, y árboles. La pintura automática va en w.__au, una copia del mapa de pintura
   // que rlTodo usa de base: lo que se pinta a mano queda siempre encima.
-  var AU_DEF = { tex: false, arb: false, cerca: 14, media: 60, tinte: 0.7, pasto: "gramilla", dist: 150, esp: "forma" };
+  var AU_DEF = { tex: false, arb: false, cerca: 14, media: 60, tinte: 0.7, pasto: "gramilla", dist: 150, esp: "forma", cos: true, cosD: 14, cosP: 26 };
   ed3.au = { ...AU_DEF };
   // texturas automáticas: las mismas de la paleta, pero con el color de la foto. No aparecen en la lista para pintar.
   // [textura, veces más grande]
   var AU_TEX = {
     gramilla: ["p_gramilla", 1], foto: ["p_foto", 1], tierra: ["p_tierra", 1.6], hojas: ["p_hojas", 1.4], roca: ["p_roca", 1],
-    campo: ["p_campo", 1], pradera: ["p_pradera", 1], ralo: ["p_ralo", 1], matas: ["p_matas", 1], roca2: ["p_roca", 3],
-    lpasto: ["p_monte_pasto", 1], lmonte: ["p_monte_serrano", 1], lbosque: ["p_monte_bosque", 1], lralo: ["p_ralo", 3], lroca: ["p_roca", 7]
+    campo: ["p_campo", 1], pradera: ["p_pradera", 1], ralo: ["p_ralo", 1], matas: ["p_matas", 1], roca2: ["p_rocosa2", 1], campo2: ["p_rocosa", 1],
+    lpasto: ["p_monte_pasto", 1], lmonte: ["p_monte_serrano", 1], lbosque: ["p_monte_bosque", 1], lralo: ["p_ralo", 3], lroca: ["p_rocosa2", 1.3], lcampo: ["p_rocosa", 1.3]
   };
-  for (const k in AU_TEX) Object.defineProperty(ED3_PAL, "@" + k, { enumerable: false, value: { ...ED3_PAL[AU_TEX[k][0]], metros: ED3_PAL[AU_TEX[k][0]].metros * AU_TEX[k][1], foto: true, arch: "auto_" + k } });
+  for (const k in AU_TEX) Object.defineProperty(ED3_PAL, "@" + k, { enumerable: false, value: { ...ED3_PAL[AU_TEX[k][0]], metros: ED3_PAL[AU_TEX[k][0]].metros * AU_TEX[k][1], foto: true, arch: "auto_" + k, ...(/^p_rocosa/.test(AU_TEX[k][0]) ? { cro: 0.35 } : {}) } });
   // la de «Rocas según la foto»: color de la foto, pero cuenta como pintada a mano (agarre de roca y sin pasto encima)
   Object.defineProperty(ED3_PAL, "@rocafoto", { enumerable: false, value: { ...ED3_PAL.p_roca, foto: true, mano: true, arch: "roca_foto" } });
+  // la de los costados del camino con desnivel: automática, pero con su propio color y agarre de roca
+  Object.defineProperty(ED3_PAL, "@costado", { enumerable: false, value: { ...ED3_PAL.p_costado, arch: "costado" } });
   Object.defineProperty(ED3_PAL, "@banquina", { enumerable: false, value: { ...ED3_PAL.p_ripio, arch: "banquina", banq: true, col: [167, 137, 108] } });
   // la de los cruces es la misma, pero la pista no la toma como borde propio
   Object.defineProperty(ED3_PAL, "@banquina2", { enumerable: false, value: { ...ED3_PAL["@banquina"], arch: "banquina2", banq: false } });
   // por clase de suelo: cerca, a media distancia y lejos (mosaicos cada vez más grandes)
-  var AU_CLASE = { verde: ["@gramilla", "@pradera", "@lpasto"], seco: ["@gramilla", "@campo", "@lpasto"], ralo: ["@tierra", "@ralo", "@lralo"], bosque: ["@hojas", "@matas", "@lbosque"], roca: ["@roca", "@roca2", "@lroca"], monte: ["@gramilla", "@matas", "@lmonte"] };
+  var AU_CLASE = { verde: ["@gramilla", "@pradera", "@lpasto"], seco: ["@gramilla", "@campo", "@lpasto"], ralo: ["@tierra", "@ralo", "@lralo"], bosque: ["@hojas", "@matas", "@lbosque"], roca: ["@roca", "@roca2", "@lroca"], pedregal: ["@gramilla", "@campo2", "@lcampo"], monte: ["@gramilla", "@matas", "@lmonte"] };
   var auPista = (id) => {
     const P = ed3.world && ed3.world.road && ed3.world.road.sup;
     return P ? P.ids.filter((q) => q !== "r" && q !== P.base && (!id || q === id)) : [];
@@ -265,12 +267,15 @@
       const p = j * nx + i, x = i * C + b.xMin, z = j * C + b.zMin, c = sg && sg.ids ? sg.ids[Math.min(sg.nz - 1, Math.max(0, Math.round((z - sg.z0) / sg.dx))) * sg.nx + Math.min(sg.nx - 1, Math.max(0, Math.round((x - sg.x0) / sg.dx)))] : 2;
       K[p] = id(c === 8 ? "roca" : c === 3 ? "bosque" : e[p] > verde ? l[p] < ml * 0.72 ? "monte" : "verde" : e[p] < 0.012 && l[p] > ml * 0.92 || c === 7 || (c === 0 || c === 1) && e[p] < 0.03 ? "ralo" : "seco");
     }
+    // alrededor de la roca, campo con rocas sueltas: así la zona rocosa no termina de golpe
+    const ro = rfBorra(Float32Array.from(K, (k) => k === id("roca") ? 1 : 0), nx, nz, 22 / C);
+    for (let p = 0; p < K.length; p++) if (ro[p] > 0.12 && K[p] !== id("roca") && K[p] !== id("bosque") && K[p] !== id("monte")) K[p] = id("pedregal");
     return { K, C, nx, nz, N };
   }
   function auPintar() {
     const w = ed3.world, rd = w.road, sup = rd && rd.sup, A = ed3.au;
-    w.__au = null;
-    if (!A.tex && !sup && !(w.__cxS || []).length) return;
+    w.__au = null, w.__co = null;
+    if (!A.tex && !sup && !(w.__cxS || []).length && !(A.cos && rd)) return;
     const M = ptMapa(), a = new Uint8Array(M.a.length), hw = rd ? rd.halfWidth : 0, b = w.bounds;
     if (A.tex) {
       const Q = auClases(), D = Q && ceMapa();
@@ -333,7 +338,53 @@
       }
     }
     w.__au = a;
+    coZona(null);
   }
+  /** Costados del camino con desnivel (cortes, taludes): tierra con rocas donde el terreno es empinado y se aparta de la altura de
+      la pista. Va en la pintura automática. caja = zona a rehacer (null = todo); w.__co guarda lo que había abajo. Devuelve si cambió algo. */
+  function coZona(caja) {
+    const w = ed3.world, a = w.__au, rd = w.road, A = ed3.au, M = w.__pt;
+    if (!a || !rd || !M || !A.cos && !w.__co) return false;
+    const V = new Uint32Array(a.buffer), P = new Uint32Array(M.a.buffer), co = w.__co = w.__co || /* @__PURE__ */ new Map(), b = w.bounds, H = w.heightNoMicro, hw = rd.halfWidth, D = A.cosD, m = hw + 0.4 + Math.max(0, M.c - 0.5) * 0.7, E = hw + D, c = caja || [b.xMin, b.xMax, b.zMin, b.zMax], g1 = Math.tan(A.cosP * Math.PI / 180), g2 = Math.tan(Math.min(80, A.cosP + 12) * Math.PI / 180);
+    const antes = /* @__PURE__ */ new Map(), pon = (o, v) => {
+      antes.has(o) || antes.set(o, V[o]);
+      V[o] = v;
+    };
+    for (const [o, v] of co) {
+      const x = M.x0 + (o % M.nx + 0.5) * M.c, z = M.z0 + (Math.floor(o / M.nx) + 0.5) * M.c;
+      if (caja && (x < c[0] || x > c[1] || z < c[2] || z > c[3])) continue;
+      pon(o, v), co.delete(o);
+    }
+    if (A.cos) {
+      const id = ptId("@costado"), ya = /* @__PURE__ */ new Set(), fija = M.refs.map((r) => !!r && !(ED3_PAL[r] || {}).foto), st = Math.max(1, Math.round(3 / rd.ds)), R = E + 2;
+      for (let k = 0; id && k < rd.n; k += st) {
+        const X = rd.x[k], Z = rd.z[k];
+        if (X < c[0] - R || X > c[1] + R || Z < c[2] - R || Z > c[3] + R) continue;
+        const i0 = Math.max(1, Math.ceil((Math.max(c[0], X - R) - M.x0) / M.c - 0.5)), i1 = Math.min(M.nx - 2, Math.floor((Math.min(c[1], X + R) - M.x0) / M.c - 0.5)), j0 = Math.max(1, Math.ceil((Math.max(c[2], Z - R) - M.z0) / M.c - 0.5)), j1 = Math.min(M.nz - 2, Math.floor((Math.min(c[3], Z + R) - M.z0) / M.c - 0.5));
+        for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) {
+          const o = j * M.nx + i;
+          if (ya.has(o)) continue;
+          ya.add(o);
+          const x = M.x0 + (i + 0.5) * M.c, z = M.z0 + (j + 0.5) * M.c, q = ed3Cerca(x, z);
+          if (!q || q.d < m || q.d > E) continue;
+          const h = H(x, z), al = rlSS(0.5, 1.2, Math.abs(h - rd.y[q.k]));
+          if (!al) continue;
+          const p = Math.hypot(H(x + 0.8, z) - H(x - 0.8, z), H(x, z + 0.8) - H(x, z - 0.8)) / 1.6, n = rlFbm(x * 0.35, z * 0.35, 53) - 0.5;
+          // asfalto, banquina y cruces no se tapan
+          if (p < g1 * 0.75 || a[o * 4 + 1] > 40 && fija[a[o * 4]] || a[o * 4 + 3] > 40 && fija[a[o * 4 + 2]]) continue;
+          const v = Math.round(255 * al * rlSS(g1, g2, p * (1 + n * 0.5)) * rlSS(m, m + 0.8, q.d) * (1 - rlSS(E - 0.35 * D, E, q.d + n * 3)));
+          if (v < 8) continue;
+          co.set(o, V[o]), antes.has(o) || antes.set(o, V[o]);
+          ptPon(a, o * 4, id, v);
+        }
+      }
+    }
+    // lo que está a la vista cambia solo donde no hay nada pintado a mano
+    let hay = false;
+    for (const [o, v] of antes) if (V[o] !== v) hay = true, P[o] === v && (P[o] = V[o]);
+    return hay;
+  }
+  var coTodo = () => coZona(null);
   // ---- árboles
   var AU_ESP = { forma: ["Según la forma de la copa"], sierra: ["Monte serrano", ["algarrobo", "espinillo", "algarrobo"], ["espinillo", "jarilla"]], bosque: ["Bosque de hoja ancha", ["frondoso", "roble"], ["arbusto", "espinillo"]], pinar: ["Pinar", ["abeto"], ["arbusto"]], euca: ["Eucaliptal", ["eucalipto"], ["arbusto", "eucalipto"]], secos: ["Árboles secos", ["seco", "algarrobo"], ["ramas", "espinillo"]] };
   var auArb = () => ed3.items.filter((t) => t.au);
@@ -384,10 +435,12 @@
     ed3Do(() => {
       ed3.au = { ...ed3.au, [k]: v };
       if (k === "arb" || k === "esp" || k === "dist") auArboles();
+      else if (/^cos/.test(k)) coZona(null), ed3.world.__jp = "x", rlTodo();
       else auTodo("tex");
     });
     if (k === "arb" || k === "dist") ed3Auto(), ed3Obst();
     if (k === "arb") ed3Msg(v ? auArb().length + " árboles ubicados según la foto." : "Volvieron los árboles del generador.");
     else if (k === "esp") ed3Msg("Especies cambiadas.");
+    else if (k === "cos" && v && !(ed3.world.__co || []).size) ed3Msg("En este tramo no hay costados con esa pendiente.");
     else ed3Msg(k === "tex" && !v ? "Queda solo la foto satelital." : "Texturas actualizadas.");
   }

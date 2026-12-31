@@ -102,10 +102,34 @@
     const dx = x - S.x[k], dz = z - S.z[k], al = dx * S.tx[k] + dz * S.tz[k], l = -dx * S.tz[k] + dz * S.tx[k], f = Math.max(0, Math.min(S.n - 1, k + al)), i = Math.min(S.n - 2, Math.floor(f)), u = f - i, W = l < 0 ? S.a : S.b, w = W[i] + (W[i + 1] - W[i]) * u, pu = k + al < 0 ? -(k + al) : Math.max(0, k + al - S.n + 1);
     return { l, w, d: (pu > 0 ? Math.hypot(l, pu) : Math.abs(l)) - w, y: S.y[i] + (S.y[i + 1] - S.y[i]) * u, pu };
   }
+  /** Lo esculpido que toca la zona de los ríos: si cambia, el cauce quedó viejo. */
+  function riRel() {
+    const c = ed3.world.__riC0;
+    return c ? JSON.stringify(ed3.tz.filter((T) => T.f === "foto" || T.p.some((p) => p[0] > c[0] - T.r && p[0] < c[1] + T.r && p[1] > c[2] - T.r && p[1] < c[3] + T.r))) : "";
+  }
+  /** Anota si hay que actualizar los ríos y lo devuelve. */
+  var riMira = () => ed3.world.__riSucio = !!ed3.world.__riC0 && riRel() !== ed3.world.__riRel;
+  /** Rehace cauce, lecho y agua sobre el relieve de ahora. */
+  function riAlDia() {
+    const w = ed3.world;
+    if (!w || !w.__riSucio) return false;
+    w.__jr = "";
+    rlTodo();
+    return true;
+  }
+  function riActualizar() {
+    ed3Msg("Actualizando el río…");
+    // un respiro para que se vea el mensaje
+    setTimeout(() => {
+      if (!ed3.world || !riAlDia()) return;
+      ed3Sync(), ed3Ground(), riVista(), riNodos(), ed3Ui();
+      ed3Msg("Río actualizado.");
+    }, 60);
+  }
   /** Talla el cauce en una grilla aparte (w.__rio) y prepara lo que oculta la vegetación. Devuelve la caja que tocó. */
   function riTallar() {
     const w = ed3.world, b = w.bounds, rd = w.road, E = rd ? rd.halfWidth + (rd.shoulder || 0) : 0, viejo = w.__riC0;
-    w.__rio = null, w.__riM = [], w.__riC = [], w.__riC0 = null;
+    w.__rio = null, w.__riM = [], w.__riC = [], w.__riC0 = null, w.__riRel = "";
     if (!ed3.rio.length) return viejo;
     w.__esc.f = ed3Delta;
     const G = /* @__PURE__ */ new Map(), H = w.heightNoMicro, caja = [1e9, -1e9, 1e9, -1e9], i9 = (b.xMax - b.xMin) / RL_D - 1, j9 = (b.zMax - b.zMin) / RL_D - 1;
@@ -173,7 +197,7 @@
       w.__riM.push(S);
     }
     if (caja[0] > caja[1]) return viejo;
-    w.__rio = G, w.__riC0 = caja;
+    w.__rio = G, w.__riC0 = caja, w.__riRel = riRel();
     return viejo ? [Math.min(caja[0], viejo[0]), Math.max(caja[1], viejo[1]), Math.min(caja[2], viejo[2]), Math.max(caja[3], viejo[3])] : caja;
   }
   /** Lecho y playas: van antes que lo pintado a mano. */
@@ -342,7 +366,14 @@
     riNodos();
   }
   // ---- vista en el editor y al conducir
+  var riHuella = () => JSON.stringify([ed3.rio, ed3.items.filter((t) => t.k === "o" && (t.rio != null || ed3CatDe(t.ref) === "rocas"))]);
+  /** Rehace el agua solo si cambió algo que la afecta: un río, el cauce o una piedra. */
+  function riVer() {
+    const k = riHuella(), v = ed3.riV;
+    if (!v || v.k !== k || v.M !== ed3.world.__riM || v.g !== ed3.g) riVista();
+  }
   function riVista() {
+    ed3.riV = { M: ed3.world && ed3.world.__riM, g: ed3.g, k: riHuella() };
     for (const m of ed3.riG || []) m.removeFromParent(), m.geometry.dispose(), m.material.dispose();
     ed3.riG = [];
     const L = ed3.world && ed3.world.__riM || [], g0 = ed3.g, tk = ed3.riK = {};
