@@ -69,7 +69,7 @@
     clearTimeout(ed3.st);
     ed3.dirty = false;
     const F = ed3Frame();
-    await ed3Put("scene", { id: ed3.key, geo: F.geo, at: Date.now(), p0: ed3.world.__te && ed3.world.__te.path ? [ed3.world.__te.path[0].lon, ed3.world.__te.path[0].lat] : null, pista: ed3.pista, piedras: ed3.piedras, zonas: ed3.zonas, rf: rfGuarda(F), au: ed3.au, cie: ed3.cie || null, rio: ed3.rio.map((R) => ({ ...R, p: R.p.map((q) => [...F.to(q[0], q[1]), q[2] ?? 1]) })), ...ed3Trz((x, z) => F.to(x, z), ed3.tz, ed3.pt), bor: ed3.bor.map((c) => {
+    await ed3Put("scene", { id: ed3.key, geo: F.geo, at: Date.now(), p0: ed3.world.__te && ed3.world.__te.path ? [ed3.world.__te.path[0].lon, ed3.world.__te.path[0].lat] : null, pista: ed3.pista, piedras: ed3.piedras, zonas: ed3.zonas, rf: rfGuarda(F), au: ed3.au, cie: ed3.cie || null, rio: ed3.rio.map((R) => ({ ...R, p: R.p.map((q) => [...F.to(q[0], q[1]), q[2] ?? 1]) })), pr: ed3Trz((x, z) => F.to(x, z), ed3.pr).tz, ...ed3Trz((x, z) => F.to(x, z), ed3.tz, ed3.pt), bor: ed3.bor.map((c) => {
       const [x, z] = F.to(c.x, c.z);
       return { ...c, x, z };
     }), items: ed3.items.map((t) => {
@@ -155,6 +155,8 @@
     ed3.riNu = ed3.riS = ed3.riN = null;
     ed3.bor = [];
     ed3.tz = [];
+    ed3.pr = [];
+    ed3.prA = null;
     ed3.pt = [];
     ed3.au = { ...AU_DEF };
     ed3.tr = null;
@@ -170,7 +172,7 @@
       let sc = S.find((s) => s.id === ed3.key);
       if (!sc && F.geo) {
         // la traza cambió: se busca la última escena guardada en este mismo lugar
-        const pts = (s) => s.items.concat(s.bor || [], ...[...s.tz || [], ...s.pt || [], ...s.rio || []].map((T) => T.p.map((p) => ({ x: p[0], z: p[1] })))), near = S.filter((s) => s.geo && (pts(s).length ? true : s.p0 && ((q) => q[0] > b.xMin && q[0] < b.xMax && q[1] > b.zMin && q[1] < b.zMax)(F.from(s.p0[0], s.p0[1]))) && pts(s).filter((t) => {
+        const pts = (s) => s.items.concat(s.bor || [], ...[...s.tz || [], ...s.pt || [], ...s.rio || [], ...s.pr || []].map((T) => T.p.map((p) => ({ x: p[0], z: p[1] })))), near = S.filter((s) => s.geo && (pts(s).length ? true : s.p0 && ((q) => q[0] > b.xMin && q[0] < b.xMax && q[1] > b.zMin && q[1] < b.zMax)(F.from(s.p0[0], s.p0[1]))) && pts(s).filter((t) => {
           const [x, z] = F.from(t.x, t.z);
           return x > b.xMin && x < b.xMax && z > b.zMin && z < b.zMax;
         }).length >= pts(s).length * 0.6).sort((p, q) => q.at - p.at);
@@ -195,6 +197,7 @@
         return { ...c, x, z };
       });
       Object.assign(ed3, ed3Trz((x, z) => F.from(x, z), sc.tz, sc.pt));
+      ed3.pr = ed3Trz((x, z) => F.from(x, z), sc.pr).tz;
       rfCarga(F, sc.rf);
       ed3.pt = ed3.pt.flatMap(rlBaches);
       world.__esc ? auTodo() : rlTodo();
@@ -671,7 +674,7 @@
     }
   }
   // ---- cambios con deshacer
-  var ed3Snap = () => JSON.stringify([ed3.items, ed3.pista, ed3.piedras, ed3.zonas, ed3.bor, ed3.tz, ed3.pt, ed3.cie, ed3.rio, ed3.au]);
+  var ed3Snap = () => JSON.stringify([ed3.items, ed3.pista, ed3.piedras, ed3.zonas, ed3.bor, ed3.tz, ed3.pt, ed3.cie, ed3.rio, ed3.au, ed3.pr]);
   function ed3Do(fn) {
     const a = ed3Snap();
     fn();
@@ -684,6 +687,7 @@
     ed3.redo = [];
     ed3Sync();
     (ed3.rio.length || (ed3.riG || []).length) && riVer();
+    ed3.pr.length + (ed3.prG ? ed3.prG.size : 0) && prVer();
     ed3Save();
     ed3Ui();
   }
@@ -692,7 +696,7 @@
     if (!A.length) return;
     B.push(ed3Snap());
     const au0 = JSON.stringify(ed3.au);
-    [ed3.items, ed3.pista, ed3.piedras, ed3.zonas, ed3.bor, ed3.tz, ed3.pt, ed3.cie, ed3.rio, ed3.au = ed3.au] = JSON.parse(A.pop());
+    [ed3.items, ed3.pista, ed3.piedras, ed3.zonas, ed3.bor, ed3.tz, ed3.pt, ed3.cie, ed3.rio, ed3.au = ed3.au, ed3.pr = []] = JSON.parse(A.pop());
     if (!riSel() || (ed3.riN ?? 0) >= riSel().p.length) ed3.riN = null;
     ed3.items = ed3.items.filter((t) => t.k !== "o" || ed3.lib.has(t.ref));
     JSON.stringify(ed3.au) !== au0 && ed3.world.__esc && auPintar(), ed3.world.__jp = "x";
@@ -701,6 +705,7 @@
     ed3Ground();
     ed3Auto();
     riVer();
+    prVer();
     riNodos();
     ceVista();
     ed3Save();
@@ -894,10 +899,11 @@
       return !ed3Toca(c, t.x, t.z, D[0], D[2], t.ry);
     });
     if (ed3.items.length !== n) ed3.sel = null, ed3Sync();
+    if (u.que === "todo" || u.que === "piedras") prBorra(x, z, u.radio);
     if (u.auto && ed3Mask([c]) > 0) ed3.bor.push(c), ed3Auto(c);
   }
   // rueda = tamaño de la brocha (con Ctrl sigue siendo zoom)
-  var ed3Bru = () => ({ br: ed3.br, bo: ed3.bo, re: ed3.re, pi: ed3.pi })[ed3.tool] || null;
+  var ed3Bru = () => ({ br: ed3.br, bo: ed3.bo, re: ed3.re, pi: ed3.pi, pa: ed3.pa })[ed3.tool] || null;
   function ed3Wheel(ev) {
     const u = ed3.on && ed3Bru();
     if (!u || ev.ctrlKey || ev.metaKey) return;
@@ -1091,6 +1097,10 @@
         L.push({ type: c ? 0 : 1, cx: t.x, cz: t.z, a: c ? q : D[0] / 2, b: c ? q : D[2] / 2, yaw: -t.ry, yBase: y + (t.dy || 0), yTop: y + (t.dy || 0) + D[1] });
       }
     }
+    for (const o of prObjetos()) for (const [x, z, a, b, t] of o.cajas) {
+      const y = ed3H(o.x + x, o.z + z);
+      L.push({ type: 1, cx: o.x + x, cz: o.z + z, a, b, yaw: 0, yBase: y - 0.5, yTop: y + t });
+    }
     w.obstacles = buildObstacleGrid(L, w.bounds);
   }
   // ---- exportación: archivos extra para el .zip
@@ -1114,7 +1124,11 @@
     info.fotoFina = await fiExport(files, J);
     info.rios = await riExport(files, J);
     if (J.roadMesh && J.roadMesh.filas) info.ramales = await cxExport(files, J, J.road.length0 / (J.roadMesh.filas - 1), world.heightNoMicro);
-    const rk = ed3.items.filter((t) => t.k === "r"), vg = ed3.items.filter((t) => t.k === "v"), ob = ed3.items.filter((t) => t.k === "o");
+    const rk = ed3.items.filter((t) => t.k === "r"), vg = ed3.items.filter((t) => t.k === "v"), ob = ed3.items.filter((t) => t.k === "o"), pr = {};
+    // paredones pintados: cada cuadro va como un objeto más, apoyado a su altura exacta
+    await prVer();
+    for (const o of prObjetos()) pr[o.id] = o, ob.push({ k: "o", ref: o.id, x: o.x, z: o.z, y: o.y, ry: 0, s: 1 });
+    info.paredones = Object.keys(pr).length;
     if (rk.length) {
       info.piedras = rk.length;
       J.piedrasPintadas = "piedras_pintadas.csv";
@@ -1126,10 +1140,10 @@
       files.push({ name: J.vegetacionPintada, data: new TextEncoder().encode(["x,y,z,escala,tipo", ...vg.map((t) => [R(t.x), R(-t.z), R(ed3H(t.x, t.z)), R(t.s * (t.ref === "_arbol" ? 10 / 12 : 1)), ED3_VEG[t.ref].kind].join(","))].join("\n")) });
     }
     if (ob.length) {
-      info.objetos = ob.length;
+      info.objetos = ob.length - info.paredones;
       const ids = [...new Set(ob.map((t) => t.ref))], O = [], lj = {};
       for (const id of ids) {
-        const o = ed3.lib.get(id), base = "objetos/" + id;
+        const o = pr[id] || ed3.lib.get(id), base = "objetos/" + id;
         let nv = 0, ni = 0;
         for (const p of o.partes) nv += p.pos.length / 3, ni += p.idx.length;
         const som = o.partes.every((p) => p.som), buf = new ArrayBuffer(nv * 32 + ni * 4 + (som ? nv * 4 : 0)), F = new Float32Array(buf, 0, nv * 8), I = new Uint32Array(buf, nv * 32, ni), partes = [];
@@ -1152,11 +1166,11 @@
           else if (M.tex) f = base + "_" + k + (M.tex.type === "image/webp" ? ".webp" : M.alfa ? ".png" : ".jpg"), files.push({ name: f, data: new Uint8Array(await M.tex.arrayBuffer()) }), M.tk && (lj[M.tk] = f);
           mats.push({ color: M.color.map(R), op: R(M.op), tex: f, alfa: M.alfa });
         }
-        O.push({ id, nombre: o.nombre, bin: base + ".bin", nv, ni, partes, mats, sombra: som, suelo: !!o.suelo, lejos: o.cat === "lejos", colision: o.col, radio: o.radio, sombras: o.somb, maxTris: o.cap | 0, dim: o.dim.map((q) => R(q * o.esc)) });
+        O.push({ id, nombre: o.nombre, bin: base + ".bin", nv, ni, partes, mats, sombra: som, suelo: !!o.suelo, lejos: o.cat === "lejos", fijo: o.fijo, colision: o.col, radio: o.radio, sombras: o.somb, maxTris: o.cap | 0, dim: o.dim.map((q) => R(q * o.esc)) });
         await expYield();
       }
       J.objetos = "objetos.json";
-      files.push({ name: J.objetos, data: new TextEncoder().encode(JSON.stringify({ objetos: O, instancias: ob.map((t) => [ids.indexOf(t.ref), R(t.x), R(-t.z), R(t.dy || 0), +t.ry.toFixed(4), R(t.s), R(ed3H(t.x, t.z)), t.pe || 0]) })) });
+      files.push({ name: J.objetos, data: new TextEncoder().encode(JSON.stringify({ objetos: O, instancias: ob.map((t) => [ids.indexOf(t.ref), R(t.x), R(-t.z), R(t.dy || 0), +t.ry.toFixed(4), R(t.s), R(t.y ?? ed3H(t.x, t.z)), t.pe || 0]) })) });
     }
     return info;
   }
@@ -1173,7 +1187,7 @@
     for (const o of dec(D.tex)) ed3.tex.set(o.id, o), await ed3Put("tex", o);
     const hay = new Set((await ed3All("scene")).map((s) => s.id));
     let act = false;
-    for (const s of D.scene) if (!hay.has(s.id) || s.id === ed3.key && !ed3.items.length && !ed3.bor.length && !ed3.tz.length && !ed3.pt.length) await ed3Put("scene", s), act = act || s.id === ed3.key;
+    for (const s of D.scene) if (!hay.has(s.id) || s.id === ed3.key && !ed3.items.length && !ed3.bor.length && !ed3.tz.length && !ed3.pt.length && !ed3.pr.length) await ed3Put("scene", s), act = act || s.id === ed3.key;
     if (act) {
       ed3.loaded = null;
       const w = ed3.world;
@@ -1304,7 +1318,8 @@
       ed3.a0 = ed3Snap();
       ed3.stroke = h;
       ed3.n0 = ed3.nid;
-      ed3.tool === "bo" ? ed3Erase(h.x, h.z) : ed3.tool === "br" ? ed3Brush(h.x, h.z) : ed3TrazoIni(h);
+      ed3.prE = null;
+      ed3.tool === "bo" ? ed3Erase(h.x, h.z) : ed3.tool === "br" ? ed3Brush(h.x, h.z) : ed3.tool === "pa" ? prIni(h) : ed3TrazoIni(h);
       ev.stopImmediatePropagation();
     } else if (ed3.tool === "sel") {
       const t = ed3Pick(ray);
@@ -1332,6 +1347,7 @@
       const h = ed3Hit(ed3Ray(ev));
       ed3Ring(h);
       if (h && ed3.ptr === ev.pointerId && ed3.tr) ed3TrazoMover(h);
+      else if (ed3.tool === "pa") h && ed3.ptr === ev.pointerId && prMover(h);
       else if (h && ed3.ptr === ev.pointerId && Math.hypot(h.x - ed3.stroke.x, h.z - ed3.stroke.z) > ed3Bru().radio * 0.35) ed3.stroke = h, ed3.tool === "bo" ? ed3Erase(h.x, h.z) : ed3Brush(h.x, h.z);
     } else if (ed3.ptr === ev.pointerId && ed3.drag && ed3.down.mv) {
       const h = ed3Hit(ed3Ray(ev)), t = ed3.items.find((q) => q.i === ed3.drag.t.i);
@@ -1359,6 +1375,7 @@
         return ed3Ui();
       }
       ed3TrazoFin();
+      prFin();
       ed3Commit(ed3.a0);
       return;
     }
@@ -1387,7 +1404,7 @@
     ed3.ring.visible = !!h;
     if (!h) return;
     const a = ed3.ring.geometry.attributes.position, R = (ed3Bru() || ed3.br).radio;
-    ed3.ring.material.color.set({ bo: 16731469, re: 16757560, pi: 9031574 }[ed3.tool] || 5030655);
+    ed3.ring.material.color.set({ bo: 16731469, re: 16757560, pi: 9031574, pa: 13421772 }[ed3.tool] || 5030655);
     for (let i = 0; i < 64; i++) {
       const x = h.x + R * Math.cos(i / 64 * 6.2832), z = h.z + R * Math.sin(i / 64 * 6.2832);
       a.setXYZ(i, x, ed3H(x, z) + 0.15, z);
@@ -1492,6 +1509,7 @@
       const l = ed3.lib.get(t.ref);
       tr += l.cap ? Math.min(l.cap, l.tris) : l.tris;
     } else if (t.k === "v") tr += 15;
+    for (const q of prObjetos()) tr += q.tris;
     e.textContent = o + " objetos · " + r + " piedras · " + (tr > 1e3 ? Math.round(tr / 1e3) + " mil" : tr) + " triángulos" + (tr > 15e5 ? " ⚠ pesado: puede bajar la fluidez en RBR" : "");
     e.style.color = tr > 15e5 ? "var(--warn,#ffa24c)" : "";
   }
@@ -1666,6 +1684,14 @@
       C.push(chk("No pintar sobre el camino", u, "evitar"), hint(u.que === "piedras" ? "Las piedras más chicas que «Chocan desde» son decorativas. La textura se elige en la pestaña Texturas." : "Arrastrá con el botón izquierdo sobre el terreno para pintar."));
       if (u.que !== "piedras") C.push(...LB);
       C.push(hint("Botón izquierdo = pintar · rueda = tamaño de la brocha · Ctrl + rueda = acercar · derecho = girar · W A S D = moverse."));
+    } else if (ed3.tool === "pa") {
+      const u = ed3.pa, q = u.o === "quita";
+      C.push(H("Paredones de roca"), sel("Acción", [["pinta", "Pintar roca"], ["quita", "Quitar roca"]], u.o, (v) => (u.o = v, ed3Ui())));
+      if (!q) C.push(sel("Forma", Object.entries(PR_FORMAS), u.f, (v) => u.f = v));
+      C.push(num("Radio", u, "radio", 1.5, ED3_RMAX, 0.5, " m"));
+      if (!q) C.push(num("Altura", u, "h", 1, 20, 0.5, " m"), sel("Bloques", [["chicos", "Chicos"], ["medianos", "Medianos"], ["grandes", "Grandes"]], u.b, (v) => u.b = v), num("Grietas", u, "g", 0, 1, 0.05, ""), chk("Matas en las repisas", u, "m"), chk("Sacar árboles y piedras de abajo", u, "limpia"));
+      C.push(E("div", { id: "ed3pr", style: "color:var(--accent,#4cc2ff);font-size:12px;min-height:16px" }), hint(q ? "Pasá la brocha por la roca que sobra: se corta ahí mismo." : "Arrastrá sobre el terreno: la pared sigue lo que pintás y se apoya en la ladera. Mientras pintás se ve un borrador; al soltar se arma con detalle. No invade la pista."), hint("Botón izquierdo = pintar · rueda = tamaño de la brocha · Ctrl + rueda = acercar · derecho = girar · W A S D = moverse."));
+      if (ed3.pr.length) C.push(btn("Quitar todos los pintados", () => ed3Do(() => ed3.pr = [])));
     } else if (ed3.tool === "bo") {
       const u = ed3.bo;
       C.push(sel("Borrar", [["todo", "Todo"], ["piedras", "Piedras"], ["veg", "Árboles y arbustos"], ["obj", "Casas y objetos"]], u.que, (v) => u.que = v), num("Radio", u, "radio", 1, ED3_RMAX, 0.5, " m"), chk("Borrar también lo que generó el mapa", u, "auto"), hint("Pasá la brocha roja por la base de lo que querés quitar. Con Ctrl+Z vuelve."), hint("Botón izquierdo = borrar · rueda = tamaño de la brocha · Ctrl + rueda = acercar · derecho = girar · W A S D = moverse."));

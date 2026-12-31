@@ -35,8 +35,10 @@ def leer_js():
     js += open(os.path.join(ROOT, "src/edit3d/auto.js"), encoding="utf-8").read()
     js += open(os.path.join(ROOT, "src/edit3d/rio.js"), encoding="utf-8").read()
     js += open(os.path.join(ROOT, "src/edit3d/foto.js"), encoding="utf-8").read()
+    js += open(os.path.join(ROOT, "src/edit3d/paredon.js"), encoding="utf-8").read()
     assert js.count("__ED3_PRE__") == 1
     F = {"foto_gramilla": base64.b64encode(open(os.path.join(ROOT, "src/edit3d/fotos/pasto_gramilla.webp"), "rb").read()).decode()}
+    F["granito"] = base64.b64encode(open(os.path.join(ROOT, "src/edit3d/fotos/granito.webp"), "rb").read()).decode()   # tools/vegetacion/granito.py
     for t in ("rocky_terrain_02", "rocky_terrain_03", "rocks_ground_02", "rocks_ground_05", "marble_cliff_06"):
         for q in ("", "_h"):
             F["foto_" + t + q] = base64.b64encode(open(os.path.join(ROOT, "src/edit3d/fotos/" + t + q + ".webp"), "rb").read()).decode()
@@ -69,7 +71,7 @@ rep("if (!game || game.replay) return;\n    const t = actionOf(i2.code);", "if (
 rep("if (!game || ev.button !== 0) return;\n      last =", "if (!game || game.edit3d || ev.button !== 0) return;\n      last =")
 rep("  function stopGame() {\n    if (game) {\n", "  function stopGame() {\n    if (game) {\n      ed3Exit();\n")
 # al empezar: cargar lo que ya estaba puesto en este tramo
-rep("bindLookMouse(game.scene.renderer.domElement), initPace()", "ed3Load(i2).then(() => game && game.world === i2 && (ed3Sync(), ed3Ground(), riVista(), ed3Auto(), ed3Obst(), fiCarga(i2))).catch((x2) => console.error(x2)), bindLookMouse(game.scene.renderer.domElement), initPace()")
+rep("bindLookMouse(game.scene.renderer.domElement), initPace()", "ed3Load(i2).then(() => game && game.world === i2 && (ed3Sync(), ed3Ground(), riVista(), ed3Auto(), ed3Obst(), prVer(), fiCarga(i2))).catch((x2) => console.error(x2)), bindLookMouse(game.scene.renderer.domElement), initPace()")
 # relieve: la altura del mundo suma lo esculpido
 rep("    function Et(F, $, it, ot) {\n", "    const __esc = { f: null };\n    function Et(F, $, it, ot) {\n      return __esc.f ? Et0(F, $, it, ot) + __esc.f(F, $) : Et0(F, $, it, ot);\n    }\n    function Et0(F, $, it, ot) {\n")
 rep("      heightNoMicro: Gt,\n", "      heightNoMicro: Gt,\n      __esc,\n")
@@ -196,7 +198,7 @@ i = s.index("</style>")
 s = s[:i] + css + s[i:]
 rep('  <button class="hud panel" id="btnExport"', """  <button class="hud panel" id="btnEdit3d" title="Insertar y mover objetos, pintar piedras y vegetación, cambiar texturas" style="top:224px;left:14px;padding:4px 10px;font-size:12px;pointer-events:auto;cursor:pointer;color:inherit">✏ Editar en 3D</button>
   <div id="ed3"><header><b>Editar en 3D</b><button class="btn small" id="ed3undo" title="Deshacer (Ctrl+Z)" aria-label="Deshacer">↶</button><button class="btn small" id="ed3redo" title="Rehacer (Ctrl+Y)" aria-label="Rehacer">↷</button><button class="btn small" id="ed3save" title="Guardar el tramo completo en un archivo (trazado, relieve, objetos y texturas)" aria-label="Guardar tramo completo">💾</button><button class="btn small" id="ed3exp">📦 Exportar</button><button class="btn small primary" id="ed3out">Listo</button><button class="btn small" id="ed3min" aria-label="Achicar panel">▾</button></header>
-    <div id="ed3tabs"><button data-t="sel">Mover</button><button data-t="ins">Insertar</button><button data-t="ve">Vegetación</button><button data-t="br">Piedras</button><button data-t="bo">Borrar</button><button data-t="re">Relieve</button><button data-t="pi">Pintar</button><button data-t="al">Camino</button><button data-t="ri">Ríos</button><button data-t="tex">Texturas</button><button data-t="ci">Cielo</button></div>
+    <div id="ed3tabs"><button data-t="sel">Mover</button><button data-t="ins">Insertar</button><button data-t="ve">Vegetación</button><button data-t="br">Piedras</button><button data-t="pa">Paredones</button><button data-t="bo">Borrar</button><button data-t="re">Relieve</button><button data-t="pi">Pintar</button><button data-t="al">Camino</button><button data-t="ri">Ríos</button><button data-t="tex">Texturas</button><button data-t="ci">Cielo</button></div>
     <div id="ed3body"></div><footer><div id="ed3msg" role="status"></div><div id="ed3cnt"></div></footer></div>
   <button class="hud panel" id="btnExport\"""")
 # exportación automática: Track ID en el diálogo

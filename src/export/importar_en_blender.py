@@ -2160,7 +2160,7 @@ def construir_objetos(d, J, col):
         mats = []
         for k, M in enumerate(O["mats"]):
             n = "%s_%d" % (nom, k)
-            if O.get("lejos") and M["tex"] in vistos:
+            if (O.get("lejos") or O.get("fijo")) and M["tex"] in vistos:
                 mats.append(vistos[M["tex"]])
                 continue
             if M["tex"]:
@@ -2184,7 +2184,7 @@ def construir_objetos(d, J, col):
                 ti.image = img
                 m.node_tree.links.new(ti.outputs["Color"], m.node_tree.nodes["Principled BSDF"].inputs["Base Color"])
                 mats.append(m)
-            if O.get("lejos"):
+            if O.get("lejos") or O.get("fijo"):
                 vistos[M["tex"]] = mats[-1]
         fcs, mi = [], []
         for P in O["partes"]:
@@ -2246,7 +2246,7 @@ def construir_objetos(d, J, col):
         pend = resto[0] if resto else 0
         O, me, cm = modelos[k]
         h = bv.ray_cast(Vector((x, y, 5000.0)), Vector((0, 0, -1))) if bv else (None, None)
-        z = (h[0].z if h[0] is not None else z) + dz
+        z = (z if O.get("fijo") or h[0] is None else h[0].z) + dz
         if O.get("lejos"):
             g = Quaternion((0, 0, 1), giro)
             if O.get("suelo") and h[1] is not None:
