@@ -105,7 +105,7 @@
   /** Lo esculpido que toca la zona de los ríos: si cambia, el cauce quedó viejo. */
   function riRel() {
     const c = ed3.world.__riC0;
-    return c ? JSON.stringify(ed3.tz.filter((T) => T.f === "foto" || T.p.some((p) => p[0] > c[0] - T.r && p[0] < c[1] + T.r && p[1] > c[2] - T.r && p[1] < c[3] + T.r))) : "";
+    return c ? JSON.stringify(ed3.tz.filter((T) => T.f !== "ondas" && (T.f === "foto" || T.p.some((p) => p[0] > c[0] - T.r && p[0] < c[1] + T.r && p[1] > c[2] - T.r && p[1] < c[3] + T.r)))) : "";
   }
   /** Anota si hay que actualizar los ríos y lo devuelve. */
   var riMira = () => ed3.world.__riSucio = !!ed3.world.__riC0 && riRel() !== ed3.world.__riRel;
@@ -131,7 +131,7 @@
     const w = ed3.world, b = w.bounds, rd = w.road, E = rd ? rd.halfWidth + (rd.shoulder || 0) : 0, viejo = w.__riC0;
     w.__rio = null, w.__riM = [], w.__riC = [], w.__riC0 = null, w.__riRel = "";
     if (!ed3.rio.length) return viejo;
-    w.__esc.f = ed3Delta;
+    w.__esc.f = ed3DeltaO;
     const G = /* @__PURE__ */ new Map(), H = w.heightNoMicro, caja = [1e9, -1e9, 1e9, -1e9], i9 = (b.xMax - b.xMin) / RL_D - 1, j9 = (b.zMax - b.zMin) / RL_D - 1;
     for (const R0 of ed3.rio) {
       const S = riPerfil(R0);

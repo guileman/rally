@@ -1859,8 +1859,13 @@ def suelo_fino(d, J, bloques, camino):
             filas, fil = np.unique(uv[:, 1], return_inverse=True)
             fil = fil.ravel().astype(np.int64)
             ds = float(filas[-1]) / max(1, len(filas) - 1)
+            if J["roadMesh"].get("paso"):
+                # con ondulado hay filas de más entre las de siempre: la posición se cuenta en pasos, con decimales
+                ds = J["roadMesh"]["paso"]
+                fil = uv[:, 1].astype(np.float64) / ds
+                fil = np.where(np.abs(fil - np.round(fil)) < 0.002 / ds, np.round(fil), fil)
             por = max(2, round(modelo["metros"] / ds))
-            bloque = fil[n4].min(1) // por
+            bloque = (fil[n4].min(1) // por).astype(np.int64)
             orden = np.array([int(x) for x in modelo["orden"]], np.int32)
             var = orden[bloque % len(orden)]
             medio = modelo["ancho"] / 2

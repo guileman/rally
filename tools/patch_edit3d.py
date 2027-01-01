@@ -36,6 +36,7 @@ def leer_js():
     js += open(os.path.join(ROOT, "src/edit3d/rio.js"), encoding="utf-8").read()
     js += open(os.path.join(ROOT, "src/edit3d/foto.js"), encoding="utf-8").read()
     js += open(os.path.join(ROOT, "src/edit3d/paredon.js"), encoding="utf-8").read()
+    js += open(os.path.join(ROOT, "src/edit3d/ondas.js"), encoding="utf-8").read()
     assert js.count("__ED3_PRE__") == 1
     F = {"foto_gramilla": base64.b64encode(open(os.path.join(ROOT, "src/edit3d/fotos/pasto_gramilla.webp"), "rb").read()).decode()}
     F["granito"] = base64.b64encode(open(os.path.join(ROOT, "src/edit3d/fotos/granito.webp"), "rb").read()).decode()   # tools/vegetacion/granito.py
@@ -71,7 +72,7 @@ rep("if (!game || game.replay) return;\n    const t = actionOf(i2.code);", "if (
 rep("if (!game || ev.button !== 0) return;\n      last =", "if (!game || game.edit3d || ev.button !== 0) return;\n      last =")
 rep("  function stopGame() {\n    if (game) {\n", "  function stopGame() {\n    if (game) {\n      ed3Exit();\n")
 # al empezar: cargar lo que ya estaba puesto en este tramo
-rep("bindLookMouse(game.scene.renderer.domElement), initPace()", "ed3Load(i2).then(() => game && game.world === i2 && (ed3Sync(), ed3Ground(), riVista(), ed3Auto(), ed3Obst(), prVer(), fiCarga(i2))).catch((x2) => console.error(x2)), bindLookMouse(game.scene.renderer.domElement), initPace()")
+rep("bindLookMouse(game.scene.renderer.domElement), initPace()", "ed3Load(i2).then(() => game && game.world === i2 && (ed3Sync(), ed3Ground(), riVista(), ed3Auto(), ed3Obst(), prVer(), ondaVista(), fiCarga(i2))).catch((x2) => console.error(x2)), bindLookMouse(game.scene.renderer.domElement), initPace()")
 # relieve: la altura del mundo suma lo esculpido
 rep("    function Et(F, $, it, ot) {\n", "    const __esc = { f: null };\n    function Et(F, $, it, ot) {\n      return __esc.f ? Et0(F, $, it, ot) + __esc.f(F, $) : Et0(F, $, it, ot);\n    }\n    function Et0(F, $, it, ot) {\n")
 rep("      heightNoMicro: Gt,\n", "      heightNoMicro: Gt,\n      __esc,\n")
@@ -183,6 +184,11 @@ rep("  diffuseColor.rgb = col;\n  tRough = mix(0.92", """  float pinK = 0.0, pin
   diffuseColor.rgb = col;
   tRough = mix(0.92""")
 rep("  vec2 nxy = dN * nrmF * max(k, roadAll * detF);\n", "  vec2 nxy = dN * nrmF * max(k, roadAll * detF) * (1.0 - pinK * 0.8);\n")
+# ondulado del ripio: el terreno común va apenas abajo de la malla fina, y el camino exportado lleva más filas
+rep('return sp < 0.45 ? this.hFine : sp < 1.9 ? this.hMid : this.coarse;', 'return sp < 1.9 ? ondaTerr(sp < 0.45 ? this.hFine : this.hMid) : ondaTerr(this.coarse, true);')
+rep('v = [], f = [], uvm = [];\n      const mic =', 'v = [], f = [], uvm = [], SS = suya ? ondaFilas(L, ns, M) : Array.from({ length: ns }, (q, k) => Math.min(L, k * L / (ns - 1)));\n      const mic =')
+rep('for (let k = 0; k < ns; k++) {\n        const s = Math.min(L, k * L / (ns - 1)), p = at(s)', 'for (let k = 0; k < SS.length; k++) {\n        const s = SS[k], p = at(s)')
+rep('quads: f.length / 4, filas: ns };', 'quads: f.length / 4, filas: ns, paso: SS.length > ns ? L / (ns - 1) : void 0 };')
 # línea fantasma: donde la distancia al eje salta de la banda izquierda (-) a "lejos" (+) pasaba por 0 y dibujaba un camino finito
 rep("  float off = vRoad.x, a = abs(off), sR = vRoad.y;\n", "  float off = length(gOff) < 2.5 ? vRoad.x : 50.0, a = abs(off), sR = vRoad.y;\n")
 css = """#ed3{user-select:none;position:absolute;right:0;top:0;bottom:0;width:min(330px,88vw);z-index:40;background:#0f151cf2;border-left:1px solid var(--line);display:none;flex-direction:column;font-size:13px}

@@ -939,11 +939,11 @@
     return { x: r.x[i] + (r.x[j] - r.x[i]) * u + tx * m - tz * lat, z: r.z[i] + (r.z[j] - r.z[i]) * u + tz * m + tx * lat, tx, tz };
   }
   /** Giro para que el frente mire al auto que viene ("frente") o a la pista ("camino"). null: sin preferencia. */
-  function ed3Orienta(ref, x, z) {
+  function ed3Orienta(ref, x, z, az = Math.random()) {
     const o = ed3.lib.get(ref), p = o && o.mira && ed3Prox(x, z);
     if (!p) return null;
     if (o.mira === "frente") return Math.atan2(-p.tx, -p.tz);
-    return Math.atan2(p.x - x, p.z - z) + (Math.random() - 0.5) * (o.cat === "publico" ? 0.4 : 0);
+    return Math.atan2(p.x - x, p.z - z) + (az - 0.5) * (o.cat === "publico" ? 0.4 : 0);
   }
   /** Los arcos se agrandan si el camino es más ancho que la luz entre patas. */
   var ed3EscArco = (ref) => ed3.lib.get(ref)?.patas ? Math.max(1, (ed3.world.road.halfWidth + 0.3) / 4.3) : 1;
@@ -1265,6 +1265,7 @@
       ed3Obst();
       ed3SelBox();
       ed3.ring && (ed3.ring.visible = false);
+      ed3Fantasma(null);
       try {
         game.audio.setMuted(qsel("#chkMute").checked);
       } catch {
@@ -1286,6 +1287,12 @@
     c.position.y += dy;
     oc.update();
     if (ed3In(c.position.x, c.position.z)) c.position.y = Math.max(c.position.y, ed3H(c.position.x, c.position.z) + 1.2);
+    // si se mueve la cámara con el cursor quieto, el objeto por insertar sigue debajo del cursor
+    if (ed3.tool === "ins" && ed3.faE && ed3.faH) {
+      c.updateMatrixWorld();
+      const k = c.matrixWorld.elements.join();
+      if (k !== ed3.faK) ed3.faK = k, ed3Fantasma(ed3Hit(ed3Ray(ed3.faE)));
+    }
     g.focus.copy(oc.target);
     g.scene.update(dt, g.focus);
     g.scene.render();
@@ -1353,6 +1360,10 @@
       const h = ed3Hit(ed3Ray(ev)), t = ed3.items.find((q) => q.i === ed3.drag.t.i);
       if (h && t && ed3In(h.x + ed3.drag.dx, h.z + ed3.drag.dz)) delete t.rio, t.x = h.x + ed3.drag.dx, t.z = h.z + ed3.drag.dz, ed3Sync();
     }
+    if (ed3.tool === "ins") {
+      const q = ed3.faE = ev.target === game.scene.renderer.domElement && !ev.buttons && ev.pointerType !== "touch" ? { clientX: ev.clientX, clientY: ev.clientY } : null;
+      ed3Fantasma(q && ed3Hit(ed3Ray(q)));
+    }
     if (ed3.tool === "al" && ed3.lnA && !(ed3.down && ed3.down.mv)) {
       const h = ed3Hit(ed3Ray(ev));
       h && ed3Guia(h.x, h.z);
@@ -1385,14 +1396,12 @@
       const h = ed3Hit(ed3Ray(ev));
       if (!ed3.ref) return ed3Msg("Elegí un objeto de la biblioteca.");
       if (h) ed3Do(() => {
-        const o = ed3.lib.get(ed3.ref), c = o?.centrar && ed3Prox(h.x, h.z);
-        let p = c && Math.abs(c.lat) < 14 ? ed3Punto(c.s, 0) : h;
-        const fo = o?.caja && ed3.world.road && ed3Prox(p.x, p.z), le = fo ? ed3LatLinea(fo.lat) : 0;
-        // un paredón puesto junto a la pista se corre hasta que no la pisa
-        if (fo && Math.abs(fo.lat) < Math.abs(le)) p = ed3Punto(fo.s, le);
-        const t = ed3New(ed3.ref, p.x, p.z, ed3EscArco(ed3.ref), ed3Orienta(ed3.ref, p.x, p.z) ?? (o?.suelo ? Math.random() * 6.2832 : 0));
+        // queda igual a como se veía en la vista previa; el próximo sale con otro azar
+        const t = { ...ed3Coloca(h), i: ed3.nid++ };
         ed3.items.push(t);
         ed3.sel = t.i;
+        ed3.fa.az = Math.random();
+        ed3Fantasma(null);
       });
     } else if (ed3.tool === "al") {
       const h = ed3Hit(ed3Ray(ev));
@@ -1414,7 +1423,19 @@
   function ed3KeyDown(e) {
     if (!ed3.on || /INPUT|SELECT|TEXTAREA/.test(e.target.tagName) && e.target.type !== "range") return;
     if (qsel("#expDlg").classList.contains("on")) return;
-    const t = ed3.items.find((q) => q.i === ed3.sel), c = e.ctrlKey || e.metaKey, ch = (fn) => t && ed3Do(() => (delete t.rio, fn(t)));
+    const t = ed3.items.find((q) => q.i === ed3.sel), c = e.ctrlKey || e.metaKey, fa = ed3.tool === "ins" && ed3.faG && ed3.faG.visible, ch = (fn) => fa ? (fn(fa_), ed3Fantasma()) : t && ed3Do(() => (delete t.rio, fn(t))), fa_ = { get ry() {
+      return ed3.fa.g;
+    }, set ry(v) {
+      ed3.fa.g = v;
+    }, get s() {
+      return ed3.fa.s;
+    }, set s(v) {
+      ed3.fa.s = Math.max(0.1, Math.min(5, v));
+    }, get dy() {
+      return ed3.fa.dy;
+    }, set dy(v) {
+      ed3.fa.dy = v;
+    } };
     let used = true;
     if (c && e.code === "KeyZ") ed3Undo(e.shiftKey);
     else if (c && e.code === "KeyY") ed3Undo(true);
@@ -1482,6 +1503,7 @@
     }
     ed3.ring && (ed3.ring.visible = false);
     riNodos();
+    ed3Fantasma(null);
     ed3Ui();
   }
   /** Cambia la carga de la brocha: cada una recuerda su tamaño, densidad y modo. */
@@ -1667,7 +1689,7 @@
         const a0 = ed3Snap(), done = (f) => f ? ed3Commit(ed3.p0 || a0) || (ed3.p0 = null) : (ed3.p0 = ed3.p0 || a0, ed3Sync()), G2 = { g: ((t.ry * 180 / Math.PI) % 360 + 360) % 360 };
         C.push(H(t.k === "r" ? "Piedra" : t.k === "v" ? ED3_VEG[t.ref].nombre : ed3.lib.get(t.ref).nombre), num("Giro", G2, "g", 0, 360, 1, "°", (f) => (t.ry = G2.g * Math.PI / 180, done(f))), num(t.k === "r" ? "Radio" : "Escala", t, "s", 0.1, t.k === "r" ? 4 : 5, 0.05, t.k === "r" ? " m" : "×", done), t.k === "r" ? num("Enterrada", t, "sk", 0, 0.8, 0.05, "", done) : num("Altura", t, "dy", -5, 10, 0.05, " m", done), E("div", { className: "ed3b" }, btn("Duplicar", ed3Dup), btn("Borrar", ed3Borrar), btn("Listo", () => (ed3.sel = null, ed3SelBox(), ed3Ui()))), hint("Teclas: Q/E girar · +/− escala · RePág/AvPág altura · Ctrl+D duplicar · Supr borrar · Ctrl+Z deshacer"));
       }
-    } else if (ed3.tool === "ins") C.push(hint(ed3.ref ? "Tocá el terreno para colocar el objeto elegido." : "Elegí un objeto y tocá el terreno para colocarlo."), ...lib());
+    } else if (ed3.tool === "ins") C.push(hint(ed3.ref ? "El objeto acompaña al cursor: tocá el terreno para dejarlo ahí. Q/E lo giran, +/− cambian el tamaño y RePág/AvPág la altura." : "Elegí un objeto y tocá el terreno para colocarlo."), ...lib());
     else if (ed3.tool === "br") {
       const u = ed3.br;
       const LB = u.que === "piedras" ? [] : lib(true);
@@ -1701,15 +1723,20 @@
       const u = ed3.re, sb = u.o === "s" || u.o === "b", er = u.o === "e", ro = ED3_ROCAS.has(u.f);
       // cada erosión arranca con su medida; al salir vuelven las de antes
       const eros = (o) => {
-        if (o === "e") u.g0 = u.g0 || [u.h, u.radio], [u.radio, u.h] = ED3_EROS[u.e].slice(2);
+        if (o === "o") u.g0 = u.g0 || [u.h, u.radio], [u.h, u.radio] = [0.05, ed3.world.road ? Math.ceil(ed3.world.road.halfWidth * 1.6) : 6];
+        else if (o === "e") u.g0 = u.g0 || [u.h, u.radio], [u.radio, u.h] = ED3_EROS[u.e].slice(2);
         else if (u.g0) [u.h, u.radio] = u.g0, u.g0 = null;
       };
-      C.push(sel("Acción", [["s", "Subir"], ["b", "Bajar / excavar"], ["e", "Erosión por agua"], ["a", "Aplanar"], ["u", "Suavizar"], ["f", "Rocas según la foto"]], u.o, (v) => (eros(u.o = v), ed3Ui())));
+      C.push(sel("Acción", [["s", "Subir"], ["b", "Bajar / excavar"], ["e", "Erosión por agua"], ["o", "Ondulado de ripio (serrucho)"], ["a", "Aplanar"], ["u", "Suavizar"], ["f", "Rocas según la foto"]], u.o, (v) => (eros(u.o = v), ed3Ui())));
       if (u.o === "f") {
         const f = ed3.fo, SO = [[-1, "Automático"], [0, "Norte"], [45, "Noreste"], [90, "Este"], [135, "Sudeste"], [180, "Sur"], [225, "Sudoeste"], [270, "Oeste"], [315, "Noroeste"]];
         C.push(sel("Color de la roca", [["gris", "Gris"], ["roja", "Rojiza o marrón (como la tierra)"]], f.tipo, (v) => f.tipo = v), num("Cuánto detecta", f, "sens", 0, 1, 0.05, ""), num("Altura", f, "h", 0.2, 10, 0.1, " m"), num("Hasta", f, "dist", 15, RF_MAX, 5, " m del camino"), num("Textura de roca", f, "tex", 0, 1, 0.05, ""), sel("El sol viene del", SO, f.sol, (v) => f.sol = +v), E("div", { className: "ed3b" }, btn(ed3.foT ? "Buscando…" : rfHay() ? "Volver a generar" : "🪨 Generar rocas", rfGenerar, "btn small primary", !!ed3.foT), rfHay() && !ed3.foT && btn("Quitar todas", rfQuitar)), hint("Busca en la foto satelital las zonas con roca y les da volumen según sus luces y sombras. No toca la pista. Si las rocas quedan hundidas en vez de salidas, cambiá de dónde viene el sol."));
         if (rfHay()) C.push(H("Quitar las que sobren"), num("Radio", u, "radio", 1, ED3_RMAX, 0.5, " m"), hint("Pasá la brocha sobre lo que no era roca (una huella, una sombra): vuelve al terreno original. Lo que esculpiste vos no cambia."));
         else C.push(hint("Después de generar vas a poder borrar con la brocha las que sobren."));
+      } else if (u.o === "o") {
+        C.push(sel("Hacer", [["p", "Ondas en la pista"], ["a", "Ondas en pista y banquina"], ["q", "Quitar las ondas"]], u.od, (v) => (u.od = v, ed3Ui())), num("Radio", u, "radio", 1, ED3_RMAX, 0.5, " m"));
+        if (u.od !== "q") C.push(num("Altura", u, "h", 0.01, 0.2, 0.01, " m"), num("Separación", u, "ol", 0.4, 5, 0.1, " m"), num("Irregularidad", u, "oi", 0, 1, 0.05, ""));
+        C.push(hint(u.od === "q" ? "Pasá la brocha por el camino: las ondas desaparecen y lo demás no cambia." : "Pasá la brocha por el camino: las crestas salen cruzadas a la pista. La altura va de valle a cresta y la separación, de cresta a cresta. Otra pasada no suma; si cambiás la separación, vale la última."), hint("Rueda = tamaño · Ctrl + rueda = acercar · derecho = girar · Ctrl+Z deshace."));
       } else {
       C.push(sel("Mueve", [["t", "Solo el terreno"], ["p", "La pista (todo el ancho)"], ["a", "Terreno y pista juntos"]], u.d, (v) => (u.d = v, ed3Ui())));
       if (sb) C.push(sel("Forma", Object.entries(ED3_FORMAS), u.f, (v) => {

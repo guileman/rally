@@ -243,7 +243,7 @@
       w.__cxS.push(S);
     }
     w.__cr = G.size ? G : null;
-    w.__esc.f = G.size ? ed3Delta : f0;
+    w.__esc.f = G.size ? ed3DeltaO : f0;
   }
   // ---- pintura automática
   /** Clase de suelo por punto de una grilla de paso C, mirando el color de la foto y lo que ya clasificó el generador. */

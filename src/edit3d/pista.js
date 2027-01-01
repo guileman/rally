@@ -515,6 +515,7 @@
   /** Cintas de la pista, en el editor y en el simulador: la de todo el tramo (que se corta donde hay pintura) y una por cada
       tipo de pista pintado (que solo se ve donde se pintó). Van a lo largo del camino, así las líneas siguen las curvas. */
   async function cmVista() {
+    if (ed3.world && ed3.world.__on && ed3.world.__on.size && ed3.world.__onB !== ondaBaja()) ondaVista();
     const id = CM[ed3.pista] ? ed3.pista : null, w = ed3.world, r = w && w.road, U = ed3Mat3D(), tk = ed3.cmTk = (ed3.cmTk || 0) + 1, pin = r ? cmPintados() : [];
     ed3.cmSig = pin.join();
     const saca = () => {
@@ -534,10 +535,10 @@
     if (tk !== ed3.cmTk || ed3.world !== w || !ed3.g) return;
     nueva && ed3Msg(CM[id].nombre + " en todo el tramo.");
     const t = capas[0][1], A = t.ancho / 2, st = Math.max(1, Math.round((r.length > 7e3 ? 1 : 0.5) / r.ds)), fil = Math.max(4, Math.round(t.largo / (r.ds * st))), N = 15, B = t.cv.map(() => ({ P: [], V: [], C: [], I: [] }));
-    const fila = (b, k, v) => {
-      const a = Math.max(0, k - 2), e = Math.min(r.n - 1, k + 2), l = Math.hypot(r.x[e] - r.x[a], r.z[e] - r.z[a]) || 1, nx = -(r.z[e] - r.z[a]) / l, nz = (r.x[e] - r.x[a]) / l;
+    const fila = (b, kk, v) => {
+      const k = Math.min(r.n - 2, Math.floor(kk)), u = kk - k, a = Math.max(0, k - 2), e = Math.min(r.n - 1, k + 2), l = Math.hypot(r.x[e] - r.x[a], r.z[e] - r.z[a]) || 1, nx = -(r.z[e] - r.z[a]) / l, nz = (r.x[e] - r.x[a]) / l;
       for (let j = 0; j < N; j++) {
-        const o = -A + 2 * A * j / (N - 1), x = r.x[k] + nx * o, z = r.z[k] + nz * o;
+        const o = -A + 2 * A * j / (N - 1), x = r.x[k] + (r.x[k + 1] - r.x[k]) * u + nx * o, z = r.z[k] + (r.z[k + 1] - r.z[k]) * u + nz * o;
         b.P.push(x, ed3H(x, z) + 0.03, z), b.V.push(j / (N - 1), v), b.C.push(1, 1, 1, 1 - rlSS(r.halfWidth + 0.15, A - 0.02, Math.abs(o)));
       }
     };
@@ -545,10 +546,14 @@
     for (let i = 0, m = 0; i < nf; i += fil, m++) {
       const b = B[cmOrden[m % cmOrden.length]];
       for (let q = 0; q <= fil && i + q <= nf; q++) {
-        fila(b, kf(i + q), q / fil);
-        if (!q) continue;
-        const c = b.P.length / 3 - N;
-        for (let j = 1; j < N; j++) b.I.push(c + j - N - 1, c + j - N, c + j - 1, c + j - N, c + j, c + j - 1);
+        // donde hay ondulado, filas de más para que la cinta siga cada onda
+        const k0 = q ? kf(i + q - 1) : 0, k1 = kf(i + q), l = q ? ondaEn(k0 * r.ds, k1 * r.ds) : 0, n = l ? Math.ceil((k1 - k0) * r.ds / (l / 8)) : 1;
+        for (let m2 = 1; m2 <= n; m2++) {
+          fila(b, q ? k0 + (k1 - k0) * m2 / n : k1, q ? (q - 1 + m2 / n) / fil : 0);
+          if (!q) continue;
+          const c = b.P.length / 3 - N;
+          for (let j = 1; j < N; j++) b.I.push(c + j - N - 1, c + j - N, c + j - 1, c + j - N, c + j, c + j - 1);
+        }
       }
       if ((m & 15) === 0) await expYield();
     }
